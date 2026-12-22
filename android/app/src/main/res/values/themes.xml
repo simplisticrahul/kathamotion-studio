@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.KathaMotion" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/km_bg</item>
+        <item name="android:statusBarColor">@color/km_panel</item>
+        <item name="android:navigationBarColor">@color/km_panel</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorPrimary">@color/km_accent</item>
+        <item name="android:colorAccent">@color/km_accent</item>
+    </style>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="km_bg">#090c12</color>
+    <color name="km_panel">#111622</color>
+    <color name="km_accent">#f59e0b</color>
+</resources>
