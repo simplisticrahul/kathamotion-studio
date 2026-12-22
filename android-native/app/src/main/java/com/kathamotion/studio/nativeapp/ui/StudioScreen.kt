@@ -301,6 +301,10 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(inst.optString("actor"), color = Color(0xFFFDE68A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    KmButton("←", { vm.walkInDirection("left") }, teal = inst.optDouble("x1", inst.optDouble("x", 0.5)) < inst.optDouble("x", 0.5) - 0.02)
+                    KmButton("→", { vm.walkInDirection("right") }, teal = inst.optDouble("x1", inst.optDouble("x", 0.5)) > inst.optDouble("x", 0.5) + 0.02)
+                    KmButton("↓", { vm.walkInDirection("toward") }, teal = inst.optString("walk_mode") == "toward")
+                    KmButton("↑", { vm.walkInDirection("away") }, teal = inst.optString("walk_mode") == "away")
                     KmButton("Walk", { vm.applyPrebuiltAction("walk") }, teal = inst.optString("motion") == "walk")
                     KmButton("Run", { vm.applyPrebuiltAction("run") }, teal = inst.optString("motion") == "run")
                     KmButton(if (isAutoWalk) "AutoWalk" else "Static", { vm.mutateProject { _ -> inst.put("autoWalk", !isAutoWalk) } }, active = isAutoWalk)
@@ -380,15 +384,32 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                 }
             }
             .pointerInput(vm.activeShotIdx, vm.activeInstIdx, vm.stageTool) {
+                var draggingEnd = false
                 detectDragGestures(
-                    onDragEnd = { vm.finishDragCommit() }
+                    onDragStart = { start ->
+                        draggingEnd = vm.stageTool == "select" && vm.renderer.hitTestEndHandle(
+                            vm.proj, vm.activeShotIdx, vm.activeInstIdx,
+                            start.x / size.width.toFloat(), start.y / size.height.toFloat()
+                        )
+                    },
+                    onDragEnd = {
+                        draggingEnd = false
+                        vm.finishDragCommit()
+                    },
+                    onDragCancel = { draggingEnd = false }
                 ) { change, dragAmount ->
                     change.consume()
                     if (vm.stageTool == "select") {
                         val inst = vm.curInst() ?: return@detectDragGestures
-                        val nx = inst.optDouble("x", 0.5).toFloat() + dragAmount.x / size.width.toFloat()
-                        val ny = inst.optDouble("y", 0.83).toFloat() + dragAmount.y / size.height.toFloat()
-                        vm.dragActorTo(nx, ny)
+                        if (draggingEnd) {
+                            val ex = change.position.x / size.width.toFloat()
+                            val ey = (change.position.y / size.height.toFloat()) + 0.06f
+                            vm.dragActorEndTo(ex, ey)
+                        } else {
+                            val nx = inst.optDouble("x", 0.5).toFloat() + dragAmount.x / size.width.toFloat()
+                            val ny = inst.optDouble("y", 0.83).toFloat() + dragAmount.y / size.height.toFloat()
+                            vm.dragActorTo(nx, ny)
+                        }
                     } else if (vm.stageTool == "pan") {
                         vm.panCameraBy(-dragAmount.x * 2.2f, -dragAmount.y * 2.2f)
                     }

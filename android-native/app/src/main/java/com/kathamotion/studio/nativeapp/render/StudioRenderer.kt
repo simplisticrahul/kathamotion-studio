@@ -370,6 +370,9 @@ class StudioRenderer {
 
         // Editor gizmos & safe-zone guides (never baked into thumbnails or MP4 export!)
         if (!suppressOverlays) {
+            if (!isPlaying && timing.index == activeShotIdx) {
+                drawWalkPathArrow(canvas, wf, hf, shot, selectedInstIdx, showGizmos)
+            }
             if (!isPlaying && showCamBox && timing.index == activeShotIdx) {
                 drawCamBoxGizmo(canvas, wf, hf, shot)
             }
@@ -1184,6 +1187,101 @@ class StudioRenderer {
             if (d < bestDist) { bestDist = d; bestIdx = i }
         }
         return bestIdx
+    }
+
+    private fun getWalkArrowAnchor(inst: JSONObject): FloatArray {
+        val sx = inst.optDouble("x", 0.5).toFloat()
+        val sy = inst.optDouble("y", 0.83).toFloat()
+        val walkMode = inst.optString("walk_mode", "auto")
+        val rawEx = inst.optDouble("x1", sx.toDouble()).toFloat()
+        val rawEy = inst.optDouble("y1", sy.toDouble()).toFloat()
+        val ey = when {
+            walkMode == "toward" && abs(rawEy - sy) < 0.005f -> min(0.95f, sy + 0.08f)
+            walkMode == "away" && abs(rawEy - sy) < 0.005f -> max(0.56f, sy - 0.08f)
+            else -> rawEy
+        }
+        val dx = rawEx - sx
+        val dy = ey - sy
+        val hasPath = kotlin.math.hypot(dx.toDouble(), dy.toDouble()) > 0.015 || walkMode == "toward" || walkMode == "away"
+        val hx = if (!hasPath) min(0.92f, sx + 0.09f) else rawEx
+        val hy = if (!hasPath) sy else ey
+        return floatArrayOf(sx, sy, hx, hy, if (hasPath) 1f else 0f)
+    }
+
+    fun hitTestEndHandle(proj: JSONObject, shotIdx: Int, instIdx: Int, normX: Float, normY: Float): Boolean {
+        val shots = proj.optJSONArray("shots") ?: return false
+        if (shotIdx !in 0 until shots.length()) return false
+        val cast = shots.getJSONObject(shotIdx).optJSONArray("cast") ?: return false
+        if (instIdx !in 0 until cast.length()) return false
+        val inst = cast.optJSONObject(instIdx) ?: return false
+        val a = getWalkArrowAnchor(inst)
+        val hx = a[2]
+        val hy = a[3] - 0.06f
+        return kotlin.math.hypot((normX - hx).toDouble(), ((normY - hy) * 0.85).toDouble()) < 0.075
+    }
+
+    private fun drawWalkPathArrow(canvas: Canvas, wf: Float, hf: Float, shot: JSONObject, selectedInstIdx: Int, showGizmos: Boolean) {
+        val cast = shot.optJSONArray("cast") ?: return
+        if (selectedInstIdx !in 0 until cast.length()) return
+        val inst = cast.optJSONObject(selectedInstIdx) ?: return
+        val a = getWalkArrowAnchor(inst)
+        val hasPath = a[4] > 0.5f
+        if (!showGizmos && !hasPath) return
+
+        val yOff = hf * 0.06f
+        val x0 = a[0] * wf
+        val y0 = a[1] * hf - yOff
+        val x1 = a[2] * wf
+        val y1 = a[3] * hf - yOff
+        val u = max(0.75f, min(wf, hf) / 480f)
+
+        val lineP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 3.2f * u
+            color = Color.parseColor("#2DD4BF")
+            pathEffect = DashPathEffect(floatArrayOf(10f * u, 6f * u), 0f)
+            strokeCap = Paint.Cap.ROUND
+        }
+        val glowP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 6.5f * u
+            color = Color.argb(65, 45, 212, 191); strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawLine(x0, y0, x1, y1, glowP)
+        canvas.drawLine(x0, y0, x1, y1, lineP)
+
+        // Directional arrowhead pointing along walk direction
+        val dx = x1 - x0; val dy = y1 - y0
+        val len = max(1f, kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat())
+        val ux = dx / len; val uy = dy / len
+        val tipBack = 15f * u
+        val arrBaseX = x1 - ux * (14f * u)
+        val arrBaseY = y1 - uy * (14f * u)
+        val arrowP = Path().apply {
+            moveTo(arrBaseX, arrBaseY)
+            lineTo(arrBaseX - ux * tipBack - uy * (8f * u), arrBaseY - uy * tipBack + ux * (8f * u))
+            lineTo(arrBaseX - ux * tipBack + uy * (8f * u), arrBaseY - uy * tipBack - ux * (8f * u))
+            close()
+        }
+        val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.parseColor("#2DD4BF") }
+        canvas.drawPath(arrowP, fp)
+
+        // START amber anchor dot
+        fp.color = Color.parseColor("#F59E0B")
+        canvas.drawCircle(x0, y0, 7.5f * u, fp)
+        val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * u; color = Color.parseColor("#0F172A") }
+        canvas.drawCircle(x0, y0, 7.5f * u, sp)
+
+        // Draggable END circle handle
+        val endR = 13.5f * u
+        fp.color = Color.parseColor("#0F172A")
+        canvas.drawCircle(x1, y1, endR, fp)
+        sp.color = Color.parseColor("#2DD4BF"); sp.strokeWidth = 2.6f * u
+        canvas.drawCircle(x1, y1, endR, sp)
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#2DD4BF"); textSize = 9.2f * u
+            textAlign = Paint.Align.CENTER; isFakeBoldText = true
+        }
+        val fm = tp.fontMetrics
+        canvas.drawText("END", x1, y1 - (fm.ascent + fm.descent) * 0.5f, tp)
     }
 
     private fun drawCamBoxGizmo(canvas: Canvas, wf: Float, hf: Float, shot: JSONObject) {

@@ -62,7 +62,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var activeModal by mutableStateOf(StudioModal.NONE)
 
     var stageTool by mutableStateOf("select") // select | pan
-    var showGizmos by mutableStateOf(false)
+    var showGizmos by mutableStateOf(true)
     var showCamBox by mutableStateOf(false)
     var showGuides by mutableStateOf(false)
     var showCaptions by mutableStateOf(true)
@@ -538,11 +538,83 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun dragActorTo(normX: Float, normY: Float) {
         val inst = curInst() ?: return
-        inst.put("x", normX.coerceIn(0.05f, 0.95f).toDouble())
-        inst.put("x1", normX.coerceIn(0.05f, 0.95f).toDouble())
-        inst.put("y", normY.coerceIn(0.35f, 0.98f).toDouble())
-        inst.put("y1", normY.coerceIn(0.35f, 0.98f).toDouble())
+        val oldX = inst.optDouble("x", 0.5)
+        val oldY = inst.optDouble("y", 0.83)
+        val oldX1 = inst.optDouble("x1", oldX)
+        val oldY1 = inst.optDouble("y1", oldY)
+        val nx = normX.coerceIn(0.05f, 0.95f).toDouble()
+        val ny = normY.coerceIn(0.35f, 0.98f).toDouble()
+        val hasWalkOffset = kotlin.math.abs(oldX1 - oldX) > 0.015 || kotlin.math.abs(oldY1 - oldY) > 0.015
+        inst.put("x", nx)
+        inst.put("y", ny)
+        if (!hasWalkOffset) {
+            inst.put("x1", nx)
+            inst.put("y1", ny)
+        }
         revision++
+    }
+
+    fun dragActorEndTo(normX: Float, normY: Float) {
+        val inst = curInst() ?: return
+        val ex = normX.coerceIn(-0.15f, 1.15f).toDouble()
+        val ey = normY.coerceIn(0.40f, 0.98f).toDouble()
+        val sx = inst.optDouble("x", 0.5)
+        inst.put("x1", ex)
+        inst.put("y1", ey)
+        inst.put("autoWalk", true)
+        if (kotlin.math.abs(ex - sx) > 0.03) {
+            inst.put("facing", if (ex >= sx) 1 else -1)
+        }
+        showGizmos = true
+        revision++
+    }
+
+    fun walkInDirection(dir: String) {
+        val inst = curInst() ?: return
+        mutateProject {
+            val sx = inst.optDouble("x", 0.5)
+            val sy = inst.optDouble("y", 0.83)
+            when (dir) {
+                "left" -> {
+                    val nx1 = (sx - 0.30).coerceIn(0.06, 0.94)
+                    inst.put("x1", nx1); inst.put("y1", sy); inst.put("facing", -1)
+                    inst.put("view", "three_quarter"); inst.put("walk_mode", "auto")
+                    inst.put("autoWalk", true); inst.remove("scale1")
+                    showGizmos = true
+                }
+                "right" -> {
+                    val nx1 = (sx + 0.30).coerceIn(0.06, 0.94)
+                    inst.put("x1", nx1); inst.put("y1", sy); inst.put("facing", 1)
+                    inst.put("view", "three_quarter"); inst.put("walk_mode", "auto")
+                    inst.put("autoWalk", true); inst.remove("scale1")
+                    showGizmos = true
+                }
+                "toward" -> {
+                    inst.put("x1", sx); inst.put("y1", (sy + 0.08).coerceAtMost(0.95))
+                    inst.put("view", "front"); inst.put("walk_mode", "toward")
+                    inst.put("scale1", 1.45); inst.put("autoWalk", true)
+                    showGizmos = true
+                }
+                "away" -> {
+                    inst.put("x1", sx); inst.put("y1", (sy - 0.08).coerceAtLeast(0.56))
+                    inst.put("view", "back"); inst.put("walk_mode", "away")
+                    inst.put("scale1", 0.72); inst.put("autoWalk", true)
+                    showGizmos = true
+                }
+                else -> { // stop
+                    inst.put("x1", sx); inst.put("y1", sy)
+                    inst.put("walk_mode", "auto"); inst.put("autoWalk", false)
+                    inst.remove("scale1")
+                }
+            }
+        }
+        if (dir != "stop") {
+            val curMot = inst.optString("motion")
+            if (curMot.isBlank() || curMot in setOf("stand_gentle", "idle", "sit_tense", "sit_creep")) {
+                applyPrebuiltAction("walk")
+            }
+        }
+        showToast(if (dir == "stop") "Walk stopped" else "Walking $dir (drag END arrow on stage!)")
     }
 
     fun finishDragCommit() {

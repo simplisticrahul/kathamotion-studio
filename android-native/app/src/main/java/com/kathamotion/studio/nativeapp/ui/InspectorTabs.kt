@@ -470,6 +470,13 @@ fun RigInspectorTab(vm: StudioViewModel) {
 
             // WALKING, 72 ACTIONS, 22 POSES, CHOREOGRAPHY & PAIR STAGING!
             InspectorCard("Walking, 72 Actions & Choreography") {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    KmButton("← Left", { vm.walkInDirection("left") }, teal = inst.optDouble("x1", inst.optDouble("x", 0.5)) < inst.optDouble("x", 0.5) - 0.02, modifier = Modifier.weight(1f))
+                    KmButton("Right →", { vm.walkInDirection("right") }, teal = inst.optDouble("x1", inst.optDouble("x", 0.5)) > inst.optDouble("x", 0.5) + 0.02, modifier = Modifier.weight(1f))
+                    KmButton("↓ Cam", { vm.walkInDirection("toward") }, teal = inst.optString("walk_mode") == "toward", modifier = Modifier.weight(1f))
+                    KmButton("↑ Away", { vm.walkInDirection("away") }, teal = inst.optString("walk_mode") == "away", modifier = Modifier.weight(1f))
+                    KmButton("Stop", { vm.walkInDirection("stop") }, danger = false)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
                     KmDropdown("Action Library (72)", actionKeys, selAction, { selAction = it; vm.applyPrebuiltAction(it) }, Modifier.weight(1f))
                     KmButton("Apply", { vm.applyPrebuiltAction(selAction) }, primary = true)
