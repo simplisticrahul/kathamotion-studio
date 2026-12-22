@@ -30,6 +30,7 @@ Detailed, engine-accurate prompts so **any LLM** (ChatGPT, Claude, Gemini, local
 
 ## Android App (APK)
 Native Kotlin Android wrapper (`com.kathamotion.studio`, Android 7.0–15+) located in [`android/`](android/README.md):
+- **Direct APK Download (3.5 MB):** [KathaMotion-Studio-v1.0.0.apk](https://github.com/simplisticrahul/kathamotion-studio/raw/main/releases/KathaMotion-Studio-v1.0.0.apk)
 - Runs offline via `WebViewAssetLoader` (full HTTPS origin for `IndexedDB`, `MediaRecorder`, mic recording & clipboard)
 - Saves MP4/WebM videos, `.json`, `.srt`, and storyboard `.png` exports directly to **`Downloads/KathaMotion/`**
 - Native file picker, runtime microphone permission, fullscreen playback, dark bars, and adaptive launcher icon
