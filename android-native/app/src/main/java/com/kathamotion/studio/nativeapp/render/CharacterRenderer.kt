@@ -50,22 +50,84 @@ object CharacterRenderer {
 
     private fun traceTaperedLimb(uTop: Float, uMid: Float, uBot: Float, len: Float): Path {
         return Path().apply {
-            moveTo(-uTop, 0f)
-            quadTo(-uMid * 1.04f, len * 0.45f, -uBot, len)
-            lineTo(uBot, len)
-            quadTo(uMid * 1.04f, len * 0.45f, uTop, 0f)
+            moveTo(-uTop * 0.90f, 0f)
+            cubicTo(-uTop * 0.98f, -uTop * 0.96f, uTop * 0.98f, -uTop * 0.96f, uTop * 0.90f, 0f)
+            cubicTo(uMid * 1.02f, len * 0.40f, uBot * 1.06f, len * 0.78f, uBot * 0.88f, len)
+            quadTo(0f, len + uBot * 0.46f, -uBot * 0.88f, len)
+            cubicTo(-uBot * 1.06f, len * 0.78f, -uMid * 1.02f, len * 0.40f, -uTop * 0.90f, 0f)
             close()
         }
     }
 
     private fun traceTaperedLimbSides(uTop: Float, uMid: Float, uBot: Float, len: Float, mode: String): Path {
         return Path().apply {
-            if (mode == "arm_side") {
-                moveTo(-uTop, 0f); quadTo(-uMid * 1.04f, len * 0.45f, -uBot, len)
-                moveTo(uTop, 0f); quadTo(uMid * 1.04f, len * 0.45f, uBot, len)
-            } else {
-                moveTo(-uTop, 0f); quadTo(-uMid * 1.04f, len * 0.45f, -uBot, len)
-                moveTo(uTop, 0f); quadTo(uMid * 1.04f, len * 0.45f, uBot, len)
+            when (mode) {
+                "arm_left" -> {
+                    // Outer deltoid (-X) wraps smoothly over rounded shoulder top; inner armpit (+X) stops below crease
+                    moveTo(uTop * 0.88f, len * 0.30f)
+                    cubicTo(uMid * 1.00f, len * 0.52f, uBot * 1.06f, len * 0.80f, uBot * 0.88f, len)
+                    quadTo(0f, len + uBot * 0.44f, -uBot * 0.88f, len)
+                    cubicTo(-uBot * 1.06f, len * 0.78f, -uMid * 1.02f, len * 0.38f, -uTop * 0.90f, 0f)
+                    cubicTo(-uTop * 0.96f, -uTop * 0.62f, -uTop * 0.54f, -uTop * 0.92f, -uTop * 0.04f, -uTop * 0.86f)
+                }
+                "arm_right" -> {
+                    // Outer deltoid (+X) wraps smoothly over rounded shoulder top; inner armpit (-X) stops below crease
+                    moveTo(uTop * 0.04f, -uTop * 0.86f)
+                    cubicTo(uTop * 0.54f, -uTop * 0.92f, uTop * 0.96f, -uTop * 0.62f, uTop * 0.90f, 0f)
+                    cubicTo(uMid * 1.02f, len * 0.38f, uBot * 1.06f, len * 0.78f, uBot * 0.88f, len)
+                    quadTo(0f, len + uBot * 0.44f, -uBot * 0.88f, len)
+                    cubicTo(-uBot * 1.06f, len * 0.80f, -uMid * 1.00f, len * 0.52f, -uTop * 0.88f, len * 0.30f)
+                }
+                "arm_side" -> {
+                    // Side profile near arm: gentle rounded back-shoulder curve, front armpit tucked seamlessly
+                    moveTo(uTop * 0.86f, len * 0.30f)
+                    cubicTo(uMid * 1.00f, len * 0.54f, uBot * 1.06f, len * 0.80f, uBot * 0.88f, len)
+                    quadTo(0f, len + uBot * 0.44f, -uBot * 0.88f, len)
+                    cubicTo(-uBot * 1.06f, len * 0.78f, -uMid * 1.02f, len * 0.38f, -uTop * 0.88f, 0f)
+                    cubicTo(-uTop * 0.94f, -uTop * 0.58f, -uTop * 0.56f, -uTop * 0.86f, -uTop * 0.14f, -uTop * 0.82f)
+                }
+                "sleeve_left" -> {
+                    // Open-bottom short sleeve: outer deltoid (-X) curved over top, inner stops at armpit
+                    moveTo(uTop * 0.88f, len * 0.46f)
+                    cubicTo(uMid * 1.00f, len * 0.68f, uBot * 1.02f, len * 0.88f, uBot * 0.92f, len)
+                    quadTo(0f, len + 2.2f, -uBot * 0.92f, len)
+                    cubicTo(-uBot * 1.02f, len * 0.82f, -uMid * 1.02f, len * 0.38f, -uTop * 0.90f, 0f)
+                    cubicTo(-uTop * 0.96f, -uTop * 0.62f, -uTop * 0.54f, -uTop * 0.92f, -uTop * 0.04f, -uTop * 0.86f)
+                }
+                "sleeve_right" -> {
+                    moveTo(uTop * 0.04f, -uTop * 0.86f)
+                    cubicTo(uTop * 0.54f, -uTop * 0.92f, uTop * 0.96f, -uTop * 0.62f, uTop * 0.90f, 0f)
+                    cubicTo(uMid * 1.02f, len * 0.38f, uBot * 1.02f, len * 0.82f, uBot * 0.92f, len)
+                    quadTo(0f, len + 2.2f, -uBot * 0.92f, len)
+                    cubicTo(-uBot * 1.02f, len * 0.88f, -uMid * 1.00f, len * 0.68f, -uTop * 0.88f, len * 0.46f)
+                }
+                "sleeve_side" -> {
+                    moveTo(uTop * 0.86f, len * 0.46f)
+                    cubicTo(uMid * 1.00f, len * 0.68f, uBot * 1.02f, len * 0.88f, uBot * 0.92f, len)
+                    quadTo(0f, len + 2.2f, -uBot * 0.92f, len)
+                    cubicTo(-uBot * 1.02f, len * 0.82f, -uMid * 1.02f, len * 0.38f, -uTop * 0.88f, 0f)
+                    cubicTo(-uTop * 0.94f, -uTop * 0.58f, -uTop * 0.56f, -uTop * 0.86f, -uTop * 0.14f, -uTop * 0.82f)
+                }
+                "bare_left" -> {
+                    // Bare upper arm under a short sleeve: starts below sleeve edge on inner side
+                    moveTo(uTop * 0.86f, len * 0.24f)
+                    cubicTo(uMid * 1.00f, len * 0.48f, uBot * 1.06f, len * 0.78f, uBot * 0.88f, len)
+                    quadTo(0f, len + uBot * 0.44f, -uBot * 0.88f, len)
+                    cubicTo(-uBot * 1.06f, len * 0.78f, -uMid * 1.00f, len * 0.44f, -uTop * 0.88f, len * 0.08f)
+                }
+                "bare_right" -> {
+                    moveTo(uTop * 0.88f, len * 0.08f)
+                    cubicTo(uMid * 1.00f, len * 0.44f, uBot * 1.06f, len * 0.78f, uBot * 0.88f, len)
+                    quadTo(0f, len + uBot * 0.44f, -uBot * 0.88f, len)
+                    cubicTo(-uBot * 1.06f, len * 0.78f, -uMid * 1.00f, len * 0.48f, -uTop * 0.86f, len * 0.24f)
+                }
+                else -> {
+                    // Leg / generic open-top: both sides start softly below hip socket
+                    moveTo(uTop * 0.86f, len * 0.12f)
+                    cubicTo(uMid * 1.00f, len * 0.42f, uBot * 1.06f, len * 0.78f, uBot * 0.88f, len)
+                    quadTo(0f, len + uBot * 0.44f, -uBot * 0.88f, len)
+                    cubicTo(-uBot * 1.06f, len * 0.78f, -uMid * 1.00f, len * 0.42f, -uTop * 0.86f, len * 0.12f)
+                }
             }
         }
     }
@@ -75,11 +137,14 @@ object CharacterRenderer {
         uTop: Float, uMid: Float, uBot: Float, uLen: Float,
         jOverlap: Float, jAngRad: Float,
         lTop: Float, lMid: Float, lBot: Float, lLen: Float,
-        fillBase: Int, fillShadow: Int, rimCol: Int?, ink: Int, lw: Float, openTop: Boolean
+        fillBase: Int, fillShadow: Int, rimCol: Int?, ink: Int, lw: Float, openTop: Boolean,
+        seamMode: String = if (openTop) "leg" else "closed",
+        socketBridgeColor: Int? = null,
+        socketBridgeSide: Float = 0f
     ) {
         val jY = uLen - jOverlap
         val bendAmt = min(1f, abs(jAngRad) / 1.4f)
-        val jRad = max(uBot, lTop) * (0.84f + bendAmt * 0.11f)
+        val jRad = max(uBot, lTop) * (0.82f + bendAmt * 0.10f)
         val jDeg = (jAngRad * 180.0 / PI).toFloat()
 
         // Pass 1: outer silhouette ink stroke
@@ -91,7 +156,9 @@ object CharacterRenderer {
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
         }
-        canvas.drawPath(if (openTop) traceTaperedLimbSides(uTop, uMid, uBot, uLen, "leg") else traceTaperedLimb(uTop, uMid, uBot, uLen), sp)
+        val upperStrokePath = if (seamMode == "closed") traceTaperedLimb(uTop, uMid, uBot, uLen)
+            else traceTaperedLimbSides(uTop, uMid, uBot, uLen, seamMode)
+        canvas.drawPath(upperStrokePath, sp)
         if (lLen > 0f) {
             if (bendAmt > 0.14f) canvas.drawCircle(0f, jY, jRad, sp)
             canvas.translate(0f, jY)
@@ -100,21 +167,38 @@ object CharacterRenderer {
         }
         canvas.restore()
 
-        // Pass 2: seamless fabric fill (erases internal joint seams!)
+        // Pass 2: seamless fabric fill (erases internal joint seams AND torso outline crossing socket!)
         canvas.save()
         val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             shader = makeLimbGrad(uTop, fillBase, fillShadow)
         }
+        if (socketBridgeColor != null) {
+            val bp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = socketBridgeColor
+            }
+            // Inward-shifted unstroked deltoid pad covers the torso outline crossing behind the shoulder joint
+            val shiftX = socketBridgeSide * uTop * 0.34f
+            canvas.drawOval(
+                RectF(
+                    -uTop * 1.00f + shiftX,
+                    -uTop * 0.90f,
+                    uTop * 1.00f + shiftX,
+                    uTop * 1.58f
+                ),
+                bp
+            )
+        }
         canvas.drawPath(traceTaperedLimb(uTop, uMid, uBot, uLen), fp)
         if (lLen > 0f) canvas.drawCircle(0f, jY, jRad * 1.01f, fp)
         if (rimCol != null) {
             val rp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE; color = alphaColor(rimCol, 0.36f); strokeWidth = 1.3f; strokeCap = Paint.Cap.ROUND
+                style = Paint.Style.STROKE; color = alphaColor(rimCol, 0.34f); strokeWidth = 1.25f; strokeCap = Paint.Cap.ROUND
             }
             val rp1 = Path().apply {
-                moveTo(uTop * 0.65f, uLen * 0.10f)
-                quadTo(uMid * 0.80f, uLen * 0.48f, uBot * 0.68f, uLen * 0.90f)
+                moveTo(uTop * 0.62f, uLen * 0.12f)
+                quadTo(uMid * 0.78f, uLen * 0.48f, uBot * 0.66f, uLen * 0.90f)
             }
             canvas.drawPath(rp1, rp)
         }
@@ -125,11 +209,11 @@ object CharacterRenderer {
             canvas.drawPath(traceTaperedLimb(lTop, lMid, lBot, lLen), fp)
             if (rimCol != null) {
                 val rp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; color = alphaColor(rimCol, 0.36f); strokeWidth = 1.3f; strokeCap = Paint.Cap.ROUND
+                    style = Paint.Style.STROKE; color = alphaColor(rimCol, 0.34f); strokeWidth = 1.25f; strokeCap = Paint.Cap.ROUND
                 }
                 val rp2 = Path().apply {
-                    moveTo(lTop * 0.65f, lLen * 0.08f)
-                    quadTo(lMid * 0.80f, lLen * 0.46f, lBot * 0.68f, lLen * 0.88f)
+                    moveTo(lTop * 0.62f, lLen * 0.08f)
+                    quadTo(lMid * 0.78f, lLen * 0.46f, lBot * 0.66f, lLen * 0.88f)
                 }
                 canvas.drawPath(rp2, rp)
             }
@@ -519,9 +603,9 @@ object CharacterRenderer {
         rig.optJSONArray("accessories")?.let { a -> for (i in 0 until a.length()) accList.add(a.optString(i)) }
 
         // Body dimensions matching web engine 1:1
-        val wMul = if (isSide) 0.62f else if (isFront || isBack) 1.08f else 1.0f
-        val mcW = if (isMotionComic) (if (isFem) 1.18f else 1.34f) else 1.0f
-        val mcLimb = if (isMotionComic) (if (isFem) 1.14f else 1.30f) else 1.0f
+        val wMul = if (isSide) 0.62f else if (isFront || isBack) 1.04f else 1.0f
+        val mcW = if (isMotionComic) (if (isFem) 1.08f else 1.18f) else 1.0f
+        val mcLimb = if (isMotionComic) (if (isFem) 1.06f else 1.15f) else 1.0f
         val shW = (when (build) { "broad" -> 31f; "athletic" -> 27f; "slim" -> 23f; else -> 21f }) * wMul * mShoulders * mcW
         val waistW = (when (build) { "broad" -> 24f; "athletic" -> 20f; "slim" -> 17f; else -> 14.5f }) * wMul * mWaist * (if (isMotionComic) 1.22f else 1.0f)
         val hipW = (when (build) { "broad" -> 26f; "athletic" -> 22f; "slim" -> 19f; else -> 23f }) * wMul * mWaist * (if (isMotionComic) 1.18f else 1.0f)
@@ -755,49 +839,82 @@ object CharacterRenderer {
         val rawShR = mot.optDouble("shoulderR", 0.22).toFloat() + sin(walkPhase + (if (hasMotionLegCycle) PI.toFloat() else 0.4f)) * ampArmR + walkArmSwing
         val rawElR = mot.optDouble("elbowR", -0.42).toFloat() + sin(walkPhase) * ampElbowR - abs(walkArmSwing) * 0.25f
 
+        val armAnchorX = shW * 0.74f
+        val armAnchorY = -88f
+
         fun drawArm(ox: Float, oy: Float, shA: Float, elA: Float, boneName: String, isBackLimb: Boolean, thumbDir: Float) {
-            val slv = if (isBackLimb) primarySh else primary
-            val slvSh = shadeColor(slv, -22)
+            val baseGarment = if (outfit == "saree") shadeColor(primary, -16) else primary
+            val slv = if (isBackLimb) shadeColor(baseGarment, -18) else baseGarment
+            val slvSh = shadeColor(slv, -12)
+            // Match torso's left-to-right gradient (+10 left -> -22 right) so shoulder blends invisibly
+            val bridgeBase = if (isSide) baseGarment else if (ox < 0f) shadeColor(baseGarment, 6) else shadeColor(baseGarment, -16)
             val isShortSleeve = outfit == "dress" || outfit == "saree" || outfit == "lehenga" || outfit == "tank_top" || outfit == "polo_tee"
+            val armSeam = if (isBackLimb) "closed" else if (isSide) "arm_side" else if (ox < 0f) "arm_left" else "arm_right"
+            val sleeveSeam = if (isBackLimb) "closed" else if (isSide) "sleeve_side" else if (ox < 0f) "sleeve_left" else "sleeve_right"
+            val bareSeam = if (isBackLimb) "leg" else if (isSide) "leg" else if (ox < 0f) "bare_left" else "bare_right"
+            val bridgeSide = if (isSide) 0.35f else if (ox < 0f) 1f else -1f
             canvas.save()
             canvas.translate(ox, oy)
             canvas.rotate((shA * 180.0 / PI).toFloat())
             if (isShortSleeve) {
+                val skinBase = if (isBackLimb) skinSh else skin
+                val slvLen = if (outfit == "saree") 25f else if (outfit == "tank_top") 0f else 29f
                 drawSeamlessTwoBoneLimb(
                     canvas,
-                    7.5f * armScale, 6.7f * armScale, 5.7f * armScale, 45f, 2f, elA,
-                    5.7f * armScale, 5.3f * armScale, 4.1f * armScale, 41f,
-                    if (isBackLimb) skinSh else skin, skinDeep, if (isBackLimb) null else rimCol, ink, 1.85f, true
+                    6.6f * armScale, 5.9f * armScale, 5.0f * armScale, 45f, 2f, elA,
+                    5.1f * armScale, 4.8f * armScale, 3.8f * armScale, 41f,
+                    skinBase, skinDeep, if (isBackLimb) null else rimCol, ink, 1.8f, true,
+                    seamMode = if (slvLen > 0f) bareSeam else armSeam,
+                    socketBridgeColor = if (slvLen == 0f && !isBackLimb) skinBase else null,
+                    socketBridgeSide = bridgeSide
                 )
-                val blSlv = if (outfit == "saree") shadeColor(slv, -14) else slv
-                val slvLen = if (outfit == "saree") 27f else if (outfit == "tank_top") 0f else 32f
                 if (slvLen > 0f) {
                     drawSeamlessTwoBoneLimb(
                         canvas,
-                        8.8f * armScale, 8.0f * armScale, 7.0f * armScale, slvLen, 0f, 0f,
-                        0f, 0f, 0f, 0f, blSlv, shadeColor(blSlv, -22), if (isBackLimb) null else rimCol, ink, 1.95f, true
+                        7.4f * armScale, 6.8f * armScale, 5.9f * armScale, slvLen, 0f, 0f,
+                        0f, 0f, 0f, 0f,
+                        if (isBackLimb) slv else bridgeBase, slvSh, if (isBackLimb) null else rimCol, ink, 1.9f, true,
+                        seamMode = sleeveSeam,
+                        socketBridgeColor = if (!isBackLimb) bridgeBase else null,
+                        socketBridgeSide = bridgeSide
                     )
                 }
                 if (outfit == "saree" && !isSil) {
                     fillP.color = accent
-                    canvas.drawRect(-7.2f * armScale, slvLen - 3.2f, 7.2f * armScale, slvLen + 0.4f, fillP)
+                    canvas.drawRect(-5.9f * armScale, slvLen - 3.0f, 5.9f * armScale, slvLen + 0.4f, fillP)
+                    val zHi = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.parseColor("#FEF08A"); strokeWidth = 0.85f }
+                    canvas.drawLine(-5.5f * armScale, slvLen - 1.3f, 5.5f * armScale, slvLen - 1.3f, zHi)
                 }
                 canvas.translate(0f, 44f)
                 canvas.rotate((elA * 180.0 / PI).toFloat())
                 if ((outfit == "saree" || outfit == "lehenga") && !isSil) {
                     val bp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = accent; strokeWidth = 1.9f }
-                    canvas.drawLine(-4.6f * armScale, 34f, 4.6f * armScale, 34f, bp)
-                    canvas.drawLine(-4.4f * armScale, 37.5f, 4.4f * armScale, 37.5f, bp)
+                    canvas.drawLine(-4.2f * armScale, 34f, 4.2f * armScale, 34f, bp)
+                    canvas.drawLine(-4.0f * armScale, 37.5f, 4.0f * armScale, 37.5f, bp)
                     bp.color = primary; bp.strokeWidth = 1.6f
-                    canvas.drawLine(-4.5f * armScale, 35.8f, 4.5f * armScale, 35.8f, bp)
+                    canvas.drawLine(-4.1f * armScale, 35.8f, 4.1f * armScale, 35.8f, bp)
                 }
             } else {
                 drawSeamlessTwoBoneLimb(
                     canvas,
-                    8.8f * armScale, 7.8f * armScale, 6.4f * armScale, 46f, 2f, elA,
-                    6.4f * armScale, 6.2f * armScale, 4.6f * armScale, 42f,
-                    slv, slvSh, if (isBackLimb) null else rimCol, ink, 2.05f, true
+                    7.3f * armScale, 6.5f * armScale, 5.5f * armScale, 46f, 2f, elA,
+                    5.5f * armScale, 5.3f * armScale, 4.1f * armScale, 42f,
+                    if (isBackLimb) slv else bridgeBase, slvSh, if (isBackLimb) null else rimCol, ink, 1.95f, true,
+                    seamMode = armSeam,
+                    socketBridgeColor = if (!isBackLimb) bridgeBase else null,
+                    socketBridgeSide = bridgeSide
                 )
+                // Subtle natural underarm cloth crease (only on near/visible arm, never cutting across shoulder)
+                if (!isBackLimb && !isSil) {
+                    val foldSide = if (isSide) 1f else if (ox < 0f) 1f else -1f
+                    val ap = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE; color = alphaColor(slvSh, 0.52f); strokeWidth = 1.25f; strokeCap = Paint.Cap.ROUND
+                    }
+                    canvas.drawPath(Path().apply {
+                        moveTo(foldSide * 5.0f * armScale, 13f)
+                        quadTo(foldSide * 2.1f * armScale, 15.5f, foldSide * 0.6f * armScale, 19.5f)
+                    }, ap)
+                }
                 canvas.translate(0f, 44f)
                 canvas.rotate((elA * 180.0 / PI).toFloat())
             }
@@ -817,9 +934,14 @@ object CharacterRenderer {
 
         // Far arm behind torso (3/4 & side)
         if (isSide) {
-            drawArm(2f, -88f, rawShL, rawElL, "handL", true, -1f)
+            drawArm(2.0f, -84.5f, rawShL, rawElL, "handL", true, -1f)
         } else if (!isFront && !isBack) {
-            drawArm(shW - 3.5f, -88f, rawShL, rawElL, "handL", true, -1f)
+            val farSh = if (isWalking || hasMotionLegCycle) (-walkStride * 0.30f - 0.12f)
+                else if (rawShL < -0.15f) rawShL
+                else -max(0.14f, abs(rawShL) * 0.60f + 0.10f)
+            val farEl = if (isWalking || hasMotionLegCycle) (-0.22f - max(0f, walkStride) * 0.20f)
+                else min(-0.14f, rawElL * 0.70f)
+            drawArm(armAnchorX + 0.5f, armAnchorY, farSh, farEl, "handL", true, -1f)
         }
 
         // Back hair volume behind torso (sleek_straight, hooded, long_flowing, ponytail, braids, afro, etc.)
@@ -850,23 +972,24 @@ object CharacterRenderer {
         }
         val torsoPath = Path().apply {
             if (isSide) {
-                moveTo(-shW * 0.82f, -92f)
-                cubicTo(-shW * 0.42f, -102f, shW * 0.45f, -102f, shW * 0.88f, -91f)
-                cubicTo(shW * 1.20f, -72f, waistW * 1.14f, -45f, waistW * 0.95f, -26f)
+                moveTo(-shW * 0.72f, -92f)
+                cubicTo(-shW * 0.34f, -103f, shW * 0.36f, -103f, shW * 0.78f, -91f)
+                cubicTo(shW * 1.12f, -72f, waistW * 1.10f, -45f, waistW * 0.94f, -26f)
                 cubicTo(waistW * 1.05f, -10f, hemW * 1.05f, hemY * 0.4f, hemW, hemY)
                 quadTo(0f, hemY + 7f, -hemW, hemY)
                 cubicTo(-hemW * 1.05f, hemY * 0.4f, -waistW * 0.95f, -14f, -waistW * 0.9f, -28f)
-                cubicTo(-shW * 1.05f, -52f, -shW * 1.08f, -74f, -shW * 0.82f, -92f)
+                cubicTo(-shW * 1.00f, -52f, -shW * 1.00f, -74f, -shW * 0.72f, -92f)
             } else {
-                moveTo(-shW * 0.42f, -101f)
-                quadTo(0f, -103.5f, shW * 0.42f, -101f)
-                cubicTo(shW * 0.78f, -98.5f, shW * 1.02f, -95.5f, shW * 1.03f, -86f)
-                cubicTo(shW * 1.03f, -68f, waistW + 3f, -44f, waistW, -28f)
+                // Tangent-matched rounded shoulder slope merging smoothly into deltoid arm cap at y = -88
+                moveTo(-shW * 0.36f, -101.5f)
+                quadTo(0f, -104f, shW * 0.36f, -101.5f)
+                cubicTo(shW * 0.62f, -100f, shW * 0.86f, -96.5f, shW * 0.94f, -86f)
+                cubicTo(shW * 0.95f, -68f, waistW + 2.5f, -44f, waistW, -28f)
                 cubicTo(waistW + 2f, -12f, hemW, hemY * 0.4f, hemW, hemY)
                 quadTo(0f, hemY + 8f, -hemW, hemY)
                 cubicTo(-hemW, hemY * 0.4f, -waistW - 2f, -12f, -waistW, -28f)
-                cubicTo(-waistW - 3f, -44f, -shW * 1.03f, -68f, -shW * 1.03f, -86f)
-                cubicTo(-shW * 1.02f, -95.5f, -shW * 0.78f, -98.5f, -shW * 0.42f, -101f)
+                cubicTo(-waistW - 2.5f, -44f, -shW * 0.95f, -68f, -shW * 0.94f, -86f)
+                cubicTo(-shW * 0.86f, -96.5f, -shW * 0.62f, -100f, -shW * 0.36f, -101.5f)
             }
             close()
         }
@@ -973,7 +1096,7 @@ object CharacterRenderer {
         if (rimCol != null && !isSil) {
             val rp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = alphaColor(rimCol, 0.46f); strokeWidth = 2.0f }
             val rPath = Path().apply {
-                moveTo(shW - 2f, -90f); quadTo(waistW + 1f, -46f, hemW - 3f, hemY - 6f)
+                moveTo(shW * 0.90f, -86f); quadTo(waistW + 0.5f, -46f, hemW - 3f, hemY - 6f)
             }
             canvas.drawPath(rPath, rp)
         }
@@ -986,6 +1109,16 @@ object CharacterRenderer {
                 val a = atts.optJSONObject(i) ?: continue
                 if (a.optString("bone") == "torso") drawVectorItem(canvas, a)
             }
+        }
+
+        // Back view: render both rounded seamless arms before head/hair so long hair drapes over shoulders naturally
+        if (isBack) {
+            val bShL = if (rawShL < -0.15f) rawShL else max(0.08f, abs(rawShL) * 0.52f)
+            val bShR = if (rawShR < -0.15f) rawShR else -max(0.08f, abs(rawShR) * 0.52f)
+            val bElL = if (isStepping) (-0.18f + max(0f, walkStride) * 0.14f) else max(-0.30f, rawElL * 0.40f)
+            val bElR = if (isStepping) (0.18f - max(0f, -walkStride) * 0.14f) else min(0.30f, -rawElR * 0.40f)
+            drawArm(-armAnchorX, armAnchorY, bShL, bElL, "handL", false, 1f)
+            drawArm(armAnchorX, armAnchorY, bShR, bElR, "handR", false, -1f)
         }
 
         // =====================================================================
@@ -1133,12 +1266,16 @@ object CharacterRenderer {
 
         // Near / Front Arm(s)
         if (isSide) {
-            drawArm(-2f, -88f, rawShR, rawElR, "handR", false, 1f)
+            drawArm(1.0f, -84.5f, rawShR, rawElR, "handR", false, 1f)
         } else if (!isFront && !isBack) {
-            drawArm(-shW + 3.5f, -88f, rawShR, rawElR, "handR", false, 1f)
+            drawArm(-armAnchorX, armAnchorY, rawShR, rawElR, "handR", false, 1f)
         } else if (isFront) {
-            drawArm(-shW + 3.5f, -88f, -rawShL + 0.16f, rawElL, "handL", false, 1f)
-            drawArm(shW - 3.5f, -88f, rawShR - 0.16f, -rawElR, "handR", false, -1f)
+            val fShL = if (rawShL < -0.15f) rawShL else max(0.08f, abs(rawShL) * 0.52f)
+            val fShR = if (rawShR < -0.15f) rawShR else -max(0.08f, abs(rawShR) * 0.52f)
+            val fElL = if (rawShL < -0.15f) rawElL else if (isStepping) (-0.18f + max(0f, walkStride) * 0.14f) else max(-0.32f, rawElL * 0.42f)
+            val fElR = if (rawShR < -0.15f) -rawElR else if (isStepping) (0.18f - max(0f, -walkStride) * 0.14f) else min(0.32f, -rawElR * 0.42f)
+            drawArm(-armAnchorX, armAnchorY, fShL, fElL, "handL", false, 1f)
+            drawArm(armAnchorX, armAnchorY, fShR, fElR, "handR", false, -1f)
         }
 
         canvas.restore() // torso
