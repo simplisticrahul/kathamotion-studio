@@ -15,5 +15,18 @@ A zero-dependency, 100% data-driven JSON 2D motion-comic & animation studio that
 - **Performance & Resilience:** Added offscreen static background caching (`bgStaticCache`), IndexedDB mirroring (`kmIDB`) with quota warnings and draft recovery, `safeClone()` (`structuredClone` fallback), overlay-free timeline/storyboard thumbnails, and clean SVG placeholders.
 - **Accessibility & UX:** Added modal `role="dialog"` / `aria-modal="true"`, global `Escape` close, tab `aria-selected` / `aria-controls`, `:focus-visible` outlines, inline SVG favicon, deduplicated focus actor selects, unclipped camera move button, and repositioned toast notifications.
 
+## LLM Prompt Library (`prompts/`)
+Detailed, engine-accurate prompts so **any LLM** (ChatGPT, Claude, Gemini, local models) can generate cinema-paced videos:
+- **Start here:** [`prompts/README.md`](prompts/README.md)
+- **Fast one-shot video:** [`prompts/00_MASTER_ONE_SHOT_PROMPT.md`](prompts/00_MASTER_ONE_SHOT_PROMPT.md)
+- **Best-quality 6-step workflow:**
+  1. [`prompts/01_VISUAL_BIBLE_PROMPT.md`](prompts/01_VISUAL_BIBLE_PROMPT.md) — Art direction, characters, sets & IDs
+  2. [`prompts/02_SCRIPT_AND_SHOTLIST_PROMPT.md`](prompts/02_SCRIPT_AND_SHOTLIST_PROMPT.md) — Paced shot list & clean TTS script
+  3. [`prompts/03_CHARACTER_RIGS_AND_MOTIONS.md`](prompts/03_CHARACTER_RIGS_AND_MOTIONS.md) — Custom vector rigs, expressions & poses (`Rig JSON`)
+  4. [`prompts/04_SCENES_AND_PALETTES.md`](prompts/04_SCENES_AND_PALETTES.md) — 24–34 layer perspective rooms (`Scene JSON`)
+  5. [`prompts/05_AUDIO_BGM_AMBIENCE_SFX.md`](prompts/05_AUDIO_BGM_AMBIENCE_SFX.md) — Original music, ambience & SFX (`Audio JSON`)
+  6. [`prompts/06_SHOTS_TIMELINE_ASSEMBLY.md`](prompts/06_SHOTS_TIMELINE_ASSEMBLY.md) — Camera timeline, acting beats & transitions (`Shots JSON`)
+- **Extras:** [`Single Custom Character`](prompts/07_SINGLE_ACTOR_CUSTOM_PROMPT.md) · [`Genre & 9:16 Presets`](prompts/08_GENRE_STYLE_PRESETS.md) · [`Repair & Upgrade Prompts`](prompts/09_REPAIR_AND_UPGRADE_PROMPTS.md) · [`Exact Schema Reference`](prompts/SCHEMA_REFERENCE.md) · [`Verified Example JSON`](prompts/examples/demo_short_verified.json)
+
 ## Run Locally
 Open `index.html` directly in any modern browser (no build step or server required).

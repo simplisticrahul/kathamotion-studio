@@ -1,0 +1,408 @@
+{
+  "meta": {
+    "title": "The Last Lantern — Verified Example",
+    "aspect": "16:9",
+    "greenScreen": false,
+    "render_style": "motion_comic_cinema",
+    "subtitle": { "pos": "bottom", "size": 1, "karaoke": true }
+  },
+  "palettes": {
+    "misty_night": {
+      "sky": ["#060b16", "#0f1e31", "#1d354a"],
+      "rimCool": "#7dd3fc",
+      "rimWarm": "#f5be64",
+      "tint": "rgba(10,22,36,0.16)",
+      "vignette": 0.42
+    },
+    "warm_study": {
+      "sky": ["#151826", "#232a3d", "#2c344a"],
+      "rimCool": "#82a6d4",
+      "rimWarm": "#f5be64",
+      "tint": "rgba(28,18,12,0.12)",
+      "vignette": 0.34
+    }
+  },
+  "scenes": {
+    "study_room": {
+      "floorY": 860,
+      "floorGrad": ["#2b211a", "#120d0a"],
+      "bg": [
+        { "type": "rect", "x": 0, "y": 0, "w": 1920, "h": 860, "grad": ["#161c2b", "#0d111a"] },
+        { "type": "rect", "x": 0, "y": 790, "w": 1920, "h": 70, "fill": "#2a1f19", "stroke": "#0b0d12", "lw": 3 },
+        { "type": "round_rect", "x": 160, "y": 150, "w": 380, "h": 300, "r": 8, "fill": "#091325", "stroke": "#3b2a1e", "lw": 12 },
+        { "type": "circle", "x": 430, "y": 235, "r": 34, "fill": "#dbeafe", "alpha": 0.90 },
+        { "type": "line", "x1": 350, "y1": 150, "x2": 350, "y2": 450, "stroke": "#3b2a1e", "lw": 8 },
+        { "type": "line", "x1": 160, "y1": 300, "x2": 540, "y2": 300, "stroke": "#3b2a1e", "lw": 8 },
+        { "type": "poly", "pts": [[160, 450], [540, 450], [820, 860], [260, 860]], "fill": "rgba(125,211,252,0.06)" },
+        { "type": "rect", "x": 1320, "y": 270, "w": 310, "h": 590, "fill": "#4b3223", "stroke": "#0b0d12", "lw": 6 },
+        { "type": "rect", "x": 1352, "y": 310, "w": 246, "h": 210, "fill": "#3a2519", "stroke": "#0b0d12", "lw": 3 },
+        { "type": "rect", "x": 1352, "y": 555, "w": 246, "h": 250, "fill": "#3a2519", "stroke": "#0b0d12", "lw": 3 },
+        { "type": "circle", "x": 1585, "y": 565, "r": 10, "fill": "#e0b052", "stroke": "#0b0d12", "lw": 2 },
+        { "type": "rect", "x": 760, "y": 170, "w": 360, "h": 240, "fill": "#2c221c", "stroke": "#0b0d12", "lw": 5 },
+        { "type": "rect", "x": 784, "y": 194, "w": 312, "h": 192, "fill": "#1f2937", "stroke": "#0b0d12", "lw": 2 },
+        { "type": "path", "d": "M 784 340 Q 880 250 960 320 Q 1030 270 1096 340 L 1096 386 L 784 386 Z", "fill": "#334155" },
+        { "type": "line", "x1": 940, "y1": 0, "x2": 940, "y2": 135, "stroke": "#0b0d12", "lw": 5 },
+        { "type": "poly", "pts": [[875, 195], [1005, 195], [975, 135], [905, 135]], "fill": "#e8b661", "stroke": "#0b0d12", "lw": 4 },
+        { "type": "glow", "x": 940, "y": 210, "r": 360, "color": "#f6c86e", "alpha": 0.24 },
+        { "type": "poly", "pts": [[875, 195], [1005, 195], [1280, 860], [600, 860]], "fill": "rgba(246,200,110,0.08)" },
+        { "type": "round_rect", "x": 620, "y": 640, "w": 420, "h": 26, "r": 6, "fill": "#4d3324", "stroke": "#0b0d12", "lw": 4 },
+        { "type": "rect", "x": 655, "y": 666, "w": 24, "h": 194, "fill": "#362318", "stroke": "#0b0d12", "lw": 3 },
+        { "type": "rect", "x": 980, "y": 666, "w": 24, "h": 194, "fill": "#362318", "stroke": "#0b0d12", "lw": 3 },
+        { "type": "ellipse", "x": 830, "y": 870, "rx": 220, "ry": 22, "fill": "rgba(0,0,0,0.38)" },
+        { "type": "round_rect", "x": 790, "y": 622, "w": 84, "h": 18, "r": 4, "fill": "#e2d6c1", "stroke": "#0b0d12", "lw": 2 },
+        { "type": "circle", "x": 940, "y": 612, "r": 20, "fill": "#f59e0b", "alpha": 0.85 },
+        { "type": "glow", "x": 940, "y": 612, "r": 120, "color": "#f59e0b", "alpha": 0.22 }
+      ],
+      "fg": [
+        { "type": "rect", "x": 0, "y": 0, "w": 92, "h": 1080, "fill": "#05070c", "alpha": 0.45 },
+        { "type": "rect", "x": 1828, "y": 0, "w": 92, "h": 1080, "fill": "#05070c", "alpha": 0.45 }
+      ],
+      "angles": {
+        "close_up": {
+          "floorY": 940,
+          "floorGrad": ["#201813", "#0c0907"],
+          "bg": [
+            { "type": "rect", "x": 0, "y": 0, "w": 1920, "h": 1080, "grad": ["#121827", "#0a0e16"] },
+            { "type": "round_rect", "x": 220, "y": 140, "w": 420, "h": 480, "r": 10, "fill": "#091325", "stroke": "#3b2a1e", "lw": 12 },
+            { "type": "circle", "x": 490, "y": 280, "r": 58, "fill": "#dbeafe", "alpha": 0.72 },
+            { "type": "glow", "x": 1180, "y": 380, "r": 540, "color": "#f5be64", "alpha": 0.16 }
+          ],
+          "fg": []
+        }
+      }
+    }
+  },
+  "actors": {
+    "arjun": {
+      "name": "Arjun",
+      "age": 34,
+      "gender": "male",
+      "renderStyle": "motion_comic_cinema",
+      "build": "athletic",
+      "faceShape": "oval",
+      "scale": 1.0,
+      "hairStyle": "custom",
+      "outfit": "shirt",
+      "skin": "#c98f6b",
+      "hair": "#1b1614",
+      "primary": "#2f4e78",
+      "secondary": "#1e2633",
+      "accent": "#e2e8f0",
+      "shoeColor": "#14161a",
+      "eyeColor": "#ffffff",
+      "irisColor": "#3b2314",
+      "pupilColor": "#0e0b0a",
+      "lipColor": "#b56a5a",
+      "morph": { "height": 1.02, "body_w": 1.0, "shoulders": 1.06, "waist": 0.96, "limbs": 1.0, "head_size": 1.0, "face_w": 1.0, "jaw": 1.05, "eye_size": 1.0, "eye_space": 1.0, "nose_size": 1.0, "mouth_w": 1.0 },
+      "voice": { "gender": "male", "pitch": 0.95, "rate": 1.0 },
+      "customBackHair": [
+        { "type": "path", "d": "M -24 -12 Q -30 8 -22 24 L 22 24 Q 30 8 24 -12 Z", "fill": "#1b1614", "stroke": "#0b0d12", "lw": 2 }
+      ],
+      "customHair": [
+        { "type": "path", "d": "M -25 -14 Q -18 -40 4 -38 Q 26 -36 25 -12 Q 12 -22 -4 -20 Q -16 -22 -25 -14 Z", "fill": "#1b1614", "stroke": "#0b0d12", "lw": 2 },
+        { "type": "path", "d": "M -14 -32 Q 2 -36 16 -26", "stroke": "#475569", "lw": 1.6, "alpha": 0.45 }
+      ],
+      "customFace": [
+        { "type": "path", "d": "M -13 18 Q 0 27 13 18 Q 6 22 -6 22 Z", "fill": "#1b1614", "alpha": 0.80 }
+      ],
+      "customOutfit": [
+        { "type": "poly", "pts": [[-11, -95], [0, -70], [11, -95]], "fill": "#e2e8f0", "stroke": "#0b0d12", "lw": 1.8 },
+        { "type": "line", "x1": 0, "y1": -70, "x2": 0, "y2": 22, "stroke": "#0b0d12", "lw": 1.8 },
+        { "type": "circle", "x": 0, "y": -52, "r": 2.2, "fill": "#e2e8f0" },
+        { "type": "circle", "x": 0, "y": -34, "r": 2.2, "fill": "#e2e8f0" },
+        { "type": "rect", "x": -22, "y": -16, "w": 44, "h": 7, "fill": "#14161a", "stroke": "#0b0d12", "lw": 1.5 }
+      ],
+      "attachments": []
+    },
+    "meera": {
+      "name": "Meera",
+      "age": 29,
+      "gender": "female",
+      "renderStyle": "motion_comic_cinema",
+      "build": "feminine",
+      "faceShape": "heart",
+      "scale": 0.96,
+      "hairStyle": "custom",
+      "outfit": "shirt",
+      "skin": "#d6a07e",
+      "hair": "#1c1517",
+      "primary": "#8b2635",
+      "secondary": "#261c21",
+      "accent": "#fde68a",
+      "shoeColor": "#1a1417",
+      "eyeColor": "#ffffff",
+      "irisColor": "#2d1a10",
+      "pupilColor": "#0e0b0a",
+      "lipColor": "#a85258",
+      "morph": { "height": 0.96, "body_w": 0.94, "shoulders": 0.92, "waist": 0.84, "limbs": 0.98, "head_size": 1.0, "face_w": 0.96, "jaw": 0.92, "eye_size": 1.08, "eye_space": 1.0, "nose_size": 0.94, "mouth_w": 0.94 },
+      "voice": { "gender": "female", "pitch": 1.08, "rate": 1.0 },
+      "customBackHair": [
+        { "type": "path", "d": "M -28 -10 Q -36 22 -24 50 L 24 50 Q 36 22 28 -10 Z", "fill": "#1c1517", "stroke": "#0b0d12", "lw": 2 }
+      ],
+      "customHair": [
+        { "type": "path", "d": "M -26 -14 Q -22 -42 0 -42 Q 22 -42 26 -14 Q 10 -24 -4 -22 Q -16 -24 -26 -14 Z", "fill": "#1c1517", "stroke": "#0b0d12", "lw": 2 }
+      ],
+      "customFace": [
+        { "type": "circle", "x": 0, "y": -6, "r": 2.0, "fill": "#dc2626" }
+      ],
+      "customOutfit": [
+        { "type": "path", "d": "M -20 -92 L 20 -92 L 10 24 L -18 24 Z", "fill": "#8b2635", "stroke": "#0b0d12", "lw": 1.8 },
+        { "type": "poly", "pts": [[-16, -90], [22, -60], [18, 28], [-8, 12]], "fill": "#fde68a", "stroke": "#0b0d12", "lw": 1.5, "alpha": 0.85 }
+      ],
+      "attachments": [
+        { "bone": "handR", "type": "round_rect", "x": -6, "y": -8, "w": 14, "h": 22, "r": 3, "fill": "#d6c5a3", "stroke": "#0b0d12", "lw": 1.8 }
+      ]
+    }
+  },
+  "expressions": {
+    "calm_alert": { "eyeOpen": 1.0, "eyeSquint": 0.1, "upperLidAngle": 0.0, "pupilScale": 1.0, "browTilt": 0.0, "browLift": 0.0, "browArch": 0.2, "mouthCurve": 0.0, "mouthOpen": 0.0, "mouthWidth": 1.0, "teeth": false, "smirk": 0.0, "blush": 0.0, "tension": 0.1, "sweat": false, "tears": false },
+    "tense_focus": { "eyeOpen": 0.9, "eyeSquint": 0.3, "upperLidAngle": 0.18, "pupilScale": 0.9, "browTilt": 0.35, "browLift": -0.2, "browArch": 0.15, "mouthCurve": -0.2, "mouthOpen": 0.0, "mouthWidth": 0.95, "teeth": false, "smirk": 0.0, "blush": 0.0, "tension": 0.45, "sweat": false, "tears": false },
+    "wide_shock": { "eyeOpen": 1.32, "eyeSquint": 0.0, "upperLidAngle": -0.1, "pupilScale": 0.65, "browTilt": -0.2, "browLift": 0.85, "browArch": 0.7, "mouthCurve": -0.35, "mouthOpen": 0.55, "mouthWidth": 1.1, "teeth": true, "smirk": 0.0, "blush": 0.0, "tension": 0.8, "sweat": true, "tears": false },
+    "quiet_resolve": { "eyeOpen": 0.96, "eyeSquint": 0.2, "upperLidAngle": 0.08, "pupilScale": 1.0, "browTilt": 0.2, "browLift": 0.0, "browArch": 0.3, "mouthCurve": 0.15, "mouthOpen": 0.0, "mouthWidth": 1.0, "teeth": false, "smirk": 0.15, "blush": 0.0, "tension": 0.25, "sweat": false, "tears": false }
+  },
+  "motions": {
+    "idle_still": { "torsoLean": 0.02, "headTilt": 0.0, "bobY": 0, "bobAmp": 2.0, "freq": 2.4, "shoulderL": 0.16, "elbowL": -0.20, "shoulderR": 0.16, "elbowR": -0.22, "hipL": 0.02, "kneeL": 0.02, "hipR": -0.02, "kneeR": 0.02, "ampArmL": 0.04, "ampArmR": 0.04, "ampLegL": 0.0, "shiver": 0 },
+    "talk_explain": { "torsoLean": 0.04, "headTilt": 0.02, "bobY": 0, "bobAmp": 2.8, "freq": 3.2, "shoulderL": 0.20, "elbowL": -0.45, "shoulderR": -0.58, "elbowR": -1.42, "hipL": 0.02, "kneeL": 0.02, "hipR": -0.02, "kneeR": 0.02, "ampArmL": 0.06, "ampArmR": 0.18, "ampLegL": 0.0, "shiver": 0 },
+    "hold_letter": { "torsoLean": 0.05, "headTilt": -0.06, "bobY": 0, "bobAmp": 2.0, "freq": 2.6, "shoulderL": 0.20, "elbowL": -0.30, "shoulderR": -0.72, "elbowR": -1.55, "hipL": 0.02, "kneeL": 0.02, "hipR": -0.02, "kneeR": 0.02, "ampArmL": 0.04, "ampArmR": 0.06, "ampLegL": 0.0, "shiver": 0 },
+    "recoil_shock": { "torsoLean": -0.10, "headTilt": -0.04, "bobY": 0, "bobAmp": 1.6, "freq": 5.0, "shoulderL": -1.45, "elbowL": -1.20, "shoulderR": -1.45, "elbowR": -1.20, "hipL": 0.04, "kneeL": 0.08, "hipR": -0.04, "kneeR": 0.04, "ampArmL": 0.05, "ampArmR": 0.05, "ampLegL": 0.0, "shiver": 2.4 }
+  },
+  "sounds": {
+    "bgm": {
+      "mystery_pulse": {
+        "tempoSec": 0.44,
+        "instrument": "piano",
+        "padInstrument": "strings",
+        "percussion": "soft_pulse",
+        "chords": [
+          [130.81, 196.00, 261.63],
+          [130.81, 196.00, 311.13],
+          [116.54, 174.61, 261.63],
+          [130.81, 196.00, 261.63]
+        ],
+        "melody": [523.25, 0, 622.25, 783.99, 698.46, 0, 587.33, 523.25, 466.16, 0, 523.25, 622.25, 587.33, 523.25, 392.00, 0]
+      }
+    },
+    "ambience": {
+      "night_room_hum": { "filter": "lowpass", "freq": 360, "q": 1.3, "vol": 0.06 }
+    },
+    "sfx": {
+      "door_knock": {
+        "layers": [
+          { "kind": "tone", "wave": "triangle", "filter": "lowpass", "freq0": 210, "freq1": 90, "dur": 0.14, "vol": 0.30, "delay": 0.0, "repeat": 3, "interval": 0.22 },
+          { "kind": "noise", "wave": "sine", "filter": "bandpass", "freq0": 750, "freq1": 420, "dur": 0.09, "vol": 0.16, "delay": 0.0, "repeat": 3, "interval": 0.22 }
+        ]
+      },
+      "reveal_boom": {
+        "layers": [
+          { "kind": "tone", "wave": "sine", "filter": "lowpass", "freq0": 140, "freq1": 48, "dur": 0.85, "vol": 0.38, "delay": 0.0, "repeat": 1, "interval": 0.1 },
+          { "kind": "noise", "wave": "sine", "filter": "lowpass", "freq0": 480, "freq1": 120, "dur": 0.55, "vol": 0.18, "delay": 0.02, "repeat": 1, "interval": 0.1 }
+        ]
+      }
+    }
+  },
+  "shots": [
+    {
+      "id": "shot_1",
+      "scene": "study_room",
+      "palette": "warm_study",
+      "duration": 4.2,
+      "transition_in": "fade_black",
+      "grade": "motion_comic_teal_amber",
+      "bloom": 0.22,
+      "vignette": 0.40,
+      "rim_side": "right",
+      "rim_color": "#7dd3fc",
+      "wind": 0.6,
+      "practical_light": "",
+      "fx": ["letterbox", "dust_motes", "film_grain"],
+      "camera": {
+        "shot_type": "establishing",
+        "focus": "arjun",
+        "zoom0": 1.00,
+        "zoom1": 1.08,
+        "zoom_ease": "ease_in_out",
+        "cam_feel": "slow_push",
+        "dof": 1.5,
+        "fg_dof": 0,
+        "tilt": 0,
+        "shake": 0
+      },
+      "bgm": "mystery_pulse",
+      "bgm_volume": 0.85,
+      "ambience": "night_room_hum",
+      "sfx_cues": [{ "at": 1.4, "id": "door_knock" }],
+      "speaker": "Narrator",
+      "tts_text": "At midnight, a single knock echoed through the silent study.",
+      "caption": "At midnight, a single knock echoed through the study.",
+      "title_card": { "text": "THE LAST LANTERN", "sub": "Episode 1", "style": "lower_third" },
+      "cast": [
+        {
+          "actor": "arjun",
+          "x": 0.34, "x1": 0.34, "y": 0.83, "y1": 0.83, "z": 0,
+          "autoWalk": false, "walk_mode": "inplace", "scale1": 1.0, "posture": "stand",
+          "view": "three_quarter", "facing": 1,
+          "motion": "idle_still", "expression": "calm_alert",
+          "hand_pose": "open", "look_at": "meera", "talking": false,
+          "beats": [
+            { "at": 1.6, "motion": "recoil_shock", "expression": "tense_focus", "look_at": "right", "ease": "ease_out" }
+          ]
+        },
+        {
+          "actor": "meera",
+          "x": 0.66, "x1": 0.66, "y": 0.83, "y1": 0.83, "z": 0,
+          "autoWalk": false, "walk_mode": "inplace", "scale1": 1.0, "posture": "stand",
+          "view": "three_quarter", "facing": -1,
+          "motion": "hold_letter", "expression": "tense_focus",
+          "hand_pose": "hold_grip", "look_at": "arjun", "talking": false
+        }
+      ]
+    },
+    {
+      "id": "shot_2",
+      "scene": "study_room",
+      "palette": "warm_study",
+      "duration": 4.4,
+      "transition_in": "cut",
+      "grade": "motion_comic_teal_amber",
+      "bloom": 0.22,
+      "vignette": 0.38,
+      "rim_side": "right",
+      "rim_color": "#7dd3fc",
+      "wind": 0.6,
+      "practical_light": "",
+      "fx": ["letterbox", "dust_motes", "film_grain"],
+      "camera": {
+        "shot_type": "two_shot",
+        "focus": "meera",
+        "zoom0": 1.04,
+        "zoom1": 1.12,
+        "zoom_ease": "ease_in_out",
+        "cam_feel": "handheld",
+        "dof": 2,
+        "fg_dof": 0,
+        "tilt": 0,
+        "shake": 0
+      },
+      "bgm": "mystery_pulse",
+      "bgm_volume": 0.85,
+      "ambience": "night_room_hum",
+      "sfx_cues": [],
+      "speaker": "Meera",
+      "tts_text": "Arjun, this letter was left outside your door before the storm started.",
+      "caption": "This letter was left outside before the storm started.",
+      "title_card": { "text": "", "sub": "", "style": "center" },
+      "cast": [
+        {
+          "actor": "arjun",
+          "x": 0.33, "x1": 0.33, "y": 0.83, "y1": 0.83, "z": 0,
+          "autoWalk": false, "walk_mode": "inplace", "scale1": 1.0, "posture": "stand",
+          "view": "three_quarter", "facing": 1,
+          "motion": "idle_still", "expression": "tense_focus",
+          "hand_pose": "open", "look_at": "meera", "talking": false
+        },
+        {
+          "actor": "meera",
+          "x": 0.67, "x1": 0.64, "y": 0.83, "y1": 0.83, "z": 1,
+          "autoWalk": true, "walk_mode": "auto", "scale1": 1.0, "posture": "stand",
+          "view": "three_quarter", "facing": -1,
+          "motion": "talk_explain", "expression": "tense_focus",
+          "hand_pose": "palm_up", "look_at": "arjun", "talking": true,
+          "beats": [
+            { "at": 2.2, "motion": "hold_letter", "expression": "wide_shock", "hand_pose": "point", "talking": true, "ease": "ease_out" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shot_3",
+      "scene": "study_room",
+      "palette": "misty_night",
+      "duration": 2.8,
+      "transition_in": "flash_white",
+      "grade": "midnight_thriller",
+      "bloom": 0.28,
+      "vignette": 0.48,
+      "rim_side": "right",
+      "rim_color": "#7dd3fc",
+      "wind": 1.0,
+      "practical_light": "",
+      "light_event": "lightning_flash",
+      "fx": ["letterbox", "film_grain"],
+      "camera": {
+        "shot_type": "close_up",
+        "focus": "arjun",
+        "zoom0": 1.05,
+        "zoom1": 1.18,
+        "zoom_ease": "ease_out",
+        "cam_feel": "impact_shake",
+        "dof": 3.5,
+        "fg_dof": 0,
+        "tilt": -3,
+        "shake": 4
+      },
+      "bgm": "silence",
+      "bgm_volume": 0.0,
+      "ambience": "night_room_hum",
+      "sfx_cues": [{ "at": 0.15, "id": "reveal_boom" }],
+      "speaker": "NONE",
+      "tts_text": "",
+      "caption": "",
+      "title_card": { "text": "", "sub": "", "style": "center" },
+      "cast": [
+        {
+          "actor": "arjun",
+          "x": 0.50, "x1": 0.50, "y": 0.85, "y1": 0.85, "z": 0,
+          "autoWalk": false, "walk_mode": "inplace", "scale1": 1.0, "posture": "stand",
+          "view": "front", "facing": 1,
+          "motion": "recoil_shock", "expression": "wide_shock",
+          "hand_pose": "open", "look_at": "camera", "vfx": "shock", "talking": false
+        }
+      ]
+    },
+    {
+      "id": "shot_4",
+      "scene": "study_room",
+      "palette": "warm_study",
+      "duration": 4.0,
+      "transition_in": "dissolve",
+      "grade": "warm_amber_intimate",
+      "bloom": 0.24,
+      "vignette": 0.36,
+      "rim_side": "left",
+      "rim_color": "#f5be64",
+      "wind": 0.5,
+      "practical_light": "",
+      "fx": ["letterbox", "dust_motes"],
+      "camera": {
+        "shot_type": "medium",
+        "focus": "arjun",
+        "zoom0": 1.06,
+        "zoom1": 1.00,
+        "zoom_ease": "ease_in_out",
+        "cam_feel": "slow_push",
+        "dof": 2,
+        "fg_dof": 0,
+        "tilt": 0,
+        "shake": 0
+      },
+      "bgm": "mystery_pulse",
+      "bgm_volume": 0.90,
+      "ambience": "night_room_hum",
+      "sfx_cues": [],
+      "speaker": "Arjun",
+      "tts_text": "Wait... I know that handwriting. He is still alive.",
+      "caption": "I know that handwriting. He is still alive.",
+      "title_card": { "text": "TO BE CONTINUED", "sub": "", "style": "end_card" },
+      "cast": [
+        {
+          "actor": "arjun",
+          "x": 0.50, "x1": 0.50, "y": 0.84, "y1": 0.84, "z": 0,
+          "autoWalk": false, "walk_mode": "inplace", "scale1": 1.0, "posture": "stand",
+          "view": "three_quarter", "facing": 1,
+          "motion": "idle_still", "expression": "quiet_resolve",
+          "hand_pose": "fist", "look_at": "camera", "talking": true
+        }
+      ]
+    }
+  ]
+}
