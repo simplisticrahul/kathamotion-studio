@@ -861,6 +861,561 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    // =========================================================================
+    // MISSING FEATURES PORTED FROM WEB ENGINE (v2.2.0)
+    // =========================================================================
+    fun selectActorAtPoint(normX: Float, normY: Float) {
+        val hit = renderer.findActorAtPoint(proj, activeShotIdx, normX, normY)
+        if (hit >= 0 && hit != activeInstIdx) {
+            activeInstIdx = hit
+        }
+    }
+
+    fun panCameraBy(dxPx: Float, dyPx: Float) {
+        val cam = curShot()?.optJSONObject("camera") ?: return
+        val x0 = cam.optDouble("x0", 0.0) + dxPx
+        val y0 = cam.optDouble("y0", 0.0) + dyPx
+        cam.put("x0", x0.coerceIn(-480.0, 480.0))
+        cam.put("x1", x0.coerceIn(-480.0, 480.0))
+        cam.put("y0", y0.coerceIn(-300.0, 300.0))
+        cam.put("y1", y0.coerceIn(-300.0, 300.0))
+        revision++
+    }
+
+    fun resetCamera() {
+        mutateProject {
+            val s = curShot() ?: return@mutateProject
+            val cam = s.optJSONObject("camera") ?: JSONObject().also { s.put("camera", it) }
+            cam.put("zoom0", 1.0); cam.put("zoom1", 1.0)
+            cam.put("x0", 0.0); cam.put("x1", 0.0); cam.put("y0", 0.0); cam.put("y1", 0.0)
+            cam.put("tilt", 0.0); cam.put("shake", 0.0); cam.put("cam_feel", "steady")
+        }
+        showToast("Camera reset")
+    }
+
+    fun setCamStart() {
+        mutateProject {
+            val cam = curShot()?.optJSONObject("camera") ?: return@mutateProject
+            cam.put("zoom0", cam.optDouble("zoom0", 1.0))
+            cam.put("x0", cam.optDouble("x0", 0.0))
+            cam.put("y0", cam.optDouble("y0", 0.0))
+        }
+        showToast("Saved Camera Start keyframe")
+    }
+
+    fun setCamEnd() {
+        mutateProject {
+            val cam = curShot()?.optJSONObject("camera") ?: return@mutateProject
+            cam.put("zoom1", cam.optDouble("zoom0", 1.0))
+            cam.put("x1", cam.optDouble("x0", 0.0))
+            cam.put("y1", cam.optDouble("y0", 0.0))
+        }
+        showToast("Copied current framing to Camera End")
+    }
+
+    fun beatImpactJolt() {
+        mutateProject {
+            val cam = curShot()?.optJSONObject("camera") ?: return@mutateProject
+            cam.put("cam_feel", "impact_shake")
+            cam.put("shake", 9)
+            cam.put("zoom1", (cam.optDouble("zoom0", 1.0) + 0.14).coerceAtMost(2.6))
+        }
+        showToast("Applied Beat Impact Jolt!")
+    }
+
+    fun applyQuickCamMove(moveKey: String) {
+        mutateProject {
+            val s = curShot() ?: return@mutateProject
+            val cam = s.optJSONObject("camera") ?: JSONObject().also { s.put("camera", it) }
+            val cast = s.optJSONArray("cast") ?: JSONArray()
+            when (moveKey) {
+                "slow_push" -> { cam.put("zoom0", 1.0); cam.put("zoom1", 1.15); cam.put("x0", 0.0); cam.put("x1", 0.0); cam.put("y0", 0.0); cam.put("y1", -10.0); cam.put("zoom_ease", "ease_in_out"); cam.put("cam_feel", "slow_push") }
+                "pull_back" -> { cam.put("zoom0", 1.28); cam.put("zoom1", 0.98); cam.put("x0", 0.0); cam.put("x1", 0.0); cam.put("y0", -12.0); cam.put("y1", 0.0); cam.put("zoom_ease", "ease_in_out"); cam.put("cam_feel", "steady") }
+                "pan_lr" -> { cam.put("zoom0", 1.14); cam.put("zoom1", 1.14); cam.put("x0", -85.0); cam.put("x1", 85.0); cam.put("y0", 0.0); cam.put("y1", 0.0); cam.put("zoom_ease", "ease_in_out"); cam.put("cam_feel", "steady") }
+                "crash_zoom" -> { cam.put("zoom0", 1.0); cam.put("zoom1", 1.52); cam.put("zoom_ease", "whip_in"); cam.put("cam_feel", "impact_shake"); cam.put("shake", 5) }
+                "crane_up" -> { cam.put("zoom0", 1.10); cam.put("zoom1", 0.94); cam.put("y0", 28.0); cam.put("y1", -52.0); cam.put("zoom_ease", "ease_in_out"); cam.put("cam_feel", "steady") }
+                "focus_rack" -> {
+                    cam.put("shot_type", "close_up"); cam.put("zoom_ease", "ease_in_out")
+                    if (cast.length() >= 2) {
+                        cam.put("focus", cast.optJSONObject(0)?.optString("actor").orEmpty())
+                        cam.put("focus_end", cast.optJSONObject(1)?.optString("actor").orEmpty())
+                        cam.put("zoom0", 1.0); cam.put("zoom1", 1.05)
+                    } else {
+                        cam.put("zoom0", 1.0); cam.put("zoom1", 1.12)
+                    }
+                }
+            }
+        }
+        showToast("Camera move: ${moveKey.replace('_', ' ')}")
+    }
+
+    fun smartReframe() {
+        mutateProject(invalidateBg = true) { p ->
+            val meta = p.optJSONObject("meta") ?: JSONObject().also { p.put("meta", it) }
+            val toVert = meta.optString("aspect") != "9:16"
+            meta.put("aspect", if (toVert) "9:16" else "16:9")
+            val factor = if (toVert) 0.62 else 1.55
+            val shots = p.optJSONArray("shots") ?: return@mutateProject
+            for (i in 0 until shots.length()) {
+                val cast = shots.optJSONObject(i)?.optJSONArray("cast") ?: continue
+                for (j in 0 until cast.length()) {
+                    val c = cast.optJSONObject(j) ?: continue
+                    if (c.has("x")) c.put("x", (0.5 + (c.optDouble("x", 0.5) - 0.5) * factor).coerceIn(0.14, 0.86))
+                    if (c.has("x1")) c.put("x1", (0.5 + (c.optDouble("x1", 0.5) - 0.5) * factor).coerceIn(0.14, 0.86))
+                }
+            }
+        }
+        refreshAllThumbnails()
+        showToast("Smart Reframed & auto-centered actors!")
+    }
+
+    fun autoDirectStory() {
+        mutateProject(invalidateBg = true) { p ->
+            val shots = p.optJSONArray("shots") ?: return@mutateProject
+            var prevCam = ""
+            var prevScene = ""
+            for (i in 0 until shots.length()) {
+                val s = shots.optJSONObject(i) ?: continue
+                val cam = s.optJSONObject("camera") ?: JSONObject().also { s.put("camera", it) }
+                val cast = s.optJSONArray("cast") ?: JSONArray()
+                val scLower = s.optString("scene").lowercase()
+                val nextType = when {
+                    i == 0 -> "wide"
+                    Regex("highway|road|car|drive").containsMatchIn(scLower) -> { s.put("frame_overlay", "car_windshield"); "pov" }
+                    cast.length() >= 2 -> listOf("ots", "two_shot", "medium", "close_up").firstOrNull { it != prevCam } ?: "ots"
+                    else -> listOf("close_up", "medium", "low_angle", "wide").firstOrNull { it != prevCam } ?: "close_up"
+                }
+                cam.put("shot_type", nextType)
+                cam.put("zoom0", 1.0)
+                cam.put("zoom1", if (nextType == "close_up") 1.09 else 1.06)
+                cam.put("cam_feel", if (nextType == "low_angle" || nextType == "dutch") "handheld" else "slow_push")
+                if (s.optString("frame_overlay").isBlank() && s.optString("fg_preset").isBlank() && (nextType == "wide" || nextType == "medium")) {
+                    if (Regex("room|bedroom|house|cafe|office").containsMatchIn(scLower)) s.put("fg_preset", "curtain_frame")
+                    else if (Regex("forest|park|highway|street|garden").containsMatchIn(scLower)) s.put("fg_preset", "tree_branches")
+                }
+                s.put("transition_in", if (i == 0) "fade_black" else if (s.optString("scene") != prevScene) "dissolve" else "cut")
+                val txt = s.optString("tts_text").trim()
+                if (txt.isNotEmpty()) {
+                    val wc = txt.split(Regex("\\s+")).size
+                    s.put("duration", max(2.2, ((wc / 2.6) * 10).toInt() / 10.0))
+                }
+                prevCam = nextType
+                prevScene = s.optString("scene")
+            }
+        }
+        refreshAllThumbnails()
+        showToast("Auto-Directed all shots!")
+    }
+
+    fun applyCinemaLook(lookKey: String, scope: String) {
+        val look = librariesData.optJSONObject("CINEMA_LOOK_PRESETS")?.optJSONObject(lookKey) ?: return
+        mutateProject(invalidateBg = true) { p ->
+            val targets = when (scope) {
+                "all" -> { val a = p.optJSONArray("shots") ?: JSONArray(); (0 until a.length()).mapNotNull { a.optJSONObject(it) } }
+                "scene" -> {
+                    val scId = curShot()?.optString("scene")
+                    val a = p.optJSONArray("shots") ?: JSONArray()
+                    (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("scene") == scId }
+                }
+                else -> listOfNotNull(curShot())
+            }
+            targets.forEach { sh ->
+                look.keys().forEach { k -> sh.put(k, look.get(k)) }
+            }
+        }
+        refreshAllThumbnails()
+        showToast("Applied Look: $lookKey ($scope)")
+    }
+
+    fun applyWeatherPreset(weatherKey: String) {
+        val wp = librariesData.optJSONObject("WEATHER_PRESETS")?.optJSONObject(weatherKey) ?: return
+        mutateProject {
+            val s = curShot() ?: return@mutateProject
+            wp.keys().forEach { k -> s.put(k, wp.get(k)) }
+        }
+        showToast("Weather: $weatherKey")
+    }
+
+    fun loadRoomTemplate(roomKey: String) {
+        val tpl = librariesData.optJSONObject("ROOM_TEMPLATES")?.optJSONObject(roomKey) ?: return
+        mutateProject(invalidateBg = true) { p ->
+            val scenes = p.optJSONObject("scenes") ?: JSONObject().also { p.put("scenes", it) }
+            val scId = curShot()?.optString("scene")?.ifBlank { roomKey } ?: roomKey
+            scenes.put(scId, ProjectEngine.cloneJson(tpl))
+            curShot()?.put("scene", scId)
+        }
+        refreshAllThumbnails()
+        showToast("Loaded room: ${roomKey.replace('_', ' ')}")
+    }
+
+    fun insertQuickProp(propKey: String) {
+        val prop = librariesData.optJSONObject("QUICK_PROPS")?.opt(propKey) ?: return
+        mutateProject(invalidateBg = true) {
+            val sc = curScene() ?: return@mutateProject
+            val bg = sc.optJSONArray("bg") ?: JSONArray().also { sc.put("bg", it) }
+            if (prop is JSONArray) {
+                for (i in 0 until prop.length()) prop.optJSONObject(i)?.let { bg.put(ProjectEngine.cloneJson(it)) }
+            } else if (prop is JSONObject) {
+                bg.put(ProjectEngine.cloneJson(prop))
+            }
+        }
+        showToast("Added prop: ${propKey.replace('_', ' ')}")
+    }
+
+    fun addNewScene(name: String = "new_scene") {
+        val key = name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "scene_${System.currentTimeMillis()}" }
+        mutateProject(invalidateBg = true) { p ->
+            val scenes = p.optJSONObject("scenes") ?: JSONObject().also { p.put("scenes", it) }
+            val sc = JSONObject().apply {
+                put("floorY", 860)
+                put("floorGrad", JSONArray(listOf("#1E293B", "#0F172A")))
+                put("bg", JSONArray())
+                put("fg", JSONArray())
+            }
+            scenes.put(key, sc)
+            curShot()?.put("scene", key)
+        }
+        showToast("Created scene \"$key\"")
+    }
+
+    fun deleteSceneLayer(idx: Int) {
+        mutateProject(invalidateBg = true) {
+            val sc = curScene() ?: return@mutateProject
+            val bg = sc.optJSONArray("bg") ?: return@mutateProject
+            if (idx !in 0 until bg.length()) return@mutateProject
+            val next = JSONArray()
+            for (i in 0 until bg.length()) if (i != idx) next.put(bg.get(i))
+            sc.put("bg", next)
+        }
+        showToast("Deleted layer")
+    }
+
+    fun clearBgImage() {
+        mutateProject(invalidateBg = true) { curScene()?.remove("bgImage") }
+        showToast("Cleared background image")
+    }
+
+    // WALKING & 72 PREBUILT ACTIONS + CHORE PROPS
+    fun applyPrebuiltAction(actionKey: String) {
+        val preset = librariesData.optJSONObject("PREBUILT_ANIMATIONS")?.optJSONObject(actionKey) ?: return
+        val inst = curInst() ?: return
+        mutateProject { p ->
+            val motions = p.optJSONObject("motions") ?: JSONObject().also { p.put("motions", it) }
+            motions.put(actionKey, ProjectEngine.cloneJson(preset))
+            inst.put("motion", actionKey)
+            preset.optString("hand_pose").takeIf { it.isNotBlank() }?.let { inst.put("hand_pose", it) }
+            if (preset.has("posture")) inst.put("posture", preset.optString("posture"))
+            else if (inst.optString("posture") == "sit") inst.put("posture", "stand")
+            if (preset.has("walk_mode")) inst.put("walk_mode", preset.optString("walk_mode"))
+            else if (inst.optString("walk_mode") == "inplace") inst.put("walk_mode", "auto")
+            if (preset.optBoolean("talking", false)) inst.put("talking", true)
+            // If user picked walk/run/jog/sneak/march, make sure autoWalk is enabled & give slight motion if static
+            if (actionKey in setOf("walk", "run", "jog", "sneak_tiptoe", "march_stride", "limp_walk")) {
+                inst.put("autoWalk", true)
+                val x0 = inst.optDouble("x", 0.35)
+                val x1 = inst.optDouble("x1", x0)
+                if (kotlin.math.abs(x1 - x0) < 0.02 && inst.optString("walk_mode") != "toward" && inst.optString("walk_mode") != "away") {
+                    val dir = if (inst.optInt("facing", 1) >= 0) 1.0 else -1.0
+                    inst.put("x1", (x0 + dir * 0.32).coerceIn(0.08, 0.92))
+                }
+            }
+            // Auto-attach matching chore hand prop
+            val rig = p.optJSONObject("actors")?.optJSONObject(inst.optString("actor"))
+            if (rig != null) {
+                val atts = rig.optJSONArray("attachments") ?: JSONArray()
+                val kept = JSONArray()
+                for (i in 0 until atts.length()) {
+                    val a = atts.optJSONObject(i) ?: continue
+                    if (!a.optBoolean("_choreProp", false)) kept.put(a)
+                }
+                val cProps = librariesData.optJSONObject("CHORE_PROPS")?.optJSONArray(actionKey)
+                if (cProps != null) {
+                    for (i in 0 until cProps.length()) {
+                        cProps.optJSONObject(i)?.let { kept.put(ProjectEngine.cloneJson(it)) }
+                    }
+                }
+                rig.put("attachments", kept)
+            }
+        }
+        showToast("Action: ${actionKey.replace('_', ' ')}")
+    }
+
+    fun clearChoreHandProp() {
+        val inst = curInst() ?: return
+        mutateProject { p ->
+            val rig = p.optJSONObject("actors")?.optJSONObject(inst.optString("actor")) ?: return@mutateProject
+            val atts = rig.optJSONArray("attachments") ?: return@mutateProject
+            val kept = JSONArray()
+            for (i in 0 until atts.length()) {
+                val a = atts.optJSONObject(i) ?: continue
+                if (!a.optBoolean("_choreProp", false)) kept.put(a)
+            }
+            rig.put("attachments", kept)
+        }
+        showToast("Cleared hand prop")
+    }
+
+    fun applyPosePreset(poseKey: String) {
+        val preset = librariesData.optJSONObject("POSE_PRESETS")?.optJSONObject(poseKey) ?: return
+        val inst = curInst() ?: return
+        mutateProject { p ->
+            val motObj = preset.optJSONObject("motion")
+            if (motObj != null) {
+                val motions = p.optJSONObject("motions") ?: JSONObject().also { p.put("motions", it) }
+                motions.put(poseKey, ProjectEngine.cloneJson(motObj))
+                inst.put("motion", poseKey)
+            }
+            preset.optString("view").takeIf { it.isNotBlank() }?.let { inst.put("view", it) }
+            preset.optString("posture").takeIf { it.isNotBlank() }?.let { inst.put("posture", it) }
+            preset.optString("hand_pose").takeIf { it.isNotBlank() }?.let { inst.put("hand_pose", it) }
+            if (preset.has("walk_mode")) inst.put("walk_mode", preset.optString("walk_mode"))
+            if (preset.has("autoWalk")) inst.put("autoWalk", preset.optBoolean("autoWalk", true))
+        }
+        showToast("Pose: ${poseKey.replace('_', ' ')}")
+    }
+
+    fun applyArchetype(archKey: String) {
+        val preset = librariesData.optJSONObject("ARCHETYPES")?.optJSONObject(archKey) ?: return
+        val inst = curInst() ?: return
+        mutateProject { p ->
+            val rig = p.optJSONObject("actors")?.optJSONObject(inst.optString("actor")) ?: return@mutateProject
+            preset.keys().forEach { k ->
+                rig.put(k, when (val v = preset.get(k)) {
+                    is JSONObject -> ProjectEngine.cloneJson(v)
+                    is JSONArray -> JSONArray(v.toString())
+                    else -> v
+                })
+            }
+        }
+        showToast("Archetype: $archKey")
+    }
+
+    fun applyChoreography(mode: String) {
+        val inst = curInst() ?: return
+        mutateProject {
+            when (mode) {
+                "walk_in_left" -> { inst.put("x", -0.10); inst.put("x1", 0.36); inst.put("facing", 1); inst.put("autoWalk", true); inst.put("view", "three_quarter"); inst.remove("entrance") }
+                "walk_in_right" -> { inst.put("x", 1.10); inst.put("x1", 0.64); inst.put("facing", -1); inst.put("autoWalk", true); inst.put("view", "three_quarter"); inst.remove("entrance") }
+                "walk_out_left" -> { inst.put("x1", -0.14); inst.put("facing", -1); inst.put("autoWalk", true); inst.put("view", "three_quarter"); inst.remove("entrance") }
+                "walk_out_right" -> { inst.put("x1", 1.14); inst.put("facing", 1); inst.put("autoWalk", true); inst.put("view", "three_quarter"); inst.remove("entrance") }
+                "fade_in" -> inst.put("entrance", "fade_in")
+                "pop_in" -> inst.put("entrance", "pop_in")
+                else -> inst.remove("entrance")
+            }
+        }
+        showToast("Choreo: ${mode.replace('_', ' ')}")
+    }
+
+    fun applyPairStaging(mode: String) {
+        val cast = curShot()?.optJSONArray("cast") ?: return
+        if (cast.length() < 2) { showToast("Need 2+ actors in shot"); return }
+        mutateProject {
+            val a = cast.getJSONObject(0)
+            val b = cast.getJSONObject(1)
+            a.put("x", 0.42); a.put("x1", 0.42); a.put("facing", 1); a.put("view", "three_quarter"); a.put("look_at", b.optString("actor"))
+            b.put("x", if (mode == "hug" || mode == "whisper_ear") 0.50 else 0.58)
+            b.put("x1", b.optDouble("x"))
+            b.put("facing", -1); b.put("view", "three_quarter"); b.put("look_at", a.optString("actor"))
+            if (mode == "share_umbrella") a.put("hand_prop_override", "umbrella")
+            if (mode == "handshake" || mode == "hold_hands") { a.put("hand_pose", "hold_grip"); b.put("hand_pose", "hold_grip") }
+            if (mode == "confront_push") { a.put("hand_pose", "open"); a.put("vfx", "anger") }
+        }
+        showToast("Pair staged: ${mode.replace('_', ' ')}")
+    }
+
+    fun applyStyleToAllCast() {
+        val inst = curInst() ?: return
+        val srcRig = proj.optJSONObject("actors")?.optJSONObject(inst.optString("actor")) ?: return
+        mutateProject { p ->
+            val actors = p.optJSONObject("actors") ?: return@mutateProject
+            actors.keys().forEach { k ->
+                val r = actors.optJSONObject(k) ?: return@forEach
+                listOf("render_style", "proportions", "eye_style", "nose_style").forEach { prop ->
+                    if (srcRig.has(prop)) r.put(prop, srcRig.get(prop))
+                }
+            }
+        }
+        showToast("Applied art style to all cast!")
+    }
+
+    fun resetMorph() {
+        val inst = curInst() ?: return
+        mutateProject { p ->
+            p.optJSONObject("actors")?.optJSONObject(inst.optString("actor"))?.remove("morph")
+        }
+        showToast("Reset morph sliders")
+    }
+
+    fun addNewActor(name: String) {
+        val clean = name.trim().ifBlank { "Hero" }
+        val key = clean.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "actor_${System.currentTimeMillis()}" }
+        mutateProject { p ->
+            val actors = p.optJSONObject("actors") ?: JSONObject().also { p.put("actors", it) }
+            val rig = JSONObject().apply {
+                put("name", clean); put("build", "athletic"); put("hairStyle", "pompadour"); put("outfit", "shirt")
+                put("skin", "#DCA27C"); put("hair", "#1A1412"); put("primary", "#335482"); put("secondary", "#1E2533"); put("accent", "#E2E8F0")
+                put("shoeColor", "#14161A"); put("footwear", "boots"); put("render_style", "motion_comic_cinema")
+            }
+            actors.put(key, rig)
+            val s = curShot() ?: return@mutateProject
+            val cast = s.optJSONArray("cast") ?: JSONArray().also { s.put("cast", it) }
+            cast.put(JSONObject().apply {
+                put("actor", key); put("x", 0.5); put("x1", 0.5); put("y", 0.83); put("y1", 0.83)
+                put("facing", 1); put("view", "three_quarter"); put("motion", "stand_gentle"); put("expression", "neutral")
+                put("autoWalk", true)
+            })
+            activeInstIdx = cast.length() - 1
+        }
+        showToast("Created actor \"$clean\"")
+    }
+
+    // TIMELINE EXTRA ACTIONS
+    fun addReactionShot() {
+        val src = curShot() ?: return
+        mutateProject { p ->
+            val arr = p.optJSONArray("shots") ?: return@mutateProject
+            val copy = ProjectEngine.cloneJson(src).apply {
+                put("id", "s_react_${System.currentTimeMillis()}")
+                put("duration", 1.5); put("transition_in", "cut"); put("tts_text", ""); put("caption", "")
+            }
+            val cast = copy.optJSONArray("cast") ?: JSONArray()
+            var listener = ""
+            for (i in 0 until cast.length()) {
+                val c = cast.optJSONObject(i) ?: continue
+                if (listener.isEmpty() && !c.optBoolean("talking", false)) listener = c.optString("actor")
+                c.put("talking", false)
+            }
+            val cam = copy.optJSONObject("camera") ?: JSONObject().also { copy.put("camera", it) }
+            cam.put("shot_type", "close_up"); cam.put("focus", listener); cam.put("zoom0", 1.0); cam.put("zoom1", 1.09); cam.put("cam_feel", "slow_push")
+            val next = JSONArray()
+            for (i in 0 until arr.length()) { next.put(arr.get(i)); if (i == activeShotIdx) next.put(copy) }
+            p.put("shots", next); activeShotIdx++
+        }
+        refreshAllThumbnails()
+        showToast("Added 1.5s silent reaction close-up!")
+    }
+
+    fun addReverseShot() {
+        val src = curShot() ?: return
+        mutateProject { p ->
+            val arr = p.optJSONArray("shots") ?: return@mutateProject
+            val copy = ProjectEngine.cloneJson(src).apply {
+                put("id", "s_rev_${System.currentTimeMillis()}"); put("transition_in", "cut")
+                put("caption", "Reply dialogue..."); put("tts_text", "Reply dialogue...")
+            }
+            val cast = copy.optJSONArray("cast") ?: JSONArray()
+            if (cast.length() >= 2) {
+                val cam = copy.optJSONObject("camera") ?: JSONObject().also { copy.put("camera", it) }
+                val curFocus = cam.optString("focus").ifBlank { cast.optJSONObject(0)?.optString("actor").orEmpty() }
+                var other = cast.optJSONObject(1)?.optString("actor").orEmpty()
+                for (i in 0 until cast.length()) {
+                    val aid = cast.optJSONObject(i)?.optString("actor").orEmpty()
+                    if (aid != curFocus) { other = aid; break }
+                }
+                if (cam.optString("shot_type") == "wide" || cam.optString("shot_type") == "establishing") cam.put("shot_type", "ots")
+                cam.put("focus", other); cam.remove("focus_end")
+                for (i in 0 until cast.length()) {
+                    val c = cast.optJSONObject(i) ?: continue
+                    val isO = c.optString("actor") == other
+                    c.put("talking", isO); c.put("look_at", if (isO) curFocus else other)
+                }
+                copy.put("speaker", p.optJSONObject("actors")?.optJSONObject(other)?.optString("name", other) ?: other)
+            }
+            val next = JSONArray()
+            for (i in 0 until arr.length()) { next.put(arr.get(i)); if (i == activeShotIdx) next.put(copy) }
+            p.put("shots", next); activeShotIdx++
+        }
+        refreshAllThumbnails()
+        showToast("Added Reverse OTS Shot!")
+    }
+
+    fun duplicateCurrentShot() {
+        val src = curShot() ?: return
+        mutateProject { p ->
+            val arr = p.optJSONArray("shots") ?: return@mutateProject
+            val copy = ProjectEngine.cloneJson(src).apply { put("id", "s_dup_${System.currentTimeMillis()}") }
+            val next = JSONArray()
+            for (i in 0 until arr.length()) { next.put(arr.get(i)); if (i == activeShotIdx) next.put(copy) }
+            p.put("shots", next); activeShotIdx++
+        }
+        refreshAllThumbnails()
+        showToast("Duplicated shot")
+    }
+
+    fun applyBgmToAll() {
+        val bgm = curShot()?.optString("bgm") ?: return
+        mutateProject { p ->
+            val arr = p.optJSONArray("shots") ?: return@mutateProject
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.put("bgm", bgm)
+        }
+        showToast("Applied BGM \"$bgm\" to all shots")
+    }
+
+    fun applyVoicePreset(presetKey: String) {
+        val vp = librariesData.optJSONObject("VOICE_PRESETS")?.optJSONObject(presetKey) ?: return
+        val inst = curInst() ?: return
+        mutateProject { p ->
+            val rig = p.optJSONObject("actors")?.optJSONObject(inst.optString("actor")) ?: return@mutateProject
+            rig.put("voice_preset", presetKey)
+            vp.optDouble("pitch", 1.0).let { rig.put("voice_pitch", it) }
+            vp.optDouble("rate", 1.0).let { rig.put("voice_rate", it) }
+        }
+        showToast("Voice: $presetKey")
+    }
+
+    fun importWatermarkUri(uri: Uri) {
+        try {
+            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return
+            val dataUrl = "data:image/png;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+            val key = "wm_${System.currentTimeMillis()}"
+            mutateProject { p ->
+                val assets = p.optJSONObject("assets") ?: JSONObject().also { p.put("assets", it) }
+                assets.put(key, dataUrl)
+                val meta = p.optJSONObject("meta") ?: JSONObject().also { p.put("meta", it) }
+                val wm = meta.optJSONObject("watermark") ?: JSONObject().also { meta.put("watermark", it) }
+                wm.put("asset", key); if (!wm.has("pos")) wm.put("pos", "top_right"); if (!wm.has("alpha")) wm.put("alpha", 0.78)
+            }
+            showToast("Channel watermark loaded!")
+        } catch (_: Exception) { showToast("Watermark load failed") }
+    }
+
+    fun clearWatermark() {
+        mutateProject { p -> p.optJSONObject("meta")?.remove("watermark") }
+        showToast("Watermark cleared")
+    }
+
+    fun setExportPreset(res: Int, fps: Int, bitrateMbps: Int, label: String) {
+        exportRes = res; exportFps = fps; exportBitrateMbps = bitrateMbps
+        showToast("Preset: $label")
+    }
+
+    fun exportTtsScriptTxt() {
+        try {
+            val path = NativeVideoExporter.saveTextToDownloads(ctx, "${exportFileName}_tts_script.txt", fullTtsScript(), "text/plain")
+            showToast("Saved $path")
+        } catch (_: Exception) { showToast("TXT export failed") }
+    }
+
+    fun exportThumbnailPng() {
+        viewModelScope.launch {
+            val bmp = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val st = ProjectEngine.getShotStartTime(proj, activeShotIdx) + 0.1f
+            renderer.renderFrame(c, 1280, 720, proj, st, false, activeShotIdx, -1, false, false, false, true, false, true)
+            val f = java.io.File(ctx.cacheDir, "thumb_${System.currentTimeMillis()}.png")
+            java.io.FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 95, it) }
+            bmp.recycle()
+            val saved = NativeVideoExporter.saveFileToDownloadsPublic(ctx, f, "${exportFileName}_thumb.png", "image/png")
+            f.delete()
+            showToast("Saved $saved")
+        }
+    }
+
+    fun copyFfmpegCmd() {
+        val cmd = "ffmpeg -i \"${exportFileName}.mp4\" -i \"voiceover.mp3\" -c:v copy -c:a aac -shortest \"${exportFileName}_final.mp4\""
+        copyToClipboard(cmd, "FFmpeg command copied!")
+    }
+
     override fun onCleared() {
         super.onCleared()
         audio.release()

@@ -240,6 +240,9 @@ object NativeVideoExporter {
         return path
     }
 
+    fun saveFileToDownloadsPublic(context: Context, srcFile: File, fileName: String, mime: String): String =
+        saveFileToDownloads(context, srcFile, fileName, mime)
+
     private fun saveFileToDownloads(context: Context, srcFile: File, fileName: String, mime: String): String {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {

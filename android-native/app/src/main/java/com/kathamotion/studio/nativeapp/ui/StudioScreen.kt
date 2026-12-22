@@ -10,21 +10,27 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -64,13 +70,22 @@ fun StudioScreen(
     onPickJson: () -> Unit,
     onPickVoiceover: () -> Unit,
     onPickBgImage: () -> Unit,
+    onPickWatermark: () -> Unit,
     onRequestMic: () -> Unit
 ) {
     val _rev = vm.revision
+    val topInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
+    val navInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
 
     Box(modifier = Modifier.fillMaxSize().background(KmColors.Bg)) {
         if (vm.isFullscreen) {
-            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .windowInsetsPadding(topInsets),
+                contentAlignment = Alignment.Center
+            ) {
                 StageCanvasView(vm, Modifier.fillMaxSize())
                 KmButton(
                     "Exit Full",
@@ -81,7 +96,16 @@ fun StudioScreen(
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                TopBar(vm, onPickVoiceover)
+                // Top Bar with clean status bar + cutout padding so buttons NEVER sit behind system bar!
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(KmColors.Panel)
+                        .windowInsetsPadding(topInsets)
+                ) {
+                    TopBar(vm, onPickVoiceover)
+                }
+
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     val isWide = maxWidth >= 760.dp
                     if (isWide) {
@@ -92,34 +116,48 @@ fun StudioScreen(
                                 onPickJson,
                                 onPickVoiceover,
                                 onPickBgImage,
+                                onPickWatermark,
                                 onRequestMic,
-                                Modifier.width(340.dp).fillMaxHeight()
+                                Modifier.width(356.dp).fillMaxHeight()
                             )
                         }
                     } else {
                         Column(Modifier.fillMaxSize()) {
-                            StagePane(vm, Modifier.weight(0.46f).fillMaxWidth())
+                            StagePane(vm, Modifier.weight(0.45f).fillMaxWidth())
                             InspectorPane(
                                 vm,
                                 onPickJson,
                                 onPickVoiceover,
                                 onPickBgImage,
+                                onPickWatermark,
                                 onRequestMic,
-                                Modifier.weight(0.54f).fillMaxWidth()
+                                Modifier.weight(0.55f).fillMaxWidth()
                             )
                         }
                     }
                 }
-                TimelineBar(vm)
+
+                // Bottom Timeline Bar with clean gesture/navigation bar inset padding!
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(KmColors.PanelDark)
+                        .windowInsetsPadding(navInsets)
+                ) {
+                    TimelineBar(vm)
+                }
             }
         }
 
-        // Top Toast Notification (never overlaps transport bar!)
+        // Top Toast Notification properly offset below status bar & TopBar
         AnimatedVisibility(
             visible = vm.toastMsg != null,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(topInsets)
+                .padding(top = 54.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(99.dp),
@@ -148,14 +186,13 @@ private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(46.dp)
+            .height(48.dp)
             .background(KmColors.Panel)
             .border(width = 0.5.dp, color = KmColors.Border)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Brand Dot + Name
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(
                 Modifier
@@ -164,7 +201,6 @@ private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
                     .background(Brush.linearGradient(listOf(KmColors.Accent, KmColors.AccentOrange)))
             )
             Text("KathaMotion", color = KmColors.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            // Simple / Pro Toggle Pill
             Row(
                 Modifier
                     .clip(RoundedCornerShape(99.dp))
@@ -190,7 +226,6 @@ private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
             }
         }
 
-        // Scrollable action buttons matching web topbar
         Row(
             modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -207,6 +242,8 @@ private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
             Box {
                 KmButton("More ▾", { moreOpen = true })
                 DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }, modifier = Modifier.background(KmColors.Panel)) {
+                    DropdownMenuItem(text = { Text("Smart Reframe (16:9 ↔ 9:16)", color = KmColors.Text, fontSize = 11.sp) }, onClick = { vm.smartReframe(); moreOpen = false })
+                    DropdownMenuItem(text = { Text("Auto-Direct Story", color = KmColors.Text, fontSize = 11.sp) }, onClick = { vm.autoDirectStory(); moreOpen = false })
                     DropdownMenuItem(text = { Text("Toggle Green Screen", color = KmColors.Text, fontSize = 11.sp) }, onClick = { vm.toggleGreenScreen(); moreOpen = false })
                     DropdownMenuItem(text = { Text("Copy Master Prompt", color = KmColors.Text, fontSize = 11.sp) }, onClick = { vm.copyToClipboard(vm.promptsData.optString("master"), "Master Prompt copied!"); moreOpen = false })
                     DropdownMenuItem(text = { Text("Native Controls & Help", color = KmColors.Text, fontSize = 11.sp) }, onClick = { vm.activeModal = StudioModal.SHORTCUTS; moreOpen = false })
@@ -224,7 +261,7 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
     val total = vm.totalDuration()
 
     Column(modifier = modifier.background(KmColors.Bg)) {
-        // Stage Toolbar + Floating Actor Quick Bar
+        // Stage Toolbar + Floating Actor Quick Bar (with Walk, Flip, Talk, Reset Cam!)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -245,6 +282,7 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
             ) {
                 KmButton("Select", { vm.stageTool = "select" }, teal = vm.stageTool == "select")
                 KmButton("Pan", { vm.stageTool = "pan" }, teal = vm.stageTool == "pan")
+                KmButton("Reset", { vm.resetCamera() })
                 KmButton("Gizmos", { vm.showGizmos = !vm.showGizmos }, active = vm.showGizmos)
                 KmButton(if (vm.fastPreview) "⚡ Fast" else "HQ", { vm.fastPreview = !vm.fastPreview }, teal = vm.fastPreview)
                 if (!vm.isSimpleMode) {
@@ -252,6 +290,7 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                 }
             }
             if (inst != null) {
+                val isAutoWalk = inst.optBoolean("autoWalk", true)
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(99.dp))
@@ -262,6 +301,9 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(inst.optString("actor"), color = Color(0xFFFDE68A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    KmButton("Walk", { vm.applyPrebuiltAction("walk") }, teal = inst.optString("motion") == "walk")
+                    KmButton("Run", { vm.applyPrebuiltAction("run") }, teal = inst.optString("motion") == "run")
+                    KmButton(if (isAutoWalk) "AutoWalk" else "Static", { vm.mutateProject { _ -> inst.put("autoWalk", !isAutoWalk) } }, active = isAutoWalk)
                     KmButton("Flip", { vm.mutateProject { _ -> inst.put("facing", if (inst.optInt("facing", 1) >= 0) -1 else 1) } })
                     KmButton(if (inst.optBoolean("talking", false)) "Talk ●" else "Talk", { vm.mutateProject { _ -> inst.put("talking", !inst.optBoolean("talking", false)) } }, active = inst.optBoolean("talking", false))
                 }
@@ -331,19 +373,27 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
     val _rev = vm.revision
     val _pt = vm.playTime
     Canvas(
-        modifier = modifier.pointerInput(vm.activeShotIdx, vm.activeInstIdx, vm.stageTool) {
-            detectDragGestures(
-                onDragEnd = { vm.finishDragCommit() }
-            ) { change, dragAmount ->
-                change.consume()
-                if (vm.stageTool == "select") {
-                    val inst = vm.curInst() ?: return@detectDragGestures
-                    val nx = inst.optDouble("x", 0.5).toFloat() + dragAmount.x / size.width.toFloat()
-                    val ny = inst.optDouble("y", 0.83).toFloat() + dragAmount.y / size.height.toFloat()
-                    vm.dragActorTo(nx, ny)
+        modifier = modifier
+            .pointerInput(vm.activeShotIdx) {
+                detectTapGestures { offset ->
+                    vm.selectActorAtPoint(offset.x / size.width.toFloat(), offset.y / size.height.toFloat())
                 }
             }
-        }
+            .pointerInput(vm.activeShotIdx, vm.activeInstIdx, vm.stageTool) {
+                detectDragGestures(
+                    onDragEnd = { vm.finishDragCommit() }
+                ) { change, dragAmount ->
+                    change.consume()
+                    if (vm.stageTool == "select") {
+                        val inst = vm.curInst() ?: return@detectDragGestures
+                        val nx = inst.optDouble("x", 0.5).toFloat() + dragAmount.x / size.width.toFloat()
+                        val ny = inst.optDouble("y", 0.83).toFloat() + dragAmount.y / size.height.toFloat()
+                        vm.dragActorTo(nx, ny)
+                    } else if (vm.stageTool == "pan") {
+                        vm.panCameraBy(-dragAmount.x * 2.2f, -dragAmount.y * 2.2f)
+                    }
+                }
+            }
     ) {
         val t0 = System.nanoTime()
         vm.renderer.renderFrame(
@@ -376,6 +426,7 @@ private fun InspectorPane(
     onPickJson: () -> Unit,
     onPickVoiceover: () -> Unit,
     onPickBgImage: () -> Unit,
+    onPickWatermark: () -> Unit,
     onRequestMic: () -> Unit,
     modifier: Modifier
 ) {
@@ -384,7 +435,6 @@ private fun InspectorPane(
             .background(KmColors.Panel)
             .border(0.5.dp, KmColors.Border)
     ) {
-        // 5-Tab Bar matching web app
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -418,7 +468,7 @@ private fun InspectorPane(
                 InspectorTab.RIG -> RigInspectorTab(vm)
                 InspectorTab.AUDIO -> AudioInspectorTab(vm, onPickVoiceover, onRequestMic)
                 InspectorTab.JSON -> JsonInspectorTab(vm, onPickJson)
-                InspectorTab.EXPORT -> ExportInspectorTab(vm)
+                InspectorTab.EXPORT -> ExportInspectorTab(vm, onPickWatermark)
             }
         }
     }
@@ -433,7 +483,7 @@ private fun TimelineBar(vm: StudioViewModel) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(122.dp)
+            .height(124.dp)
             .background(KmColors.PanelDark)
             .border(0.5.dp, KmColors.Border)
     ) {
@@ -445,9 +495,15 @@ private fun TimelineBar(vm: StudioViewModel) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("TIMELINE · ${shotList.size} SHOTS", color = KmColors.Muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 KmButton("+ Shot", { vm.addShot() }, teal = true)
+                KmButton("+ React", { vm.addReactionShot() })
+                KmButton("⇄ Rev", { vm.addReverseShot() })
                 KmButton("Split", { vm.splitCurrentShot() })
+                KmButton("◀", { vm.moveShot(vm.activeShotIdx, vm.activeShotIdx - 1) })
+                KmButton("▶", { vm.moveShot(vm.activeShotIdx, vm.activeShotIdx + 1) })
+                KmButton("Dup", { vm.duplicateCurrentShot() })
+                KmButton("Thumb", { vm.exportThumbnailPng() })
                 KmButton("Del", { vm.deleteCurrentShot() }, danger = true)
             }
         }

@@ -25,12 +25,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
-        window.statusBarColor = Color.parseColor("#111622")
-        window.navigationBarColor = Color.parseColor("#111622")
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = Color.TRANSPARENT
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         setContent {
@@ -42,6 +45,9 @@ class MainActivity : ComponentActivity() {
             }
             val bgPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) vm.importBgImageUri(uri)
+            }
+            val wmPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) vm.importWatermarkUri(uri)
             }
             val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                 if (granted) vm.toggleMicRecord()
@@ -64,6 +70,7 @@ class MainActivity : ComponentActivity() {
                     onPickJson = { jsonPicker.launch(arrayOf("application/json", "text/plain", "*/*")) },
                     onPickVoiceover = { voPicker.launch(arrayOf("audio/*")) },
                     onPickBgImage = { bgPicker.launch(arrayOf("image/*")) },
+                    onPickWatermark = { wmPicker.launch(arrayOf("image/*")) },
                     onRequestMic = {
                         if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO)
                             == PackageManager.PERMISSION_GRANTED

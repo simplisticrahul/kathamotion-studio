@@ -319,37 +319,115 @@ object CharacterRenderer {
         val aid = inst.optString("actor")
         val rig = proj.optJSONObject("actors")?.optJSONObject(aid) ?: return
 
-        // Evaluate active acting beat
-        var curMotionId = inst.optString("motion", "idle")
-        var curExprId = inst.optString("expression", "neutral")
+        // Evaluate active acting beat with smooth easing interpolation
+        fun applyEase(t: Float, ease: String): Float {
+            val x = t.coerceIn(0f, 1f)
+            return when (ease) {
+                "ease_in_out" -> if (x < 0.5f) 2f * x * x else 1f - (-2f * x + 2f).pow(2) / 2f
+                "ease_out" -> 1f - (1f - x) * (1f - x)
+                "whip_in" -> x * x * x
+                "whip_out" -> 1f - (1f - x).pow(3)
+                "bounce" -> if (x < 1f / 2.75f) 7.5625f * x * x
+                    else if (x < 2f / 2.75f) (x - 1.5f / 2.75f).let { 7.5625f * it * it + 0.75f }
+                    else if (x < 2.5f / 2.75f) (x - 2.25f / 2.75f).let { 7.5625f * it * it + 0.9375f }
+                    else (x - 2.625f / 2.75f).let { 7.5625f * it * it + 0.984375f }
+                "overshoot" -> { val c = 1.70158f; 1f + (c + 1f) * (x - 1f).pow(3) + c * (x - 1f).pow(2) }
+                "snap_back" -> { val c = 2.5949f; if (x < 0.5f) ((2f * x).pow(2) * ((c + 1f) * 2f * x - c)) / 2f else ((2f * x - 2f).pow(2) * ((c + 1f) * (x * 2f - 2f) + c) + 2f) / 2f }
+                else -> x
+            }
+        }
+
+        fun getMot(id: String): JSONObject = proj.optJSONObject("motions")?.optJSONObject(id) ?: JSONObject()
+        fun getEx(id: String): JSONObject = proj.optJSONObject("expressions")?.optJSONObject(id) ?: JSONObject()
+        fun lerpJson(a: JSONObject, b: JSONObject, t: Float, ease: String): JSONObject {
+            val k = applyEase(t, ease)
+            val out = JSONObject()
+            val keys = (a.keys().asSequence().toSet() + b.keys().asSequence().toSet())
+            for (key in keys) {
+                val va = a.opt(key)
+                val vb = b.opt(key)
+                if (va is Number && vb is Number) {
+                    out.put(key, va.toDouble() + (vb.toDouble() - va.toDouble()) * k)
+                } else if (va == null && vb is Number) {
+                    out.put(key, vb.toDouble() * k)
+                } else if (vb == null && va is Number) {
+                    out.put(key, va.toDouble() * (1f - k))
+                } else if (vb != null) {
+                    out.put(key, vb)
+                } else if (va != null) {
+                    out.put(key, va)
+                }
+            }
+            return out
+        }
+
+        val baseMotId = inst.optString("motion", "idle")
+        val baseExprId = inst.optString("expression", "neutral")
+        var prevM = getMot(baseMotId)
+        var curM = prevM
+        var prevE = getEx(baseExprId)
+        var curE = prevE
         var view = inst.optString("view", "three_quarter")
         var talking = inst.optBoolean("talking", false)
-        var handPose = inst.optString("hand_pose", "open")
+        var handPose = inst.optString("hand_pose").ifBlank { curM.optString("hand_pose", "open") }
         var curVfx = inst.optString("vfx")
+        var lookAt = inst.optString("look_at")
+        var posture = inst.optString("posture").ifBlank { curM.optString("posture", "stand") }
+        var walkMode = inst.optString("walk_mode", "auto")
+        var blendT = 1f
+        var activeEase = "ease_in_out"
+        var beatTears = inst.optBoolean("tears", false)
+        var beatSweat = inst.optBoolean("sweat", false)
+
         val beats = inst.optJSONArray("beats")
+        val hasBeats = beats != null && beats.length() > 0
         if (beats != null) {
             for (i in 0 until beats.length()) {
                 val b = beats.optJSONObject(i) ?: continue
-                if (localT >= b.optDouble("at", 0.0).toFloat()) {
-                    b.optString("motion").takeIf { it.isNotBlank() }?.let { curMotionId = it }
-                    b.optString("expression").takeIf { it.isNotBlank() }?.let { curExprId = it }
+                val at = b.optDouble("at", 0.0).toFloat()
+                if (localT >= at) {
+                    prevM = curM; prevE = curE
+                    b.optString("motion").takeIf { it.isNotBlank() }?.let { curM = getMot(it) }
+                    b.optString("expression").takeIf { it.isNotBlank() }?.let { curE = getEx(it) }
                     b.optString("view").takeIf { it.isNotBlank() }?.let { view = it }
                     if (b.has("talking")) talking = b.optBoolean("talking", talking)
                     b.optString("hand_pose").takeIf { it.isNotBlank() }?.let { handPose = it }
                     b.optString("vfx").takeIf { it.isNotBlank() }?.let { curVfx = it }
+                    if (b.has("look_at")) lookAt = b.optString("look_at")
+                    b.optString("posture").takeIf { it.isNotBlank() }?.let { posture = it }
+                    b.optString("walk_mode").takeIf { it.isNotBlank() }?.let { walkMode = it }
+                    if (b.optBoolean("tears", false)) beatTears = true
+                    if (b.optBoolean("sweat", false)) beatSweat = true
+                    activeEase = b.optString("ease", "ease_in_out")
+                    val bDur = max(0.05f, b.optDouble("dur", 0.35).toFloat())
+                    blendT = if (activeEase == "snap") 1f else ((localT - at) / bDur).coerceIn(0f, 1f)
                 }
             }
         }
 
-        val mot = proj.optJSONObject("motions")?.optJSONObject(curMotionId) ?: JSONObject()
-        val expr = proj.optJSONObject("expressions")?.optJSONObject(curExprId) ?: JSONObject()
+        var mot = if (blendT < 1f) lerpJson(prevM, curM, blendT, activeEase) else curM
+        val motionEndId = inst.optString("motion_end")
+        if (motionEndId.isNotBlank() && motionEndId != baseMotId && !hasBeats) {
+            mot = lerpJson(curM, getMot(motionEndId), prog, inst.optString("ease", "ease_in_out"))
+        }
+        val expr = if (blendT < 1f) lerpJson(prevE, curE, blendT, activeEase) else JSONObject(curE.toString())
+        if (beatTears) expr.put("tears", true)
+        if (beatSweat) expr.put("sweat", true)
+        if (inst.optBoolean("teeth", false)) expr.put("teeth", true)
         val morph = rig.optJSONObject("morph") ?: JSONObject()
 
-        val renderStyle = rig.optString("render_style").ifBlank { rig.optString("renderStyle", "motion_comic_cinema") }
+        val renderStyle = rig.optString("render_style").ifBlank { rig.optString("renderStyle").ifBlank { proj.optJSONObject("meta")?.optString("render_style", "motion_comic_cinema") ?: "motion_comic_cinema" } }
         val isMotionComic = renderStyle.startsWith("motion_comic") || renderStyle == "graphic_novel"
         val isSil = renderStyle == "silhouette"
         val isNoir = renderStyle == "noir_ink"
-        val isLineless = renderStyle == "lineless_painterly"
+        val isLineless = renderStyle == "lineless_painterly" || renderStyle == "explainer_flat"
+        val propPreset = rig.optString("proportions").ifBlank {
+            when (renderStyle) {
+                "motion_comic_cinema", "semi_realistic", "youtube_portrait", "explainer_flat" -> "realistic_7.5"
+                "anime_cel" -> "anime_6.8"
+                else -> "graphic_6.5"
+            }
+        }
 
         val isFront = view == "front"
         val isBack = view == "back"
@@ -359,6 +437,12 @@ object CharacterRenderer {
         val faceShape = rig.optString("face_shape").ifBlank { rig.optString("faceShape", "oval") }
         val footwear = rig.optString("footwear", "dress_shoes")
         val outfit = inst.optString("outfit_override").ifBlank { rig.optString("outfit").ifBlank { rig.optString("outfitStyle", "shirt") } }
+        val pattern = rig.optString("pattern")
+        val hatStyle = rig.optString("hat")
+        val mustacheKind = rig.optString("mustacheStyle").ifBlank { rig.optString("mustache") }
+        val eyewearKind = rig.optString("eyewear")
+        val handPropKind = inst.optString("hand_prop_override").ifBlank { rig.optString("hand_prop") }
+        val condition = inst.optString("condition")
         val customHair = rig.optJSONArray("customHair")
         val hasCustomHair = customHair != null && customHair.length() > 0
         val customBackHair = rig.optJSONArray("customBackHair")
@@ -367,20 +451,46 @@ object CharacterRenderer {
         val hasCustomOutfit = customOutfit != null && customOutfit.length() > 0
         val hStyle = if (hasCustomHair) "custom" else rig.optString("hairStyle", "short_swept")
 
-        val mHeight = morph.optDouble("height", 1.0).toFloat()
-        val mBodyW = morph.optDouble("body_w", 1.0).toFloat()
-        val mShoulders = morph.optDouble("shoulders", 1.0).toFloat()
-        val mWaist = morph.optDouble("waist", 1.0).toFloat()
-        val mLimbs = morph.optDouble("limbs", 1.0).toFloat()
-        val mHeadSz = morph.optDouble("head_size", 1.0).toFloat()
-        val mFaceW = morph.optDouble("face_w", 1.0).toFloat()
-        val mJaw = morph.optDouble("jaw", 1.0).toFloat()
-        val mEyeSize = morph.optDouble("eye_size", 1.0).toFloat()
-        val mEyeSpace = morph.optDouble("eye_space", 1.0).toFloat()
-        val mNoseSize = morph.optDouble("nose_size", 1.0).toFloat()
-        val mMouthW = morph.optDouble("mouth_w", 1.0).toFloat()
+        // Age tier & face shape proportion multipliers matching web engine
+        val ageStr = rig.optString("age", "young_adult").lowercase()
+        val ageNum = ageStr.toIntOrNull()
+        val ageTier = when {
+            ageNum != null -> if (ageNum <= 12) "child" else if (ageNum <= 19) "teen" else if (ageNum >= 63) "elderly" else if (ageNum >= 45) "middle_aged" else "young_adult"
+            ageStr.contains("child") || ageStr.contains("kid") -> "child"
+            ageStr.contains("teen") -> "teen"
+            ageStr.contains("elder") || ageStr.contains("old") || ageStr.contains("grand") -> "elderly"
+            ageStr.contains("mid") -> "middle_aged"
+            else -> "young_adult"
+        }
+        val ageH = when (ageTier) { "child" -> 0.72f; "teen" -> 0.90f; "elderly" -> 0.93f; else -> 1.0f }
+        val ageHead = when (ageTier) { "child" -> 1.24f; "teen" -> 1.07f; else -> 1.0f }
+        val ageEye = when (ageTier) { "child" -> 1.20f; "teen" -> 1.07f; "elderly" -> 0.90f; else -> 1.0f }
+        val ageSh = when (ageTier) { "child" -> 0.84f; "teen" -> 0.90f; "elderly" -> 0.94f; else -> 1.0f }
+        val fsW = when (faceShape) { "round" -> 1.14f; "square" -> 1.08f; "heart" -> 1.06f; "long" -> 0.88f; "chubby" -> 1.22f; else -> 1.0f }
+        val fsJaw = when (faceShape) { "round" -> 1.12f; "square" -> 1.22f; "heart" -> 0.82f; "long" -> 0.92f; "chubby" -> 1.22f; else -> 1.0f }
 
-        val headScale = mHeadSz
+        val mHeight = (morph.optDouble("height", 1.0).toFloat() * ageH).coerceIn(0.65f, 1.28f)
+        val mBodyW = morph.optDouble("body_w", 1.0).toFloat().coerceIn(0.72f, 1.35f)
+        val mShoulders = (morph.optDouble("shoulders", 1.0).toFloat() * ageSh).coerceIn(0.68f, 1.42f)
+        val mWaist = morph.optDouble("waist", 1.0).toFloat().coerceIn(0.70f, 1.42f)
+        val mLimbs = morph.optDouble("limbs", 1.0).toFloat().coerceIn(0.70f, 1.35f)
+        val mHeadSz = (morph.optDouble("head_size", 1.0).toFloat() * ageHead).coerceIn(0.75f, 1.42f)
+        val mFaceW = (morph.optDouble("face_w", 1.0).toFloat() * fsW * (if (ageTier == "child") 1.06f else 1f)).coerceIn(0.78f, 1.32f)
+        val mJaw = (morph.optDouble("jaw", 1.0).toFloat() * fsJaw * (if (ageTier == "child") 0.88f else 1f)).coerceIn(0.72f, 1.36f)
+        val mEyeSize = (morph.optDouble("eye_size", 1.0).toFloat() * ageEye).coerceIn(0.65f, 1.50f)
+        val mEyeSpace = morph.optDouble("eye_space", 1.0).toFloat().coerceIn(0.80f, 1.25f)
+        val mNoseSize = morph.optDouble("nose_size", 1.0).toFloat().coerceIn(0.65f, 1.45f)
+        val mMouthW = morph.optDouble("mouth_w", 1.0).toFloat().coerceIn(0.70f, 1.40f)
+
+        val baseHeadScale = when {
+            renderStyle == "motion_comic_cinema" -> 0.84f
+            propPreset == "realistic_7.5" -> 0.88f
+            propPreset == "anime_6.8" -> 0.92f
+            propPreset == "stylized_5.5" -> 1.08f
+            propPreset == "chibi_4.0" -> 1.26f
+            else -> 0.96f
+        }
+        val headScale = baseHeadScale * mHeadSz
         val headScaleX = (headScale * mFaceW) / max(0.5f, mBodyW)
         val headScaleY = headScale / max(0.5f, mHeight)
 
@@ -418,44 +528,136 @@ object CharacterRenderer {
         val armScale = (when (build) { "broad" -> 1.15f; "feminine" -> 0.82f; "slim" -> 0.90f; else -> 1.0f }) * mLimbs * mcLimb
         val legScale = (when (build) { "broad" -> 1.14f; "feminine" -> 0.94f; "slim" -> 0.90f; else -> 1.0f }) * mLimbs * (if (isMotionComic) 1.20f else 1.0f)
 
-        // Position & motion kinematics
-        val x0 = inst.optDouble("x", 0.5).toFloat()
-        val x1 = inst.optDouble("x1", x0.toDouble()).toFloat()
-        val y0 = inst.optDouble("y", 0.83).toFloat()
-        val y1 = inst.optDouble("y1", y0.toDouble()).toFloat()
-        val cx = (x0 + (x1 - x0) * prog) * wf
-        val cy = (y0 + (y1 - y0) * prog) * hf
-        val isWalking = abs(x1 - x0) > 0.015f || inst.optBoolean("autoWalk", false) && abs(x1 - x0) > 0.005f
-        val facing = if (inst.optInt("facing", 1) < 0) -1f else 1f
-        val baseScale = rig.optDouble("scale", 1.0).toFloat() *
-            (1f + (inst.optDouble("scale1", 1.0).toFloat() - 1f) * prog) *
-            (min(sx, sy) * 2.02f)
+        // =====================================================================
+        // FULL WALKING, LOCOMOTION, DEPTH SCALING, GAZE & ENTRANCE KINEMATICS
+        // =====================================================================
+        val startX = inst.optDouble("x", 0.5).toFloat()
+        val endX = inst.optDouble("x1", inst.optDouble("x_end", startX.toDouble())).toFloat()
+        val startY = inst.optDouble("y", 0.83).toFloat()
+        val rawEndY = inst.optDouble("y1", inst.optDouble("y_end", startY.toDouble())).toFloat()
+        val endY = when {
+            walkMode == "toward" && abs(rawEndY - startY) < 0.005f -> min(0.95f, startY + 0.07f)
+            walkMode == "away" && abs(rawEndY - startY) < 0.005f -> max(0.58f, startY - 0.07f)
+            else -> rawEndY
+        }
+        val moveProg = applyEase(prog, inst.optString("ease", "linear"))
+        val curX = startX + (endX - startX) * moveProg
+        val curY = startY + (endY - startY) * moveProg
+        val cx = curX * wf
+        val cy = curY * hf
 
-        val freq = mot.optDouble("freq", 2.8).toFloat()
+        val scale0 = inst.optDouble("scale0", 1.0).toFloat()
+        val autoDepthScale1 = if ((isFront || isBack) && abs(endY - startY) > 0.015f) {
+            (scale0 + (endY - startY) * 2.4f).coerceIn(0.55f, 1.85f)
+        } else scale0
+        val scale1 = if (inst.has("scale1")) inst.optDouble("scale1", 1.0).toFloat()
+            else when (walkMode) {
+                "toward" -> max(1.45f, scale0 * 1.45f)
+                "away" -> min(0.72f, scale0 * 0.72f)
+                else -> autoDepthScale1
+            }
+        val depthScale = scale0 + (scale1 - scale0) * prog
+
+        // Entrance choreography (fade_in / pop_in)
+        val entrance = inst.optString("entrance")
+        val entDur = 0.65f
+        val entT = if (entrance.isNotBlank() && localT < entDur) (localT / entDur).coerceIn(0f, 1f) else 1f
+        val entAlpha = if (entrance == "fade_in") entT else 1f
+        val entScale = if (entrance == "pop_in") applyEase(entT, "overshoot").coerceIn(0.05f, 1.25f) else 1f
+        val baseScale = rig.optDouble("scale", 1.0).toFloat() * depthScale * entScale * (min(sx, sy) * 2.02f)
+
+        val moveDist = kotlin.math.hypot((endX - startX).toDouble(), (endY - startY).toDouble()).toFloat()
+        val scaleDist = abs(scale1 - scale0)
+        val isSitting = posture == "sit" || abs(mot.optDouble("hipL", 0.0).toFloat()) > 0.75f
+        val isKneeling = posture == "kneel"
+        val wantsWalk = walkMode == "toward" || walkMode == "away" || walkMode == "inplace" || moveDist > 0.015f || scaleDist > 0.05f
+        val isWalking = inst.optBoolean("autoWalk", true) && wantsWalk && !isSitting && !isKneeling
+        val isFrontBackWalk = isWalking && (isFront || isBack)
+        val walkSpeed = inst.optDouble("walkSpeed", if (isFrontBackWalk) 6.8 else 7.2).toFloat()
+        val freq = max(0.5f, mot.optDouble("freq", 2.8).toFloat())
+        val ampLegL = mot.optDouble("ampLegL", 0.0).toFloat()
+        val ampLegR = mot.optDouble("ampLegR", 0.0).toFloat()
+        val hasMotionLegCycle = abs(ampLegL) > 0.08f
+        val walkPhase = if (hasMotionLegCycle) localT * freq else localT * walkSpeed
+        val isStepping = (isWalking || hasMotionLegCycle) && !isSitting && !isKneeling
+        val walkStride = if (isStepping) sin(walkPhase) else 0f
+        val frontStepL = if (isFrontBackWalk) max(0f, sin(walkPhase)) else 0f
+        val frontStepR = if (isFrontBackWalk) max(0f, -sin(walkPhase)) else 0f
+        val walkSwayX = if (isFrontBackWalk) cos(walkPhase) * 4.2f else 0f
+        val walkRoll = if (isFrontBackWalk) cos(walkPhase) * 0.032f else 0f
+
+        var facing = if (inst.optInt("facing", 1) < 0) -1f else 1f
+        if (isWalking && inst.optBoolean("autoFace", true) && abs(endX - startX) > 0.02f && !isFront && !isBack) {
+            facing = if (endX >= startX) 1f else -1f
+        }
+
+        // Reactive gaze (explicit look_at OR automatic listener gaze toward active speaker)
+        var gazeX = 0f
+        var gazeY = 0f
+        val shotCast = shot.optJSONArray("cast")
+        when (lookAt) {
+            "camera" -> gazeX = if (isFront) 0f else -1.2f
+            "left" -> gazeX = -2.5f * facing
+            "right" -> gazeX = 2.5f * facing
+            "up" -> gazeY = -1.8f
+            "down" -> gazeY = 1.8f
+            else -> if (shotCast != null) {
+                var tgt: JSONObject? = null
+                for (i in 0 until shotCast.length()) {
+                    val c = shotCast.optJSONObject(i) ?: continue
+                    if (c === inst) continue
+                    if (lookAt.isNotBlank() && c.optString("actor") == lookAt) { tgt = c; break }
+                    if (lookAt.isBlank() && !talking && c.optBoolean("talking", false)) { tgt = c; break }
+                }
+                if (tgt != null) {
+                    val tx0 = tgt.optDouble("x", 0.5).toFloat()
+                    val tx1 = tgt.optDouble("x1", tx0.toDouble()).toFloat()
+                    val ty0 = tgt.optDouble("y", 0.83).toFloat()
+                    val ty1 = tgt.optDouble("y1", ty0.toDouble()).toFloat()
+                    val ddx = (tx0 + (tx1 - tx0) * prog) - curX
+                    val ddy = (ty0 + (ty1 - ty0) * prog) - curY
+                    gazeX = (ddx * 7.5f * facing).coerceIn(-2.6f, 2.6f)
+                    gazeY = (ddy * 6.0f).coerceIn(-1.6f, 1.6f)
+                }
+            }
+        }
+
+        val walkBounce = when {
+            isFrontBackWalk -> -abs(sin(walkPhase)) * 9.0f
+            isStepping -> abs(walkStride) * 6.5f - 3.2f
+            else -> 0f
+        }
         val bobAmp = mot.optDouble("bobAmp", 2.0).toFloat()
-        val bob = mot.optDouble("bobY", 0.0).toFloat() + sin(localT * freq) * bobAmp +
-            (if (isWalking) -abs(sin(localT * 6.5f)) * 4.5f else 0f)
+        val bob = mot.optDouble("bobY", 0.0).toFloat() + sin(localT * freq) * bobAmp + walkBounce
         val shiver = mot.optDouble("shiver", 0.0).toFloat()
-        val shiv = if (shiver > 0f) sin(localT * 52f) * shiver * 0.8f else 0f
-        val walkStride = if (isWalking) sin(localT * 6.5f) else 0f
+        val shiv = if (shiver > 0f) sin(localT * 42f) * shiver * 0.8f else 0f
 
-        val posture = inst.optString("posture", "stand")
         val spPose = inst.optString("special_pose")
         val hipShiftY = when {
             spPose == "curled_fetal" -> 64f
-            posture == "kneel" || spPose == "praying_kneel" -> 46f
-            posture == "sit" || spPose == "driving_seat" -> 34f
+            spPose == "crawling_floor" -> 76f
+            spPose == "praying_kneel" || posture == "kneel" -> 46f
+            spPose == "driving_seat" || posture == "sit" -> 34f
+            spPose == "lounging_recline" -> 44f
             else -> 0f
         }
 
-        // Ground contact shadow
-        val shPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(100, 0, 0, 0) }
-        canvas.drawOval(RectF(cx - 42f * baseScale, cy - 8f * baseScale, cx + 42f * baseScale, cy + 12f * baseScale), shPaint)
+        // Ground contact shadow (shrinks when jumping/falling)
+        val shadowLift = max(0f, -bob * 0.015f).coerceAtMost(0.45f)
+        val shPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(((100 * (1f - shadowLift)) * entAlpha).toInt(), 0, 0, 0) }
+        canvas.drawOval(RectF(cx - 42f * baseScale * (1f - shadowLift * 0.5f), cy - 8f * baseScale, cx + 42f * baseScale * (1f - shadowLift * 0.5f), cy + 12f * baseScale), shPaint)
 
-        canvas.save()
-        canvas.translate(cx + shiv * baseScale, cy)
+        val layerAlpha = if (entAlpha < 0.99f) canvas.saveLayerAlpha(null, (entAlpha * 255).toInt()) else canvas.save()
+        canvas.translate(cx + (shiv + walkSwayX) * baseScale, cy)
         canvas.scale(facing * baseScale * mBodyW, baseScale * mHeight)
-        if (spPose == "sleeping_bed" || spPose == "lying_floor") canvas.rotate(86f)
+        if (walkRoll != 0f) canvas.rotate((walkRoll * 180.0 / PI).toFloat())
+        when (spPose) {
+            "sleeping_bed", "lying_floor" -> canvas.rotate(86f)
+            "falling_air" -> canvas.rotate(sin(localT * 3f) * 18f - 32f)
+            "crawling_floor" -> canvas.rotate(62f)
+            "lounging_recline" -> canvas.rotate(-22f)
+            "peeking_corner" -> canvas.rotate(12f)
+        }
         val bodyRot = inst.optDouble("body_rot", 0.0).toFloat()
         if (bodyRot != 0f) canvas.rotate(bodyRot)
 
@@ -480,21 +682,25 @@ object CharacterRenderer {
         val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
         // =====================================================================
-        // 1. ARTICULATED LEGS + SHOES / BOOTS / HEELS
+        // 1. ARTICULATED LEGS + SHOES / BOOTS / HEELS (FULL WALK + RUN CYCLE!)
         // =====================================================================
         val legOff = if (isSide) 3f else if (isFront || isBack) 12f else 7f
-        val hipLA = mot.optDouble("hipL", 0.0).toFloat() - walkStride * 0.34f
-        val kneeLA = mot.optDouble("kneeL", 0.0).toFloat() + (if (isWalking) 0.08f + max(0f, -walkStride) * 0.35f else 0f)
-        val hipRA = mot.optDouble("hipR", 0.0).toFloat() + walkStride * 0.34f
-        val kneeRA = mot.optDouble("kneeR", 0.0).toFloat() + (if (isWalking) 0.08f + max(0f, walkStride) * 0.35f else 0f)
+        val legSwingL = if (hasMotionLegCycle) sin(walkPhase) * ampLegL else walkStride * 0.42f
+        val legSwingR = if (hasMotionLegCycle) -sin(walkPhase) * (if (abs(ampLegR) > 0.01f) ampLegR else ampLegL) else -walkStride * 0.42f
+        val hipLA = mot.optDouble("hipL", 0.0).toFloat() + (if (isStepping) (if (isFrontBackWalk) 0f else -legSwingL) else 0f)
+        val kneeLA = mot.optDouble("kneeL", 0.0).toFloat() + (if (isStepping && !isFrontBackWalk) 0.08f + max(0f, legSwingL) * 0.92f else 0f)
+        val hipRA = mot.optDouble("hipR", 0.0).toFloat() + (if (isStepping) (if (isFrontBackWalk) 0f else -legSwingR) else 0f)
+        val kneeRA = mot.optDouble("kneeR", 0.0).toFloat() + (if (isStepping && !isFrontBackWalk) 0.08f + max(0f, legSwingR) * 0.92f else 0f)
+        val stepLiftL = frontStepL * 14f
+        val stepLiftR = frontStepR * 14f
 
-        fun drawLeg(ox: Float, hipA: Float, kneeA: Float, isBackLimb: Boolean) {
+        fun drawLeg(ox: Float, hipA: Float, kneeA: Float, isBackLimb: Boolean, frontLift: Float) {
             val col = if (isBackLimb) secondarySh else secondary
             val colSh = shadeColor(col, -18)
-            val tLen = 56f
-            val cLen = 55f
+            val tLen = max(32f, 56f - frontLift * 0.55f)
+            val cLen = max(32f, 55f - frontLift * 0.45f)
             canvas.save()
-            canvas.translate(ox, -112f + hipShiftY + bob)
+            canvas.translate(ox, -112f + hipShiftY + bob - frontLift * 0.35f)
             canvas.rotate((hipA * 180.0 / PI).toFloat())
             drawSeamlessTwoBoneLimb(
                 canvas,
@@ -506,16 +712,20 @@ object CharacterRenderer {
             canvas.rotate((kneeA * 180.0 / PI).toFloat())
             canvas.translate(0f, cLen - 2f)
             canvas.rotate((-(hipA + kneeA) * 0.82f * 180.0 / PI).toFloat())
+            if (frontLift > 0.5f) {
+                val ps = 1f + (frontLift / 14f) * (if (isFront) 0.16f else -0.10f)
+                canvas.scale(ps, ps)
+            }
             drawShoe(canvas, shoeCol, ink, isBackLimb, view, footwear, skin)
             canvas.restore()
         }
 
         if (!isFront && !isBack) {
-            drawLeg(legOff, hipLA, kneeLA, true)
-            drawLeg(-legOff * 0.65f, hipRA, kneeRA, false)
+            drawLeg(legOff, hipLA, kneeLA, true, 0f)
+            drawLeg(-legOff * 0.65f, hipRA, kneeRA, false, 0f)
         } else {
-            drawLeg(-legOff, hipLA, kneeLA, false)
-            drawLeg(legOff, hipRA, kneeRA, false)
+            drawLeg(-legOff, hipLA, kneeLA, false, stepLiftL)
+            drawLeg(legOff, hipRA, kneeRA, false, stepLiftR)
         }
 
         // Seamless pelvis bridge
@@ -530,19 +740,25 @@ object CharacterRenderer {
         // =====================================================================
         canvas.save()
         canvas.translate(0f, -112f + hipShiftY + bob)
-        val torsoLeanDeg = (mot.optDouble("torsoLean", 0.0) * 180.0 / PI).toFloat()
+        val ampTorso = mot.optDouble("ampTorso", 0.0).toFloat()
+        val torsoLeanDeg = ((mot.optDouble("torsoLean", 0.0) + sin(localT * freq) * ampTorso) * 180.0 / PI).toFloat()
         canvas.rotate(torsoLeanDeg)
 
         val atts = rig.optJSONArray("attachments")
-        val rawShL = mot.optDouble("shoulderL", 0.18).toFloat() + sin(localT * freq) * mot.optDouble("ampArmL", 0.04).toFloat()
-        val rawElL = mot.optDouble("elbowL", -0.24).toFloat()
-        val rawShR = mot.optDouble("shoulderR", 0.22).toFloat() + sin(localT * freq * 1.05f) * mot.optDouble("ampArmR", 0.06).toFloat()
-        val rawElR = mot.optDouble("elbowR", -0.42).toFloat()
+        val ampArmL = mot.optDouble("ampArmL", 0.04).toFloat()
+        val ampArmR = mot.optDouble("ampArmR", 0.06).toFloat()
+        val ampElbowL = mot.optDouble("ampElbowL", 0.0).toFloat()
+        val ampElbowR = mot.optDouble("ampElbowR", 0.0).toFloat()
+        val walkArmSwing = if (isStepping && !hasMotionLegCycle) walkStride * 0.34f else 0f
+        val rawShL = mot.optDouble("shoulderL", 0.18).toFloat() + sin(walkPhase) * ampArmL - walkArmSwing
+        val rawElL = mot.optDouble("elbowL", -0.24).toFloat() + sin(walkPhase) * ampElbowL - abs(walkArmSwing) * 0.25f
+        val rawShR = mot.optDouble("shoulderR", 0.22).toFloat() + sin(walkPhase + (if (hasMotionLegCycle) PI.toFloat() else 0.4f)) * ampArmR + walkArmSwing
+        val rawElR = mot.optDouble("elbowR", -0.42).toFloat() + sin(walkPhase) * ampElbowR - abs(walkArmSwing) * 0.25f
 
         fun drawArm(ox: Float, oy: Float, shA: Float, elA: Float, boneName: String, isBackLimb: Boolean, thumbDir: Float) {
             val slv = if (isBackLimb) primarySh else primary
             val slvSh = shadeColor(slv, -22)
-            val isShortSleeve = outfit == "dress" || outfit == "saree" || outfit == "lehenga"
+            val isShortSleeve = outfit == "dress" || outfit == "saree" || outfit == "lehenga" || outfit == "tank_top" || outfit == "polo_tee"
             canvas.save()
             canvas.translate(ox, oy)
             canvas.rotate((shA * 180.0 / PI).toFloat())
@@ -554,12 +770,14 @@ object CharacterRenderer {
                     if (isBackLimb) skinSh else skin, skinDeep, if (isBackLimb) null else rimCol, ink, 1.85f, true
                 )
                 val blSlv = if (outfit == "saree") shadeColor(slv, -14) else slv
-                val slvLen = if (outfit == "saree") 27f else 32f
-                drawSeamlessTwoBoneLimb(
-                    canvas,
-                    8.8f * armScale, 8.0f * armScale, 7.0f * armScale, slvLen, 0f, 0f,
-                    0f, 0f, 0f, 0f, blSlv, shadeColor(blSlv, -22), if (isBackLimb) null else rimCol, ink, 1.95f, true
-                )
+                val slvLen = if (outfit == "saree") 27f else if (outfit == "tank_top") 0f else 32f
+                if (slvLen > 0f) {
+                    drawSeamlessTwoBoneLimb(
+                        canvas,
+                        8.8f * armScale, 8.0f * armScale, 7.0f * armScale, slvLen, 0f, 0f,
+                        0f, 0f, 0f, 0f, blSlv, shadeColor(blSlv, -22), if (isBackLimb) null else rimCol, ink, 1.95f, true
+                    )
+                }
                 if (outfit == "saree" && !isSil) {
                     fillP.color = accent
                     canvas.drawRect(-7.2f * armScale, slvLen - 3.2f, 7.2f * armScale, slvLen + 0.4f, fillP)
@@ -585,6 +803,9 @@ object CharacterRenderer {
             }
             canvas.translate(0f, 40f)
             drawHand(canvas, skin, skinSh, ink, isBackLimb, thumbDir, handPose)
+            if (boneName == "handR" && handPropKind.isNotBlank() && !isSil) {
+                drawHandProp(canvas, handPropKind, ink)
+            }
             if (atts != null) {
                 for (i in 0 until atts.length()) {
                     val a = atts.optJSONObject(i) ?: continue
@@ -598,7 +819,7 @@ object CharacterRenderer {
         if (isSide) {
             drawArm(2f, -88f, rawShL, rawElL, "handL", true, -1f)
         } else if (!isFront && !isBack) {
-            drawArm(shW - 3.5f, -88f, rawShL - walkStride * 0.25f, rawElL, "handL", true, -1f)
+            drawArm(shW - 3.5f, -88f, rawShL, rawElL, "handL", true, -1f)
         }
 
         // Back hair volume behind torso (sleek_straight, hooded, long_flowing, ponytail, braids, afro, etc.)
@@ -672,9 +893,80 @@ object CharacterRenderer {
         }
         canvas.drawPath(torsoPath, inkStroke)
 
+        // Fabric pattern overlay clipped to torso
+        if (pattern.isNotBlank() && !isSil && !isBack) {
+            canvas.save()
+            canvas.clipPath(torsoPath)
+            val pp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alphaColor(accent, 0.34f); strokeWidth = 2.6f }
+            when (pattern) {
+                "stripes" -> {
+                    var py = -96f
+                    while (py < hemY) { canvas.drawLine(-hemW, py, hemW, py, pp); py += 12f }
+                }
+                "plaid" -> {
+                    var px = -hemW
+                    while (px < hemW) { canvas.drawLine(px, -104f, px, hemY, pp); px += 14f }
+                    var py = -96f
+                    while (py < hemY) { canvas.drawLine(-hemW, py, hemW, py, pp); py += 14f }
+                }
+                "polka" -> {
+                    pp.style = Paint.Style.FILL
+                    var py = -90f
+                    while (py < hemY) {
+                        var px = -hemW + (if (((py / 14f).toInt()) % 2 == 0) 6f else 13f)
+                        while (px < hemW) { canvas.drawCircle(px, py, 2.8f, pp); px += 14f }
+                        py += 14f
+                    }
+                }
+                "camo" -> {
+                    pp.style = Paint.Style.FILL; pp.color = alphaColor(shadeColor(primary, -34), 0.55f)
+                    listOf(-18f to -70f, 10f to -45f, -12f to -18f, 14f to -82f).forEach { (ox, oy) ->
+                        canvas.drawOval(RectF(ox - 12f, oy - 7f, ox + 12f, oy + 7f), pp)
+                    }
+                }
+                "indian_border" -> {
+                    pp.style = Paint.Style.FILL; pp.color = alphaColor(accent, 0.72f)
+                    canvas.drawRect(-hemW, hemY - 12f, hemW, hemY - 4f, pp)
+                }
+            }
+            canvas.restore()
+        }
+
         // Detailed outfit overlays
         if (!isBack && !isSil) {
             drawOutfitDetails(canvas, outfit, shW, waistW, hipW, hemW, hemY, primary, secondary, accent, skin, skinSh, ink, isFront)
+        }
+
+        // Character physical condition overlays
+        if (condition.isNotBlank() && !isSil) {
+            canvas.save()
+            canvas.clipPath(torsoPath)
+            val cp = Paint(Paint.ANTI_ALIAS_FLAG)
+            when (condition) {
+                "rain_soaked" -> {
+                    cp.color = Color.argb(65, 14, 116, 144); canvas.drawPath(torsoPath, cp)
+                    cp.color = Color.argb(145, 186, 230, 253)
+                    for (di in 0..5) {
+                        val dx = -shW * 0.7f + di * shW * 0.28f
+                        val dy = -82f + ((localT * 60f + di * 21f) % (hemY + 75f))
+                        canvas.drawOval(RectF(dx - 1.5f, dy - 3.5f, dx + 1.5f, dy + 3.5f), cp)
+                    }
+                }
+                "muddy" -> {
+                    cp.color = Color.argb(130, 92, 64, 51)
+                    canvas.drawOval(RectF(-hemW * 0.8f, hemY - 22f, -hemW * 0.1f, hemY + 6f), cp)
+                    canvas.drawOval(RectF(hemW * 0.2f, hemY - 18f, hemW * 0.9f, hemY + 8f), cp)
+                }
+                "dusty" -> {
+                    cp.color = Color.argb(72, 214, 196, 165); canvas.drawPath(torsoPath, cp)
+                }
+                "bandaged" -> {
+                    cp.color = Color.parseColor("#E2E8F0")
+                    canvas.drawRect(-waistW, -48f, waistW, -36f, cp)
+                    cp.color = Color.parseColor("#EF4444"); canvas.drawCircle(0f, -42f, 2.5f, cp)
+                }
+            }
+            canvas.restore()
         }
 
         // Rim light edge along torso
@@ -756,11 +1048,16 @@ object CharacterRenderer {
                 canvas, isFront, isFem, build, faceShape, mJaw, isSil, isNoir, isMotionComic, isLineless,
                 skin, skinSh, skinDeep, skinLine, ink, rimCol, rimSide, irisCol, pupilCol, eyeCol, lipCol, hairCol,
                 expr, eyeOpen, squint, lidAng, pupilSc, bTilt, bLift, bArch, smirk, mOpen, mCurve, mW,
-                mEyeSize, mEyeSpace, mNoseSize, beardKind, localT
+                mEyeSize, mEyeSpace, mNoseSize, beardKind, localT, gazeX, gazeY
             )
             if (customFace != null) {
                 for (i in 0 until customFace.length()) customFace.optJSONObject(i)?.let { drawVectorItem(canvas, it) }
             }
+        }
+
+        // Mustache overlay
+        if (!isBack && !isSide && mustacheKind.isNotBlank() && !isSil) {
+            drawMustache(canvas, mustacheKind, isFront, hairCol, ink)
         }
 
         // Front layered hairstyle
@@ -770,7 +1067,12 @@ object CharacterRenderer {
             drawFrontHair(canvas, hStyle, view, isSide, isFront, isBack, hairCol, hairHi, primary, accent, ink)
         }
 
-        // Traditional accessories: bindi, jhumka, glasses/sunglasses, earrings, headphones
+        // Hat / headgear overlay
+        if (hatStyle.isNotBlank() && !isSil) {
+            drawHat(canvas, hatStyle, isFront, isSide, isBack, primary, secondary, accent, ink)
+        }
+
+        // Traditional accessories: bindi, jhumka, eyewear (9 styles!), face conditions
         if (!isBack && !isSil) {
             if ("bindi" in accList && !isSide) {
                 val bx = if (isFront) 0f else 7.5f
@@ -795,15 +1097,24 @@ object CharacterRenderer {
                     canvas.restore()
                 }
             }
-            if (("glasses" in accList || "sunglasses" in accList) && !isSide) {
-                val isShades = "sunglasses" in accList
-                val gf = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (isShades) Color.argb(225, 15, 23, 42) else Color.argb(55, 186, 230, 253) }
-                val gs = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.parseColor("#111827"); strokeWidth = 2.0f }
-                val lx = if (isFront) -20f else -17f
-                val rx = if (isFront) 4f else 7f
-                canvas.drawRoundRect(RectF(lx, -9f, lx + 16f, 2.5f), 3.5f, 3.5f, gf); canvas.drawRoundRect(RectF(lx, -9f, lx + 16f, 2.5f), 3.5f, 3.5f, gs)
-                canvas.drawRoundRect(RectF(rx, -9f, rx + 15.5f, 2.5f), 3.5f, 3.5f, gf); canvas.drawRoundRect(RectF(rx, -9f, rx + 15.5f, 2.5f), 3.5f, 3.5f, gs)
-                canvas.drawLine(lx + 16f, -3.5f, rx, -3.5f, gs)
+            val effectiveEyewear = when {
+                eyewearKind.isNotBlank() -> eyewearKind
+                "sunglasses" in accList -> "sunglasses"
+                "glasses" in accList -> "square_thick"
+                else -> ""
+            }
+            if (effectiveEyewear.isNotBlank() && !isSide) {
+                drawEyewear(canvas, effectiveEyewear, isFront, ink)
+            }
+            if (condition == "bruised" && !isSide) {
+                fillP.color = Color.argb(120, 88, 28, 135)
+                canvas.drawOval(RectF(6f, -3f, 20f, 7f), fillP)
+            } else if (condition == "bandaged" && !isSide) {
+                fillP.color = Color.parseColor("#F1F5F9")
+                canvas.save(); canvas.rotate(-14f); canvas.drawRect(-16f, -20f, 10f, -12f, fillP); canvas.restore()
+            } else if (condition == "sweaty" && !isSide) {
+                fillP.color = Color.argb(180, 125, 211, 252)
+                canvas.drawOval(RectF(-18f, -12f + ((localT * 14f) % 10f), -14f, -6f + ((localT * 14f) % 10f)), fillP)
             }
         }
 
@@ -820,7 +1131,7 @@ object CharacterRenderer {
         if (isSide) {
             drawArm(-2f, -88f, rawShR, rawElR, "handR", false, 1f)
         } else if (!isFront && !isBack) {
-            drawArm(-shW + 3.5f, -88f, rawShR + walkStride * 0.25f, rawElR, "handR", false, 1f)
+            drawArm(-shW + 3.5f, -88f, rawShR, rawElR, "handR", false, 1f)
         } else if (isFront) {
             drawArm(-shW + 3.5f, -88f, -rawShL + 0.16f, rawElL, "handL", false, 1f)
             drawArm(shW - 3.5f, -88f, rawShR - 0.16f, -rawElR, "handR", false, -1f)
@@ -836,7 +1147,7 @@ object CharacterRenderer {
             }
             canvas.drawRect(-shW - 14f, -310f, shW + 14f, 12f, gp)
         }
-        canvas.restore() // actor world transform
+        canvas.restoreToCount(layerAlpha) // actor world transform
 
         // VFX icon above head
         if (curVfx.isNotBlank()) {
@@ -1095,7 +1406,8 @@ object CharacterRenderer {
         irisCol: Int, pupilCol: Int, eyeCol: Int, lipCol: Int, hairCol: Int,
         expr: JSONObject, eyeOpen: Float, squint: Float, lidAng: Float, pupilSc: Float,
         bTilt: Float, bLift: Float, bArch: Float, smirk: Float, mOpen: Float, mCurve: Float, mW: Float,
-        mEyeSize: Float, mEyeSpace: Float, mNoseSize: Float, beardKind: String, localT: Float
+        mEyeSize: Float, mEyeSpace: Float, mNoseSize: Float, beardKind: String, localT: Float,
+        gazeX: Float = 0f, gazeY: Float = 0f
     ) {
         val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = skinLine; strokeWidth = if (isLineless) 0f else 1.7f }
@@ -1204,13 +1516,13 @@ object CharacterRenderer {
         // Expressive almond eyes + multi-stop iris + winged lashes + brows
         val eOff = (mEyeSpace - 1f) * 10.5f
         if (isFront) {
-            drawExpressiveEye(canvas, -11.8f - eOff, -2.5f, 7.8f * mEyeSize, 5.9f * mEyeSize, -1f, isFem, isSil, eyeOpen, squint, lidAng, pupilSc, skin, skinDeep, ink, eyeCol, irisCol, pupilCol)
-            drawExpressiveEye(canvas, 11.8f + eOff, -2.5f, 7.8f * mEyeSize, 5.9f * mEyeSize, 1f, isFem, isSil, eyeOpen, squint, lidAng, pupilSc, skin, skinDeep, ink, eyeCol, irisCol, pupilCol)
+            drawExpressiveEye(canvas, -11.8f - eOff, -2.5f, 7.8f * mEyeSize, 5.9f * mEyeSize, -1f, isFem, isSil, eyeOpen, squint, lidAng, pupilSc, skin, skinDeep, ink, eyeCol, irisCol, pupilCol, gazeX, gazeY)
+            drawExpressiveEye(canvas, 11.8f + eOff, -2.5f, 7.8f * mEyeSize, 5.9f * mEyeSize, 1f, isFem, isSil, eyeOpen, squint, lidAng, pupilSc, skin, skinDeep, ink, eyeCol, irisCol, pupilCol, gazeX, gazeY)
             drawBrow(canvas, -12f - eOff, -13.5f, 15.5f * (0.65f + 0.35f * mEyeSize), -1f, isFem, hairCol, bLift, bTilt, bArch, smirk)
             drawBrow(canvas, 12f + eOff, -13.5f, 15.5f * (0.65f + 0.35f * mEyeSize), 1f, isFem, hairCol, bLift, bTilt, bArch, smirk)
         } else {
-            drawExpressiveEye(canvas, -8.5f - eOff * 0.85f, -2.5f, 8.2f * mEyeSize, 5.9f * mEyeSize, -1f, isFem, isSil, eyeOpen, squint, lidAng, pupilSc, skin, skinDeep, ink, eyeCol, irisCol, pupilCol)
-            drawExpressiveEye(canvas, 14.2f + eOff * 0.85f, -2.5f, 7.4f * mEyeSize, 5.9f * mEyeSize, 1f, isFem, isSil, eyeOpen, squint, lidAng, pupilSc, skin, skinDeep, ink, eyeCol, irisCol, pupilCol)
+            drawExpressiveEye(canvas, -8.5f - eOff * 0.85f, -2.5f, 8.2f * mEyeSize, 5.9f * mEyeSize, -1f, isFem, isSil, eyeOpen, squint, lidAng, pupilSc, skin, skinDeep, ink, eyeCol, irisCol, pupilCol, gazeX, gazeY)
+            drawExpressiveEye(canvas, 14.2f + eOff * 0.85f, -2.5f, 7.4f * mEyeSize, 5.9f * mEyeSize, 1f, isFem, isSil, eyeOpen, squint, lidAng, pupilSc, skin, skinDeep, ink, eyeCol, irisCol, pupilCol, gazeX, gazeY)
             drawBrow(canvas, -9f - eOff * 0.85f, -13.5f, 16f * (0.65f + 0.35f * mEyeSize), -1f, isFem, hairCol, bLift, bTilt, bArch, smirk)
             drawBrow(canvas, 14f + eOff * 0.85f, -13.5f, 14.5f * (0.65f + 0.35f * mEyeSize), 1f, isFem, hairCol, bLift, bTilt, bArch, smirk)
         }
@@ -1296,7 +1608,8 @@ object CharacterRenderer {
     private fun drawExpressiveEye(
         canvas: Canvas, ex: Float, ey: Float, ew: Float, eh: Float, sideSign: Float,
         isFem: Boolean, isSil: Boolean, eyeOpen: Float, squint: Float, lidAng: Float, pupilSc: Float,
-        skin: Int, skinDeep: Int, ink: Int, eyeCol: Int, irisCol: Int, pupilCol: Int
+        skin: Int, skinDeep: Int, ink: Int, eyeCol: Int, irisCol: Int, pupilCol: Int,
+        gazeX: Float = 0f, gazeY: Float = 0f
     ) {
         val openH = max(0.8f, eh * eyeOpen * (1f - squint * 0.42f))
         canvas.save(); canvas.translate(ex, ey)
@@ -1315,6 +1628,9 @@ object CharacterRenderer {
         canvas.drawPath(eyePath, fp)
         canvas.save(); canvas.clipPath(eyePath)
         val irisR = min(ew * 0.60f, eh * 0.95f) * (if (isFem) 1.04f else 0.98f)
+        val gx = gazeX.coerceIn(-ew * 0.36f, ew * 0.36f)
+        val gy = gazeY.coerceIn(-eh * 0.28f, eh * 0.28f)
+        canvas.save(); canvas.translate(gx, gy)
         // Multi-stop luminous iris + limbal ring
         fp.shader = RadialGradient(0f, irisR * 0.18f, irisR, intArrayOf(shadeColor(irisCol, 34), irisCol, shadeColor(irisCol, -36), shadeColor(irisCol, -58)), floatArrayOf(0f, 0.62f, 0.88f, 1f), Shader.TileMode.CLAMP)
         canvas.drawCircle(0f, -0.15f, irisR, fp); fp.shader = null
@@ -1324,14 +1640,15 @@ object CharacterRenderer {
         // Pupil
         fp.color = pupilCol
         canvas.drawCircle(0f, -0.15f, irisR * 0.46f * max(0.74f, pupilSc), fp)
-        // Upper lid shadow over top of iris
-        fp.color = Color.argb(42, 18, 22, 36)
-        canvas.drawOval(RectF(-ew * 1.1f, -openH * 1.47f, ew * 1.1f, -openH * 0.43f), fp)
         // Crisp primary & secondary catchlights
         fp.color = Color.WHITE
         canvas.drawCircle(-irisR * 0.32f, -irisR * 0.30f, max(1.0f, irisR * 0.25f), fp)
         fp.color = Color.argb(200, 255, 255, 255)
         canvas.drawCircle(irisR * 0.28f, irisR * 0.26f, max(0.65f, irisR * 0.13f), fp)
+        canvas.restore()
+        // Upper lid shadow over top of iris
+        fp.color = Color.argb(42, 18, 22, 36)
+        canvas.drawOval(RectF(-ew * 1.1f, -openH * 1.47f, ew * 1.1f, -openH * 0.43f), fp)
         canvas.restore()
 
         // Sculpted tapered upper lash line (delicate wing sweep for feminine eyes!)
@@ -1523,6 +1840,34 @@ object CharacterRenderer {
                 }
                 canvas.drawPath(p, fp); canvas.drawPath(p, sp)
             }
+            "mohawk" -> {
+                val p = Path().apply {
+                    moveTo(-9f, -20f); lineTo(-11f, -52f); lineTo(0f, -58f); lineTo(11f, -52f); lineTo(9f, -20f); close()
+                }
+                canvas.drawPath(p, fp); canvas.drawPath(p, sp)
+            }
+            "old_man_fringe" -> {
+                val lP = Path().apply { moveTo(-28f, 4f); cubicTo(-30f, -14f, -24f, -24f, -18f, -22f); lineTo(-22f, 2f); close() }
+                val rP = Path().apply { moveTo(28f, 4f); cubicTo(30f, -14f, 24f, -24f, 18f, -22f); lineTo(22f, 2f); close() }
+                canvas.drawPath(lP, fp); canvas.drawPath(lP, sp)
+                canvas.drawPath(rP, fp); canvas.drawPath(rP, sp)
+            }
+            "bun", "man_bun" -> {
+                val p = Path().apply {
+                    moveTo(-27.5f, 4f); cubicTo(-30f, -14f, -22f, -39f, 0f, -40f); cubicTo(22f, -39f, 30f, -14f, 27.5f, 4f)
+                    lineTo(24f, 0f); cubicTo(24f, -14f, 14f, -24f, 0f, -24f); cubicTo(-14f, -24f, -24f, -14f, -24f, 0f); close()
+                }
+                canvas.drawPath(p, fp); canvas.drawPath(p, sp)
+                canvas.drawCircle(if (isSide) -18f else 0f, -46f, if (hStyle == "man_bun") 10.5f else 13f, fp)
+                canvas.drawCircle(if (isSide) -18f else 0f, -46f, if (hStyle == "man_bun") 10.5f else 13f, sp)
+            }
+            "flat_top" -> {
+                val p = Path().apply {
+                    moveTo(-27f, 2f); lineTo(-29f, -44f); lineTo(29f, -44f); lineTo(27f, 2f)
+                    lineTo(23.5f, 0f); lineTo(22f, -22f); lineTo(-22f, -22f); lineTo(-23.5f, 0f); close()
+                }
+                canvas.drawPath(p, fp); canvas.drawPath(p, sp)
+            }
             else -> { // sleek default graphic-novel swept hair
                 val p = Path().apply {
                     moveTo(-28f, 6f); cubicTo(-32f, -14f, -24f, -42f, 0f, -43f); cubicTo(24f, -42f, 32f, -14f, 28f, 6f)
@@ -1530,6 +1875,201 @@ object CharacterRenderer {
                 }
                 canvas.drawPath(p, fp); canvas.drawPath(p, sp)
                 canvas.drawArc(RectF(-16f, -38f, 18f, -12f), 205f, 115f, false, hiP)
+            }
+        }
+    }
+
+    private fun drawMustache(canvas: Canvas, kind: String, isFront: Boolean, hairCol: Int, ink: Int) {
+        val mx = if (isFront) 0f else 4f
+        val my = 14.5f
+        val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = hairCol }
+        val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = ink; strokeWidth = 1.2f; strokeCap = Paint.Cap.ROUND }
+        val p = Path()
+        when (kind) {
+            "handlebar" -> {
+                p.moveTo(mx, my - 2f); p.cubicTo(mx - 8f, my - 4f, mx - 18f, my + 4f, mx - 19f, my - 3f)
+                p.cubicTo(mx - 15f, my + 6f, mx - 6f, my + 4f, mx, my + 2f)
+                p.cubicTo(mx + 6f, my + 4f, mx + 15f, my + 6f, mx + 19f, my - 3f)
+                p.cubicTo(mx + 18f, my + 4f, mx + 8f, my - 4f, mx, my - 2f); p.close()
+            }
+            "pencil_thin" -> {
+                sp.color = hairCol; sp.strokeWidth = 2.0f
+                canvas.drawPath(Path().apply { moveTo(mx - 11f, my + 1.5f); quadTo(mx, my - 2.5f, mx + 11f, my + 1.5f) }, sp)
+                return
+            }
+            "walrus" -> {
+                p.moveTo(mx - 14f, my + 7f); p.quadTo(mx, my - 6f, mx + 14f, my + 7f)
+                p.quadTo(mx, my + 4f, mx - 14f, my + 7f); p.close()
+            }
+            else -> { // classic_chevron / horseshoe / imperial / pyramid
+                p.moveTo(mx - 12f, my + 3f); p.quadTo(mx - 4f, my - 4f, mx, my - 2f)
+                p.quadTo(mx + 4f, my - 4f, mx + 12f, my + 3f); p.quadTo(mx, my + 1f, mx - 12f, my + 3f); p.close()
+            }
+        }
+        canvas.drawPath(p, fp); canvas.drawPath(p, sp)
+    }
+
+    private fun drawEyewear(canvas: Canvas, kind: String, isFront: Boolean, ink: Int) {
+        val lx = if (isFront) -20f else -17f
+        val rx = if (isFront) 4f else 7f
+        val gs = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = if (kind == "round_wire" || kind == "monocle") Color.parseColor("#EAB308") else ink; strokeWidth = 2.1f }
+        val gf = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = when (kind) {
+                "sunglasses", "aviator" -> Color.argb(225, 15, 23, 42)
+                "vr_visor" -> Color.argb(235, 14, 165, 233)
+                else -> Color.argb(58, 186, 230, 253)
+            }
+        }
+        when (kind) {
+            "round_wire" -> {
+                canvas.drawCircle(lx + 8f, -3f, 7.5f, gf); canvas.drawCircle(lx + 8f, -3f, 7.5f, gs)
+                canvas.drawCircle(rx + 8f, -3f, 7.5f, gf); canvas.drawCircle(rx + 8f, -3f, 7.5f, gs)
+                canvas.drawLine(lx + 15.5f, -3f, rx + 0.5f, -3f, gs)
+            }
+            "monocle" -> {
+                canvas.drawCircle(rx + 8f, -3f, 7.5f, gf); canvas.drawCircle(rx + 8f, -3f, 7.5f, gs)
+                canvas.drawLine(rx + 15.5f, 0f, rx + 18f, 22f, Paint(gs).apply { strokeWidth = 1.2f })
+            }
+            "eyepatch" -> {
+                gf.color = Color.parseColor("#0F172A")
+                canvas.drawOval(RectF(lx + 1f, -9f, lx + 16f, 4f), gf)
+                canvas.drawLine(-28f, -15f, 26f, 6f, Paint(gs).apply { strokeWidth = 2.0f })
+            }
+            "vr_visor" -> {
+                canvas.drawRoundRect(RectF(lx - 2f, -11f, rx + 18f, 4f), 6f, 6f, gf)
+                canvas.drawRoundRect(RectF(lx - 2f, -11f, rx + 18f, 4f), 6f, 6f, gs)
+            }
+            else -> { // square_thick / sunglasses / aviator / cat_eye
+                canvas.drawRoundRect(RectF(lx, -9f, lx + 16f, 2.5f), 3.5f, 3.5f, gf); canvas.drawRoundRect(RectF(lx, -9f, lx + 16f, 2.5f), 3.5f, 3.5f, gs)
+                canvas.drawRoundRect(RectF(rx, -9f, rx + 15.5f, 2.5f), 3.5f, 3.5f, gf); canvas.drawRoundRect(RectF(rx, -9f, rx + 15.5f, 2.5f), 3.5f, 3.5f, gs)
+                canvas.drawLine(lx + 16f, -3.5f, rx, -3.5f, gs)
+            }
+        }
+    }
+
+    private fun drawHat(canvas: Canvas, hat: String, isFront: Boolean, isSide: Boolean, isBack: Boolean, primary: Int, secondary: Int, accent: Int, ink: Int) {
+        val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = primary }
+        val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = ink; strokeWidth = 2.0f; strokeJoin = Paint.Join.ROUND }
+        when (hat) {
+            "cap", "police_cap" -> {
+                fp.color = if (hat == "police_cap") Color.parseColor("#1E3A8A") else secondary
+                canvas.drawArc(RectF(-30f, -52f, 30f, -12f), 180f, 180f, true, fp)
+                canvas.drawArc(RectF(-30f, -52f, 30f, -12f), 180f, 180f, true, sp)
+                fp.color = Color.parseColor("#0F172A")
+                val bx = if (isSide) 36f else if (isFront) 28f else 33f
+                canvas.drawOval(RectF(-26f, -30f, bx, -20f), fp); canvas.drawOval(RectF(-26f, -30f, bx, -20f), sp)
+                if (hat == "police_cap" && !isBack) {
+                    fp.color = Color.parseColor("#FACC15"); canvas.drawCircle(if (isFront) 0f else 6f, -38f, 4.5f, fp)
+                }
+            }
+            "beanie" -> {
+                fp.color = secondary
+                canvas.drawArc(RectF(-30f, -54f, 30f, -10f), 180f, 180f, true, fp)
+                canvas.drawRoundRect(RectF(-31f, -32f, 31f, -20f), 6f, 6f, fp)
+                canvas.drawRoundRect(RectF(-31f, -32f, 31f, -20f), 6f, 6f, sp)
+            }
+            "fedora", "cowboy" -> {
+                fp.color = if (hat == "cowboy") Color.parseColor("#78350F") else Color.parseColor("#1F2937")
+                canvas.drawOval(RectF(-44f, -30f, 44f, -18f), fp); canvas.drawOval(RectF(-44f, -30f, 44f, -18f), sp)
+                val crown = Path().apply { moveTo(-24f, -24f); lineTo(-20f, -48f); quadTo(0f, -42f, 20f, -48f); lineTo(24f, -24f); close() }
+                canvas.drawPath(crown, fp); canvas.drawPath(crown, sp)
+                fp.color = accent; canvas.drawRect(-23f, -29f, 23f, -24f, fp)
+            }
+            "turban" -> {
+                fp.color = accent
+                canvas.drawOval(RectF(-34f, -54f, 34f, -16f), fp); canvas.drawOval(RectF(-34f, -54f, 34f, -16f), sp)
+                canvas.drawPath(Path().apply { moveTo(-30f, -30f); quadTo(0f, -46f, 30f, -30f); moveTo(-28f, -22f); quadTo(0f, -36f, 28f, -22f) }, sp)
+            }
+            "crown" -> {
+                fp.color = Color.parseColor("#FACC15")
+                val c = Path().apply { moveTo(-26f, -24f); lineTo(-28f, -48f); lineTo(-12f, -36f); lineTo(0f, -54f); lineTo(12f, -36f); lineTo(28f, -48f); lineTo(26f, -24f); close() }
+                canvas.drawPath(c, fp); canvas.drawPath(c, sp)
+            }
+            "hard_hat", "helmet" -> {
+                fp.color = if (hat == "hard_hat") Color.parseColor("#FACC15") else secondary
+                canvas.drawArc(RectF(-31f, -52f, 31f, -8f), 180f, 180f, true, fp)
+                canvas.drawArc(RectF(-31f, -52f, 31f, -8f), 180f, 180f, true, sp)
+                canvas.drawRect(-35f, -28f, 35f, -22f, fp); canvas.drawRect(-35f, -28f, 35f, -22f, sp)
+            }
+            "chef_hat" -> {
+                fp.color = Color.WHITE
+                canvas.drawRect(-22f, -38f, 22f, -22f, fp); canvas.drawRect(-22f, -38f, 22f, -22f, sp)
+                canvas.drawCircle(-14f, -44f, 14f, fp); canvas.drawCircle(0f, -50f, 16f, fp); canvas.drawCircle(14f, -44f, 14f, fp)
+            }
+            "grad_cap" -> {
+                fp.color = Color.parseColor("#0F172A")
+                val d = Path().apply { moveTo(0f, -52f); lineTo(38f, -38f); lineTo(0f, -26f); lineTo(-38f, -38f); close() }
+                canvas.drawPath(d, fp); canvas.drawPath(d, sp)
+                canvas.drawLine(34f, -38f, 34f, -18f, Paint(sp).apply { color = Color.parseColor("#FACC15"); strokeWidth = 2.4f })
+            }
+            "hijab" -> {
+                fp.color = primary
+                val hj = Path().apply {
+                    moveTo(-34f, 34f); cubicTo(-40f, -12f, -28f, -46f, 0f, -46f)
+                    cubicTo(28f, -46f, 40f, -12f, 34f, 34f); lineTo(24f, 34f)
+                    cubicTo(28f, -6f, 20f, -28f, 0f, -28f); cubicTo(-20f, -28f, -28f, -6f, -24f, 34f); close()
+                }
+                canvas.drawPath(hj, fp); canvas.drawPath(hj, sp)
+            }
+            "witch_hat" -> {
+                fp.color = Color.parseColor("#1E1B4B")
+                canvas.drawOval(RectF(-40f, -30f, 40f, -20f), fp); canvas.drawOval(RectF(-40f, -30f, 40f, -20f), sp)
+                val cone = Path().apply { moveTo(-22f, -24f); lineTo(4f, -72f); lineTo(22f, -24f); close() }
+                canvas.drawPath(cone, fp); canvas.drawPath(cone, sp)
+            }
+            "beret" -> {
+                fp.color = Color.parseColor("#991B1B")
+                canvas.drawOval(RectF(-30f, -48f, 28f, -24f), fp); canvas.drawOval(RectF(-30f, -48f, 28f, -24f), sp)
+            }
+        }
+    }
+
+    private fun drawHandProp(canvas: Canvas, prop: String, ink: Int) {
+        val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = ink; strokeWidth = 1.6f }
+        when (prop) {
+            "smartphone" -> {
+                fp.color = Color.parseColor("#0F172A")
+                canvas.drawRoundRect(RectF(-5f, -4f, 7f, 18f), 2.5f, 2.5f, fp); canvas.drawRoundRect(RectF(-5f, -4f, 7f, 18f), 2.5f, 2.5f, sp)
+                fp.color = Color.parseColor("#38BDF8"); canvas.drawRect(-3f, -1f, 5f, 14f, fp)
+            }
+            "flashlight" -> {
+                fp.color = Color.parseColor("#334155")
+                canvas.drawRect(-4f, -2f, 22f, 6f, fp); canvas.drawRect(-4f, -2f, 22f, 6f, sp)
+                fp.color = Color.argb(95, 254, 240, 138)
+                canvas.drawPath(Path().apply { moveTo(22f, -2f); lineTo(90f, -34f); lineTo(90f, 38f); lineTo(22f, 6f); close() }, fp)
+            }
+            "lantern" -> {
+                fp.color = Color.parseColor("#B45309"); canvas.drawRect(-8f, 8f, 8f, 28f, fp)
+                fp.color = Color.argb(190, 253, 224, 71); canvas.drawCircle(0f, 18f, 8f, fp)
+                fp.color = Color.argb(55, 253, 224, 71); canvas.drawCircle(0f, 18f, 28f, fp)
+            }
+            "chai_cup" -> {
+                fp.color = Color.parseColor("#E2E8F0")
+                canvas.drawRoundRect(RectF(-6f, 2f, 6f, 16f), 2f, 2f, fp); canvas.drawRoundRect(RectF(-6f, 2f, 6f, 16f), 2f, 2f, sp)
+                fp.color = Color.parseColor("#92400E"); canvas.drawRect(-4.5f, 3.5f, 4.5f, 7f, fp)
+            }
+            "letter" -> {
+                fp.color = Color.parseColor("#FEF3C7")
+                canvas.drawRect(-10f, 2f, 14f, 18f, fp); canvas.drawRect(-10f, 2f, 14f, 18f, sp)
+                canvas.drawLine(-10f, 2f, 2f, 11f, sp); canvas.drawLine(14f, 2f, 2f, 11f, sp)
+            }
+            "diary" -> {
+                fp.color = Color.parseColor("#7F1D1D")
+                canvas.drawRoundRect(RectF(-10f, 0f, 12f, 26f), 2f, 2f, fp); canvas.drawRoundRect(RectF(-10f, 0f, 12f, 26f), 2f, 2f, sp)
+            }
+            "briefcase" -> {
+                fp.color = Color.parseColor("#451A03")
+                canvas.drawRoundRect(RectF(-18f, 10f, 18f, 34f), 4f, 4f, fp); canvas.drawRoundRect(RectF(-18f, 10f, 18f, 34f), 4f, 4f, sp)
+                canvas.drawRect(-6f, 6f, 6f, 10f, sp)
+            }
+            "umbrella" -> {
+                sp.color = Color.parseColor("#1E293B"); sp.strokeWidth = 3.0f
+                canvas.drawLine(0f, 14f, 0f, -120f, sp)
+                fp.color = Color.parseColor("#334155")
+                canvas.drawArc(RectF(-72f, -144f, 72f, -92f), 180f, 180f, true, fp)
+                canvas.drawArc(RectF(-72f, -144f, 72f, -92f), 180f, 180f, true, Paint(sp).apply { strokeWidth = 2.0f })
             }
         }
     }

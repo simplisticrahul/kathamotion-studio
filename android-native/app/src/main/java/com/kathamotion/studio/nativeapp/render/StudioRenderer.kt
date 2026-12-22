@@ -102,11 +102,13 @@ class StudioRenderer {
         val z1 = cam.optDouble("zoom1", z0.toDouble()).toFloat().coerceIn(0.5f, 3.0f)
         val ease = when (cam.optString("zoom_ease", "linear")) {
             "ease_in_out" -> if (prog < 0.5f) 2 * prog * prog else 1 - (-2 * prog + 2).let { it * it } / 2f
-            "ease_out" -> 1f - (1f - prog) * (1f - prog)
+            "ease_out", "whip_out" -> 1f - (1f - prog) * (1f - prog) * (1f - prog)
+            "whip_in" -> prog * prog * prog
+            "overshoot" -> { val c = 1.70158f; 1f + (c + 1f) * (prog - 1f) * (prog - 1f) * (prog - 1f) + c * (prog - 1f) * (prog - 1f) }
             "snap" -> min(1f, prog * 3.5f).let { 1f - (1f - it) * (1f - it) }
             else -> prog
         }
-        val feel = cam.optString("cam_feel", "steady")
+        val feel = cam.optString("cam_feel").ifBlank { cam.optString("shake_mode", "steady") }
         val zPulse = when (feel) {
             "heartbeat_zoom" -> sin(localT * 6.5f) * 0.035f
             "whip_zoom" -> if (prog < 0.25f) (1f - prog / 0.25f) * -0.18f else 0f
@@ -134,8 +136,12 @@ class StudioRenderer {
 
         val fx0 = findActorX(focusId) ?: 0.5f
         val fx1 = if (focusEndId.isNotBlank()) (findActorX(focusEndId) ?: fx0) else fx0
-        val panX = cam.optDouble("x0", 0.0).toFloat() * (w / 1920f)
-        val panY = cam.optDouble("y0", 0.0).toFloat() * (h / 1080f)
+        val cx0 = cam.optDouble("x0", 0.0).toFloat()
+        val cx1 = cam.optDouble("x1", cx0.toDouble()).toFloat()
+        val cy0 = cam.optDouble("y0", 0.0).toFloat()
+        val cy1 = cam.optDouble("y1", cy0.toDouble()).toFloat()
+        val panX = (cx0 + (cx1 - cx0) * ease) * (w / 1920f)
+        val panY = (cy0 + (cy1 - cy0) * ease) * (h / 1080f)
         val targetX = (fx0 + (fx1 - fx0) * prog) * w + panX
         val baseY = when (shotType) {
             "extreme_close_up" -> 0.42f
@@ -281,11 +287,12 @@ class StudioRenderer {
             )
         }
 
-        // Foreground parallax layers
+        // Foreground parallax layers + preset
         val fgArr = scene.optJSONArray("fg") ?: JSONArray()
         for (i in 0 until fgArr.length()) {
             drawPrimitive(canvas, fgArr.optJSONObject(i) ?: continue, proj, localT, prog, sx, sy)
         }
+        drawFgPreset(canvas, wf, hf, shot.optString("fg_preset"), localT)
         canvas.restore()
 
         // =====================================================================
@@ -295,6 +302,7 @@ class StudioRenderer {
             drawGradeAndVignette(canvas, wf, hf, shot, pal, localT, prog)
             drawAtmosphereFx(canvas, wf, hf, shot, localT, prog)
             drawLightEvents(canvas, wf, hf, shot, localT, prog)
+            drawBeatFx(canvas, wf, hf, shot.optString("beat_fx"), localT, prog)
             drawFrameOverlay(canvas, wf, hf, shot.optString("frame_overlay"))
             drawStoryInsert(canvas, wf, hf, shot.optJSONObject("story_insert"), prog, isPlaying)
             drawComicSfx(canvas, wf, hf, shot.optJSONObject("comic_sfx"), localT, isPlaying)
@@ -303,7 +311,7 @@ class StudioRenderer {
         // Title card
         drawTitleCard(canvas, wf, hf, shot.optJSONObject("title_card"), prog, isPlaying)
 
-        // Transitions in (opening 0.45s of shot)
+        // Transitions in (opening 0.45s of shot) — all 8 transitions!
         val trans = shot.optString("transition_in", "cut")
         val tDur = 0.45f
         if (localT < tDur && trans != "cut") {
@@ -311,6 +319,21 @@ class StudioRenderer {
             val paint = Paint()
             when (trans) {
                 "fade_black" -> { paint.color = Color.argb(((1f - tp) * 255).toInt(), 0, 0, 0); canvas.drawRect(0f, 0f, wf, hf, paint) }
+                "dissolve" -> { paint.color = Color.argb(((1f - tp) * 165).toInt(), 11, 15, 24); canvas.drawRect(0f, 0f, wf, hf, paint) }
+                "whip_left" -> {
+                    val alpha = ((1f - tp) * 210).toInt()
+                    paint.color = Color.argb(alpha, 9, 13, 22)
+                    canvas.drawRect(0f, 0f, wf * (1f - tp * 0.85f), hf, paint)
+                    paint.color = Color.argb((alpha * 0.45f).toInt(), 255, 255, 255)
+                    for (si in 0..8) canvas.drawRect(0f, si * hf / 9f, wf * (1f - tp), si * hf / 9f + 6f, paint)
+                }
+                "whip_right" -> {
+                    val alpha = ((1f - tp) * 210).toInt()
+                    paint.color = Color.argb(alpha, 9, 13, 22)
+                    canvas.drawRect(wf * tp * 0.85f, 0f, wf, hf, paint)
+                    paint.color = Color.argb((alpha * 0.45f).toInt(), 255, 255, 255)
+                    for (si in 0..8) canvas.drawRect(wf * tp, si * hf / 9f, wf, si * hf / 9f + 6f, paint)
+                }
                 "flash_white" -> { paint.color = Color.argb(((1f - tp) * 240).toInt(), 255, 255, 255); canvas.drawRect(0f, 0f, wf, hf, paint) }
                 "wipe_left" -> { paint.color = Color.BLACK; canvas.drawRect(0f, 0f, wf * (1f - tp), hf, paint) }
                 "iris_wipe" -> {
@@ -333,6 +356,9 @@ class StudioRenderer {
             canvas.drawRect(0f, 0f, wf, barH, bp)
             canvas.drawRect(0f, hf - barH, wf, hf, bp)
         }
+
+        // Channel Watermark / Logo overlay
+        drawWatermark(canvas, wf, hf, proj)
 
         // Karaoke subtitles
         if (showCaptions) {
@@ -718,19 +744,41 @@ class StudioRenderer {
 
     private fun drawAtmosphereFx(canvas: Canvas, wf: Float, hf: Float, shot: JSONObject, localT: Float, prog: Float) {
         val fx = shot.optJSONArray("fx") ?: return
+        val density = shot.optDouble("fx_density", 1.0).toFloat().coerceIn(0.3f, 2.5f)
+        val fxWind = shot.optDouble("fx_wind", shot.optDouble("wind", 0.6)).toFloat()
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         for (fi in 0 until fx.length()) {
             when (fx.optString(fi)) {
+                "rain" -> {
+                    p.style = Paint.Style.STROKE; p.color = Color.argb(120, 186, 230, 253); p.strokeWidth = 1.6f
+                    val cnt = (48 * density).toInt()
+                    for (i in 0..cnt) {
+                        val rx = ((i * 97f + localT * (60f + fxWind * 90f)) % (wf + 80f)) - 40f
+                        val ry = ((i * 73f + localT * 760f) % (hf + 60f)) - 30f
+                        canvas.drawLine(rx, ry, rx - 8f * fxWind, ry + 24f, p)
+                    }
+                    p.style = Paint.Style.FILL
+                }
+                "fog" -> {
+                    p.shader = LinearGradient(0f, hf * 0.55f, 0f, hf, Color.TRANSPARENT, Color.argb((85 * min(1.5f, density)).toInt(), 203, 213, 225), Shader.TileMode.CLAMP)
+                    canvas.drawRect(0f, hf * 0.55f, wf, hf, p); p.shader = null
+                }
+                "heat_haze" -> {
+                    val a = (22 + sin(localT * 4f) * 10).toInt().coerceIn(8, 40)
+                    canvas.drawColor(Color.argb(a, 251, 146, 60))
+                }
                 "dust_motes" -> {
                     p.style = Paint.Style.FILL; p.color = Color.argb(120, 254, 243, 199)
-                    for (i in 0..20) {
+                    val cnt = (20 * density).toInt()
+                    for (i in 0..cnt) {
                         val x = ((i * 173f + localT * 14f) % wf)
                         val y = ((i * 97f + sin(localT * 0.9f + i) * 18f) % hf)
                         canvas.drawCircle(x, y, 1.5f + (i % 3), p)
                     }
                 }
                 "fireflies" -> {
-                    for (i in 0..14) {
+                    val cnt = (14 * density).toInt()
+                    for (i in 0..cnt) {
                         val x = (i * 211f + sin(localT * 0.8f + i) * 35f) % wf
                         val y = (i * 127f + cos(localT * 0.7f + i) * 28f) % hf
                         val a = ((sin(localT * 3.5f + i) * 0.5f + 0.5f) * 200).toInt()
@@ -740,16 +788,18 @@ class StudioRenderer {
                 }
                 "snow" -> {
                     p.color = Color.argb(190, 241, 245, 249)
-                    for (i in 0..32) {
-                        val x = ((i * 89f + sin(localT + i) * 20f) % wf)
+                    val cnt = (32 * density).toInt()
+                    for (i in 0..cnt) {
+                        val x = ((i * 89f + sin(localT + i) * 20f + localT * fxWind * 25f) % wf)
                         val y = ((i * 71f + localT * (60f + (i % 4) * 18f)) % hf)
                         canvas.drawCircle(x, y, 2f + (i % 2), p)
                     }
                 }
                 "petals" -> {
                     p.color = Color.argb(180, 251, 182, 206)
-                    for (i in 0..14) {
-                        val x = ((i * 149f + localT * 42f) % wf)
+                    val cnt = (14 * density).toInt()
+                    for (i in 0..cnt) {
+                        val x = ((i * 149f + localT * (42f + fxWind * 24f)) % wf)
                         val y = ((i * 113f + localT * 52f) % hf)
                         canvas.drawOval(RectF(x - 4f, y - 2.5f, x + 4f, y + 2.5f), p)
                     }
@@ -782,6 +832,11 @@ class StudioRenderer {
                 }
             }
         }
+        val bloom = shot.optDouble("bloom", 0.0).toFloat().coerceIn(0f, 1f)
+        if (bloom > 0.08f) {
+            p.shader = RadialGradient(wf * 0.5f, hf * 0.35f, max(wf, hf) * 0.65f, Color.argb((bloom * 48).toInt(), 255, 247, 237), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, wf, hf, p)
+        }
     }
 
     private fun drawLightEvents(canvas: Canvas, wf: Float, hf: Float, shot: JSONObject, localT: Float, prog: Float) {
@@ -811,6 +866,12 @@ class StudioRenderer {
             }
         }
         when (shot.optString("practical_light")) {
+            "spotlight" -> {
+                val p = Paint().apply {
+                    shader = RadialGradient(wf * 0.5f, hf * 0.42f, max(wf, hf) * 0.42f, Color.TRANSPARENT, Color.argb(175, 0, 0, 0), Shader.TileMode.CLAMP)
+                }
+                canvas.drawRect(0f, 0f, wf, hf, p)
+            }
             "fire_flicker" -> {
                 val a = (28 + sin(localT * 17f) * 14).toInt().coerceIn(8, 60)
                 val p = Paint().apply {
@@ -835,6 +896,71 @@ class StudioRenderer {
         }
     }
 
+    private fun drawBeatFx(canvas: Canvas, wf: Float, hf: Float, bf: String, localT: Float, prog: Float) {
+        if (bf.isBlank()) return
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        when (bf) {
+            "shock_cutin" -> {
+                p.style = Paint.Style.STROKE; p.color = Color.argb(120, 254, 240, 138); p.strokeWidth = 3f
+                val cx = wf * 0.5f; val cy = hf * 0.5f
+                val rMax = max(wf, hf) * 0.75f
+                for (i in 0..17) {
+                    val a = i * 20.0 * PI / 180.0
+                    canvas.drawLine(cx + cos(a).toFloat() * rMax * 0.45f, cy + sin(a).toFloat() * rMax * 0.45f, cx + cos(a).toFloat() * rMax, cy + sin(a).toFloat() * rMax, p)
+                }
+            }
+            "romantic_bokeh" -> {
+                for (i in 0..10) {
+                    val bx = (i * 193f + sin(localT + i) * 20f) % wf
+                    val by = (i * 131f + cos(localT * 0.7f + i) * 16f) % hf
+                    p.color = Color.argb(38, 251, 113, 133)
+                    canvas.drawCircle(bx, by, 18f + (i % 4) * 12f, p)
+                }
+            }
+            "memory_dream" -> {
+                p.shader = RadialGradient(wf * 0.5f, hf * 0.5f, max(wf, hf) * 0.65f, Color.TRANSPARENT, Color.argb(135, 254, 243, 199), Shader.TileMode.CLAMP)
+                canvas.drawRect(0f, 0f, wf, hf, p)
+            }
+            "tension_pulse" -> {
+                val a = ((sin(localT * 7f) * 0.5f + 0.5f) * 95).toInt()
+                p.shader = RadialGradient(wf * 0.5f, hf * 0.5f, max(wf, hf) * 0.68f, Color.TRANSPARENT, Color.argb(a, 185, 28, 28), Shader.TileMode.CLAMP)
+                canvas.drawRect(0f, 0f, wf, hf, p)
+            }
+        }
+    }
+
+    private fun drawFgPreset(canvas: Canvas, wf: Float, hf: Float, preset: String, localT: Float) {
+        if (preset.isBlank()) return
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200, 8, 11, 18) }
+        when (preset) {
+            "indoor_table" -> canvas.drawRect(-wf * 0.2f, hf * 0.87f, wf * 1.2f, hf * 1.2f, p)
+            "tree_branches" -> {
+                val sway = sin(localT * 1.4f) * 6f
+                canvas.drawOval(RectF(-wf * 0.14f + sway, -hf * 0.08f, wf * 0.24f + sway, hf * 0.24f), p)
+                canvas.drawOval(RectF(wf * 0.78f - sway, -hf * 0.08f, wf * 1.16f - sway, hf * 0.26f), p)
+            }
+            "curtain_frame" -> {
+                p.color = Color.argb(215, 24, 18, 30)
+                canvas.drawRect(-wf * 0.1f, -hf * 0.1f, wf * 0.13f, hf * 1.1f, p)
+                canvas.drawRect(wf * 0.87f, -hf * 0.1f, wf * 1.1f, hf * 1.1f, p)
+            }
+            "city_railing" -> {
+                p.strokeWidth = 10f; p.style = Paint.Style.STROKE
+                canvas.drawLine(-wf * 0.1f, hf * 0.83f, wf * 1.1f, hf * 0.83f, p)
+                for (i in -1..12) canvas.drawLine(i * wf / 10f, hf * 0.83f, i * wf / 10f, hf * 1.1f, p)
+            }
+            "crowd_shoulders" -> {
+                p.color = Color.argb(190, 9, 12, 18)
+                canvas.drawOval(RectF(-wf * 0.08f, hf * 0.78f, wf * 0.24f, hf * 1.18f), p)
+                canvas.drawOval(RectF(wf * 0.76f, hf * 0.80f, wf * 1.08f, hf * 1.18f), p)
+            }
+            "desk_monitor" -> {
+                p.color = Color.argb(220, 15, 23, 42)
+                canvas.drawRoundRect(RectF(wf * 0.72f, hf * 0.56f, wf * 0.98f, hf * 0.94f), 14f, 14f, p)
+            }
+        }
+    }
+
     private fun drawFrameOverlay(canvas: Canvas, wf: Float, hf: Float, ov: String) {
         if (ov.isBlank()) return
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -842,9 +968,29 @@ class StudioRenderer {
             "car_windshield" -> {
                 p.color = Color.argb(230, 8, 10, 15)
                 canvas.drawRect(0f, hf * 0.78f, wf, hf, p)
-                // Steering wheel rim
                 p.style = Paint.Style.STROKE; p.strokeWidth = 14f; p.color = Color.parseColor("#1F2937")
                 canvas.drawCircle(wf * 0.30f, hf * 0.90f, hf * 0.14f, p)
+            }
+            "car_backseat_pov" -> {
+                p.color = Color.argb(235, 6, 8, 13)
+                canvas.drawOval(RectF(-wf * 0.06f, hf * 0.45f, wf * 0.28f, hf * 1.15f), p)
+                canvas.drawOval(RectF(wf * 0.72f, hf * 0.45f, wf * 1.06f, hf * 1.15f), p)
+                canvas.drawRect(0f, hf * 0.88f, wf, hf, p)
+            }
+            "side_mirror" -> {
+                p.style = Paint.Style.STROKE; p.strokeWidth = 16f; p.color = Color.parseColor("#1E293B")
+                canvas.drawRoundRect(RectF(wf * 0.56f, hf * 0.24f, wf * 0.94f, hf * 0.76f), 42f, 42f, p)
+            }
+            "first_person_walk" -> {
+                p.color = Color.argb(180, 5, 7, 12)
+                canvas.drawRect(0f, 0f, wf, hf * 0.09f, p)
+                canvas.drawRect(0f, hf * 0.91f, wf, hf, p)
+            }
+            "phone_screen" -> {
+                p.style = Paint.Style.STROKE; p.strokeWidth = 22f; p.color = Color.parseColor("#0F172A")
+                canvas.drawRoundRect(RectF(wf * 0.26f, hf * 0.05f, wf * 0.74f, hf * 0.95f), 28f, 28f, p)
+                p.style = Paint.Style.FILL; p.color = Color.parseColor("#0F172A")
+                canvas.drawRoundRect(RectF(wf * 0.43f, hf * 0.05f, wf * 0.57f, hf * 0.095f), 10f, 10f, p)
             }
             "doorway_peek" -> {
                 p.style = Paint.Style.FILL; p.color = Color.argb(225, 5, 7, 12)
@@ -857,6 +1003,24 @@ class StudioRenderer {
                 canvas.drawLine(wf * 0.5f, hf * 0.08f, wf * 0.5f, hf * 0.92f, p)
             }
         }
+    }
+
+    private fun drawWatermark(canvas: Canvas, wf: Float, hf: Float, proj: JSONObject) {
+        val wm = proj.optJSONObject("meta")?.optJSONObject("watermark") ?: return
+        val key = wm.optString("asset")
+        if (key.isBlank()) return
+        val bmp = getBitmapForAsset(proj, key) ?: return
+        val pos = wm.optString("pos", "top_right")
+        val alpha = wm.optDouble("alpha", 0.75).toFloat().coerceIn(0.1f, 1f)
+        val size = min(wf, hf) * 0.11f
+        val ratio = bmp.width.toFloat() / max(1, bmp.height).toFloat()
+        val dw = size * ratio
+        val dh = size
+        val pad = min(wf, hf) * 0.03f
+        val x = if (pos.endsWith("left")) pad else wf - dw - pad
+        val y = if (pos.startsWith("top")) pad else hf - dh - pad
+        val p = Paint(Paint.FILTER_BITMAP_FLAG).apply { this.alpha = (alpha * 255).toInt() }
+        canvas.drawBitmap(bmp, null, RectF(x, y, x + dw, y + dh), p)
     }
 
     private fun drawStoryInsert(canvas: Canvas, wf: Float, hf: Float, ins: JSONObject?, prog: Float, isPlaying: Boolean) {
@@ -945,6 +1109,8 @@ class StudioRenderer {
         val subMeta = proj.optJSONObject("meta")?.optJSONObject("subtitle")
         val sizeMul = subMeta?.optDouble("size", 1.0)?.toFloat() ?: 1.0f
         val pos = subMeta?.optString("pos", "bottom") ?: "bottom"
+        val theme = subMeta?.optString("theme", "classic") ?: "classic"
+        val karaoke = subMeta?.optBoolean("karaoke", true) ?: true
         val fs = (min(wf, hf) * 0.038f * sizeMul).coerceIn(13f, 46f)
         val yBase = when (pos) { "top" -> hf * 0.14f; "mid" -> hf * 0.56f; else -> hf * 0.89f }
         val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
@@ -955,7 +1121,6 @@ class StudioRenderer {
         val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = fs; isFakeBoldText = true; style = Paint.Style.STROKE; strokeWidth = max(4f, fs * 0.18f); color = inkColor
         }
-        // Simple 2-line word wrap
         val maxW = wf * 0.84f
         val lines = mutableListOf<List<Pair<Int, String>>>()
         var cur = mutableListOf<Pair<Int, String>>()
@@ -974,16 +1139,51 @@ class StudioRenderer {
             val lineW = tp.measureText(lineText)
             var xc = (wf - lineW) * 0.5f
             val yc = yBase + (li - (lines.size - 1) * 0.5f) * (fs * 1.28f)
-            // Soft pill backdrop
-            val bgP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(145, 9, 12, 18) }
-            canvas.drawRoundRect(RectF(xc - 14f, yc - fs * 0.98f, xc + lineW + 14f, yc + fs * 0.28f), 10f, 10f, bgP)
+            val bgColor = when (theme) {
+                "yellow_box" -> Color.argb(235, 250, 204, 21)
+                "shorts_pop" -> Color.argb(0, 0, 0, 0)
+                "reels_pop" -> Color.argb(190, 15, 23, 42)
+                "cinema" -> Color.argb(90, 0, 0, 0)
+                else -> Color.argb(145, 9, 12, 18)
+            }
+            if (Color.alpha(bgColor) > 0) {
+                val bgP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgColor }
+                canvas.drawRoundRect(RectF(xc - 14f, yc - fs * 0.98f, xc + lineW + 14f, yc + fs * 0.28f), 10f, 10f, bgP)
+            }
             lw.forEach { (wIdx, w) ->
-                tp.color = if (wIdx == activeIdx) Color.parseColor("#FDE047") else Color.parseColor("#F8FAFC")
-                canvas.drawText(w, xc, yc, strokeP)
-                canvas.drawText(w, xc, yc, tp)
+                val isAct = karaoke && wIdx == activeIdx
+                if (theme == "yellow_box") {
+                    tp.color = if (isAct) Color.parseColor("#DC2626") else Color.parseColor("#0B0D12")
+                    canvas.drawText(w, xc, yc, tp)
+                } else {
+                    tp.color = when {
+                        isAct && theme == "reels_pop" -> Color.parseColor("#38BDF8")
+                        isAct && theme == "shorts_pop" -> Color.parseColor("#4ADE80")
+                        isAct -> Color.parseColor("#FDE047")
+                        else -> Color.parseColor("#F8FAFC")
+                    }
+                    canvas.drawText(w, xc, yc, strokeP)
+                    canvas.drawText(w, xc, yc, tp)
+                }
                 xc += tp.measureText("$w ")
             }
         }
+    }
+
+    fun findActorAtPoint(proj: JSONObject, shotIdx: Int, normX: Float, normY: Float): Int {
+        val shots = proj.optJSONArray("shots") ?: return -1
+        if (shotIdx !in 0 until shots.length()) return -1
+        val cast = shots.getJSONObject(shotIdx).optJSONArray("cast") ?: return -1
+        var bestIdx = -1
+        var bestDist = 0.14f
+        for (i in 0 until cast.length()) {
+            val c = cast.optJSONObject(i) ?: continue
+            val ax = c.optDouble("x", 0.5).toFloat()
+            val ay = c.optDouble("y", 0.83).toFloat() - 0.18f
+            val d = kotlin.math.hypot((normX - ax).toDouble(), ((normY - ay) * 0.6).toDouble()).toFloat()
+            if (d < bestDist) { bestDist = d; bestIdx = i }
+        }
+        return bestIdx
     }
 
     private fun drawCamBoxGizmo(canvas: Canvas, wf: Float, hf: Float, shot: JSONObject) {

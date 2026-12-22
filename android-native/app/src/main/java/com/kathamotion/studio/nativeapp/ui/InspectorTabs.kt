@@ -4,11 +4,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.kathamotion.studio.nativeapp.theme.KmColors
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 @Composable
 fun InspectorCard(
@@ -96,7 +97,7 @@ fun KmDropdown(
 ) {
     var open by remember { mutableStateOf(false) }
     Column(modifier = modifier) {
-        if (label.isNotEmpty()) Text(label, color = KmColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        if (label.isNotEmpty()) Text(label, color = KmColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         Box {
             Surface(
                 modifier = Modifier
@@ -138,7 +139,7 @@ fun KmSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>
             modifier = Modifier.weight(1f).height(24.dp),
             colors = SliderDefaults.colors(thumbColor = KmColors.Accent2, activeTrackColor = KmColors.Accent2, inactiveTrackColor = KmColors.Border)
         )
-        Text(valueText, color = Color(0xFF94A3B8), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(38.dp))
+        Text(valueText, color = Color(0xFF94A3B8), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(42.dp))
     }
 }
 
@@ -207,26 +208,40 @@ fun KmTextField(label: String, value: String, onValueChange: (String) -> Unit, s
 fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
     val _rev = vm.revision
     val shot = vm.curShot() ?: return
+    val scene = vm.curScene()
     val cam = shot.optJSONObject("camera") ?: JSONObject().also { shot.put("camera", it) }
     val sceneKeys = vm.proj.optJSONObject("scenes")?.keys()?.asSequence()?.toList().orEmpty()
     val palKeys = vm.proj.optJSONObject("palettes")?.keys()?.asSequence()?.toList().orEmpty()
+    val roomKeys = vm.librariesData.optJSONObject("ROOM_TEMPLATES")?.keys()?.asSequence()?.toList().orEmpty()
+    val propKeys = vm.librariesData.optJSONObject("QUICK_PROPS")?.keys()?.asSequence()?.toList().orEmpty()
+    val lookKeys = vm.librariesData.optJSONObject("CINEMA_LOOK_PRESETS")?.keys()?.asSequence()?.toList().orEmpty()
+    val weatherKeys = vm.librariesData.optJSONObject("WEATHER_PRESETS")?.keys()?.asSequence()?.toList().orEmpty()
     val castActors = remember(vm.revision, vm.activeShotIdx) {
         val c = shot.optJSONArray("cast") ?: JSONArray()
         listOf("") + (0 until c.length()).mapNotNull { c.optJSONObject(it)?.optString("actor") }.distinct()
     }
+    var selectedLook by remember { mutableStateOf(lookKeys.firstOrNull() ?: "motion_comic_cinema") }
+    var selectedWeather by remember { mutableStateOf(weatherKeys.firstOrNull() ?: "monsoon") }
+    var selectedCamMove by remember { mutableStateOf("slow_push") }
+    var selectedRoom by remember { mutableStateOf(roomKeys.firstOrNull() ?: "") }
+    var selectedProp by remember { mutableStateOf(propKeys.firstOrNull() ?: "") }
+    var newSceneName by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(9.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        InspectorCard("Shot Wiring", trailing = {
-            KmButton("Vault", { vm.activeModal = StudioModal.VAULT })
+        InspectorCard("Shot Wiring & Direction", trailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                KmButton("Auto-Direct", { vm.autoDirectStory() }, teal = true)
+                KmButton("Vault", { vm.activeModal = StudioModal.VAULT })
+            }
         }) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 KmDropdown("Scene", sceneKeys, shot.optString("scene"), { vm.mutateProject(true) { _ -> shot.put("scene", it) } }, Modifier.weight(1f))
                 KmDropdown("Palette", palKeys, shot.optString("palette"), { vm.mutateProject(true) { _ -> shot.put("palette", it) } }, Modifier.weight(1f))
             }
-            KmSlider("Duration", shot.optDouble("duration", 3.0).toFloat(), 0.5f..15f, String.format("%.1fs", shot.optDouble("duration", 3.0))) {
+            KmSlider("Duration", shot.optDouble("duration", 3.0).toFloat(), 0.5f..15f, String.format(Locale.US, "%.1fs", shot.optDouble("duration", 3.0))) {
                 vm.mutateProject { _ -> shot.put("duration", ((it * 10).toInt() / 10.0)) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -245,31 +260,82 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
                     Modifier.weight(1f)
                 )
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                KmDropdown("Quick Cam Move", listOf("slow_push", "pull_back", "pan_lr", "crash_zoom", "crane_up", "focus_rack"), selectedCamMove, { selectedCamMove = it }, Modifier.weight(1f))
+                KmButton("Apply", { vm.applyQuickCamMove(selectedCamMove) }, primary = true)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 KmDropdown("Focus Actor", castActors, cam.optString("focus"), { vm.mutateProject { _ -> cam.put("focus", it) } }, Modifier.weight(1f))
                 KmDropdown("Pan Focus To", castActors, cam.optString("focus_end"), { vm.mutateProject { _ -> cam.put("focus_end", it) } }, Modifier.weight(1f))
             }
-            KmSlider("Zoom Start", cam.optDouble("zoom0", 1.0).toFloat(), 0.6f..2.6f, String.format("%.2fx", cam.optDouble("zoom0", 1.0))) {
+            KmSlider("Zoom Start", cam.optDouble("zoom0", 1.0).toFloat(), 0.6f..2.6f, String.format(Locale.US, "%.2fx", cam.optDouble("zoom0", 1.0))) {
                 vm.mutateProject { _ -> cam.put("zoom0", ((it * 20).toInt() / 20.0)) }
             }
-            KmSlider("Zoom End", cam.optDouble("zoom1", 1.0).toFloat(), 0.6f..2.6f, String.format("%.2fx", cam.optDouble("zoom1", 1.0))) {
+            KmSlider("Zoom End", cam.optDouble("zoom1", 1.0).toFloat(), 0.6f..2.6f, String.format(Locale.US, "%.2fx", cam.optDouble("zoom1", 1.0))) {
                 vm.mutateProject { _ -> cam.put("zoom1", ((it * 20).toInt() / 20.0)) }
             }
-            KmDropdown(
-                "Camera Feel",
-                listOf("steady", "handheld", "impact_shake", "heartbeat_zoom", "whip_zoom", "slow_push", "run_bounce", "earthquake"),
-                cam.optString("cam_feel", "steady"),
-                { vm.mutateProject { _ -> cam.put("cam_feel", it) } }
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                KmDropdown("Cam Feel", listOf("steady", "handheld", "impact_shake", "heartbeat_zoom", "whip_zoom", "slow_push", "run_bounce", "earthquake"), cam.optString("cam_feel", "steady"), { vm.mutateProject { _ -> cam.put("cam_feel", it) } }, Modifier.weight(1f))
+                KmDropdown("Zoom Ease", listOf("linear", "ease_in_out", "whip_in", "whip_out", "overshoot"), cam.optString("zoom_ease", "linear"), { vm.mutateProject { _ -> cam.put("zoom_ease", it) } }, Modifier.weight(1f))
+            }
             KmSlider("Dutch Tilt", cam.optDouble("tilt", 0.0).toFloat(), -20f..20f, "${cam.optDouble("tilt", 0.0).toInt()}°") {
                 vm.mutateProject { _ -> cam.put("tilt", it.toInt()) }
             }
             KmSlider("Cam Shake", cam.optDouble("shake", 0.0).toFloat(), 0f..20f, "${cam.optDouble("shake", 0.0).toInt()}") {
                 vm.mutateProject { _ -> cam.put("shake", it.toInt()) }
             }
+            KmSlider("Parallax", cam.optDouble("parallax", 0.55).toFloat(), 0f..1f, String.format(Locale.US, "%.2f", cam.optDouble("parallax", 0.55))) {
+                vm.mutateProject { _ -> cam.put("parallax", it.toDouble()) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                KmButton("Set Start", { vm.setCamStart() }, modifier = Modifier.weight(1f))
+                KmButton("Set End", { vm.setCamEnd() }, modifier = Modifier.weight(1f))
+                KmButton("Jolt", { vm.beatImpactJolt() }, active = true, modifier = Modifier.weight(1f))
+                KmButton("Reset", { vm.resetCamera() }, modifier = Modifier.weight(1f))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 KmButton(if (vm.showCamBox) "Cam Box: ON" else "Cam Box: OFF", { vm.showCamBox = !vm.showCamBox }, active = vm.showCamBox, modifier = Modifier.weight(1f))
                 KmButton("BG Image", onPickBgImage, teal = true, modifier = Modifier.weight(1f))
+                KmButton("Clear BG", { vm.clearBgImage() }, danger = true)
+            }
+        }
+
+        InspectorCard("Cinema Looks & Weather Presets") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                KmDropdown("Cinema Look (7)", lookKeys, selectedLook, { selectedLook = it }, Modifier.weight(1f))
+                KmButton("Shot", { vm.applyCinemaLook(selectedLook, "shot") }, teal = true)
+                KmButton("Scene", { vm.applyCinemaLook(selectedLook, "scene") })
+                KmButton("All", { vm.applyCinemaLook(selectedLook, "all") }, primary = true)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                KmDropdown("Weather (6)", weatherKeys, selectedWeather, { selectedWeather = it }, Modifier.weight(1f))
+                KmButton("Apply", { vm.applyWeatherPreset(selectedWeather) }, teal = true)
+            }
+        }
+
+        InspectorCard("Rooms (37), Props (62) & Scene Layers", initialExpanded = false) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                KmDropdown("Room Template", roomKeys, selectedRoom, { selectedRoom = it }, Modifier.weight(1f))
+                KmButton("Load Room", { if (selectedRoom.isNotBlank()) vm.loadRoomTemplate(selectedRoom) }, primary = true)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                KmDropdown("Quick Prop", propKeys, selectedProp, { selectedProp = it }, Modifier.weight(1f))
+                KmButton("+ Prop", { if (selectedProp.isNotBlank()) vm.insertQuickProp(selectedProp) }, teal = true)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                KmTextField("New Scene Name", newSceneName, { newSceneName = it }, modifier = Modifier.weight(1f))
+                KmButton("+ Scene", { vm.addNewScene(newSceneName); newSceneName = "" })
+            }
+            val bgArr = scene?.optJSONArray("bg")
+            if (bgArr != null && bgArr.length() > 0) {
+                Text("Scene Layers (${bgArr.length()})", color = KmColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                for (i in 0 until minOf(bgArr.length(), 15)) {
+                    val el = bgArr.optJSONObject(i) ?: continue
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("${i + 1}. ${el.optString("type")} ${el.optString("fill")}", color = KmColors.Text, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                        KmButton("×", { vm.deleteSceneLayer(i) }, danger = true)
+                    }
+                }
             }
         }
 
@@ -285,15 +351,27 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
                 KmDropdown("Light Event", listOf("", "lightning_flash", "headlight_sweep", "flicker_cut", "sun_flare_swell", "cold_mist_burst"), shot.optString("light_event"), { vm.mutateProject { _ -> shot.put("light_event", it) } }, Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                KmDropdown("Practical Light", listOf("", "fire_flicker", "tv_glow", "police_flash"), shot.optString("practical_light"), { vm.mutateProject { _ -> shot.put("practical_light", it) } }, Modifier.weight(1f))
+                KmDropdown("Practical Light", listOf("", "spotlight", "fire_flicker", "tv_glow", "police_flash"), shot.optString("practical_light"), { vm.mutateProject { _ -> shot.put("practical_light", it) } }, Modifier.weight(1f))
                 KmDropdown("World Extras", listOf("", "passing_cars", "flying_birds", "stray_dog", "crowd_walkers", "drifting_clouds"), shot.optString("world_extras"), { vm.mutateProject { _ -> shot.put("world_extras", it) } }, Modifier.weight(1f))
             }
-            KmDropdown("Frame Overlay", listOf("", "car_windshield", "doorway_peek", "window_frame"), shot.optString("frame_overlay"), { vm.mutateProject { _ -> shot.put("frame_overlay", it) } })
-            KmSlider("Vignette", shot.optDouble("vignette", 0.36).toFloat(), 0f..0.85f, String.format("%.2f", shot.optDouble("vignette", 0.36))) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                KmDropdown("FG Preset", listOf("", "indoor_table", "tree_branches", "curtain_frame", "city_railing", "crowd_shoulders", "desk_monitor"), shot.optString("fg_preset"), { vm.mutateProject { _ -> shot.put("fg_preset", it) } }, Modifier.weight(1f))
+                KmDropdown("Beat FX", listOf("", "shock_cutin", "romantic_bokeh", "memory_dream", "tension_pulse"), shot.optString("beat_fx"), { vm.mutateProject { _ -> shot.put("beat_fx", it) } }, Modifier.weight(1f))
+            }
+            KmDropdown("Frame Overlay", listOf("", "car_windshield", "car_backseat_pov", "side_mirror", "first_person_walk", "doorway_peek", "window_frame", "phone_screen"), shot.optString("frame_overlay"), { vm.mutateProject { _ -> shot.put("frame_overlay", it) } })
+            KmSlider("Vignette", shot.optDouble("vignette", 0.36).toFloat(), 0f..0.85f, String.format(Locale.US, "%.2f", shot.optDouble("vignette", 0.36))) {
                 vm.mutateProject { _ -> shot.put("vignette", it.toDouble()) }
             }
-            // FX toggle chips
-            val fxList = listOf("letterbox", "dust_motes", "sunbeams", "fireflies", "petals", "snow", "film_grain", "speed_lines")
+            KmSlider("Bloom", shot.optDouble("bloom", 0.0).toFloat(), 0f..1f, String.format(Locale.US, "%.2f", shot.optDouble("bloom", 0.0))) {
+                vm.mutateProject { _ -> shot.put("bloom", it.toDouble()) }
+            }
+            KmSlider("FX Density", shot.optDouble("fx_density", 1.0).toFloat(), 0.3f..2.5f, String.format(Locale.US, "%.1fx", shot.optDouble("fx_density", 1.0))) {
+                vm.mutateProject { _ -> shot.put("fx_density", it.toDouble()) }
+            }
+            KmSlider("Wind", shot.optDouble("wind", 0.6).toFloat(), 0f..2.5f, String.format(Locale.US, "%.1f", shot.optDouble("wind", 0.6))) {
+                vm.mutateProject { _ -> shot.put("wind", it.toDouble()) }
+            }
+            val fxList = listOf("letterbox", "rain", "fog", "heat_haze", "dust_motes", "sunbeams", "fireflies", "petals", "snow", "film_grain", "speed_lines")
             val activeFx = mutableSetOf<String>()
             shot.optJSONArray("fx")?.let { arr -> for (i in 0 until arr.length()) activeFx.add(arr.optString(i)) }
             Text("Active FX", color = KmColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
@@ -313,10 +391,12 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
             }
         }
 
-        InspectorCard("Title Card & Story Insert") {
+        InspectorCard("Title Card, Comic SFX & Story Insert", initialExpanded = false) {
             val tc = shot.optJSONObject("title_card") ?: JSONObject().also { shot.put("title_card", it) }
             KmTextField("Title Text", tc.optString("text"), { vm.mutateProject { _ -> tc.put("text", it) } })
             KmDropdown("Title Style", listOf("center", "chapter", "lower_third", "outro", "end_card"), tc.optString("style", "center"), { vm.mutateProject { _ -> tc.put("style", it) } })
+            val cs = shot.optJSONObject("comic_sfx") ?: JSONObject().also { shot.put("comic_sfx", it) }
+            KmDropdown("Comic SFX Preset", listOf("", "धड़ाम!", "खट-खट!", "THUD!", "RING!", "CRACK!", "GASP!", "BOOM!", "WHOOSH!", "SLAP!"), cs.optString("text"), { vm.mutateProject { _ -> cs.put("text", it); if (!cs.has("at")) cs.put("at", 0.2) } })
             val si = shot.optJSONObject("story_insert") ?: JSONObject().also { shot.put("story_insert", it) }
             KmDropdown("Story Insert", listOf("", "whatsapp_chat", "incoming_call", "handwritten_note", "breaking_news", "cctv_hud"), si.optString("type"), { vm.mutateProject { _ -> si.put("type", it) } })
             if (si.optString("type").isNotBlank()) {
@@ -337,6 +417,16 @@ fun RigInspectorTab(vm: StudioViewModel) {
     val exprKeys = (vm.proj.optJSONObject("expressions")?.keys()?.asSequence()?.toList().orEmpty() +
         vm.librariesData.optJSONObject("EXPRESSION_PRESET_LIBRARY")?.keys()?.asSequence()?.toList().orEmpty()).distinct()
     val motionKeys = vm.proj.optJSONObject("motions")?.keys()?.asSequence()?.toList().orEmpty()
+    val actionKeys = vm.librariesData.optJSONObject("PREBUILT_ANIMATIONS")?.keys()?.asSequence()?.toList().orEmpty()
+    val poseKeys = vm.librariesData.optJSONObject("POSE_PRESETS")?.keys()?.asSequence()?.toList().orEmpty()
+    val voiceKeys = vm.librariesData.optJSONObject("VOICE_PRESETS")?.keys()?.asSequence()?.toList().orEmpty()
+    val archKeys = vm.librariesData.optJSONObject("ARCHETYPES")?.keys()?.asSequence()?.toList().orEmpty()
+
+    var selAction by remember { mutableStateOf("walk") }
+    var selPose by remember { mutableStateOf(poseKeys.firstOrNull() ?: "idle") }
+    var selChoreo by remember { mutableStateOf("walk_in_left") }
+    var selPair by remember { mutableStateOf("handshake") }
+    var newActorName by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(9.dp),
@@ -345,7 +435,7 @@ fun RigInspectorTab(vm: StudioViewModel) {
         InspectorCard("Actors in Shot", trailing = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 KmButton("Cast Sheet", { vm.activeModal = StudioModal.CAST_SHEET })
-                KmButton("+ Add", { vm.addActorToShot() }, teal = true)
+                KmButton("+ Spawn", { vm.addActorToShot() }, teal = true)
             }
         }) {
             if (cast.length() == 0) {
@@ -365,14 +455,57 @@ fun RigInspectorTab(vm: StudioViewModel) {
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(c.optString("actor"), color = KmColors.Text, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text(c.optString("motion"), color = KmColors.Muted, fontSize = 10.sp)
+                        Text("${c.optString("motion")} · ${c.optString("walk_mode", "auto")}", color = KmColors.Muted, fontSize = 10.sp)
                     }
                 }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                KmTextField("Create New Actor", newActorName, { newActorName = it }, modifier = Modifier.weight(1f))
+                KmButton("+ New", { vm.addNewActor(newActorName); newActorName = "" }, primary = true)
             }
         }
 
         if (inst != null) {
-            InspectorCard("Character Rig & Acting", trailing = {
+            val rig = vm.proj.optJSONObject("actors")?.optJSONObject(inst.optString("actor"))
+
+            // WALKING, 72 ACTIONS, 22 POSES, CHOREOGRAPHY & PAIR STAGING!
+            InspectorCard("Walking, 72 Actions & Choreography") {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                    KmDropdown("Action Library (72)", actionKeys, selAction, { selAction = it; vm.applyPrebuiltAction(it) }, Modifier.weight(1f))
+                    KmButton("Apply", { vm.applyPrebuiltAction(selAction) }, primary = true)
+                    KmButton("Clr Prop", { vm.clearChoreHandProp() })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                    KmDropdown("Pose Preset (22)", poseKeys, selPose, { selPose = it; vm.applyPosePreset(it) }, Modifier.weight(1f))
+                    KmButton("Apply Pose", { vm.applyPosePreset(selPose) }, teal = true)
+                }
+                val isAutoWalk = inst.optBoolean("autoWalk", true)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    KmButton(if (isAutoWalk) "Auto Walk: ON" else "Auto Walk: OFF", { vm.mutateProject { _ -> inst.put("autoWalk", !isAutoWalk) } }, active = isAutoWalk, modifier = Modifier.weight(1f))
+                    KmDropdown("Walk Mode", listOf("auto", "toward", "away", "inplace"), inst.optString("walk_mode", "auto"), { wm ->
+                        vm.mutateProject { _ ->
+                            inst.put("walk_mode", wm)
+                            if (wm == "toward") { inst.put("view", "front"); inst.put("scale1", maxOf(1.45, inst.optDouble("scale1", 1.45))); inst.put("autoWalk", true) }
+                            else if (wm == "away") { inst.put("view", "back"); inst.put("scale1", minOf(0.72, inst.optDouble("scale1", 0.72))); inst.put("autoWalk", true) }
+                            else if (wm == "auto") { inst.remove("scale1") }
+                        }
+                    }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                    KmDropdown("Entrance / Exit", listOf("walk_in_left", "walk_in_right", "walk_out_left", "walk_out_right", "fade_in", "pop_in", "clear_entrance"), selChoreo, { selChoreo = it }, Modifier.weight(1f))
+                    KmButton("Run", { vm.applyChoreography(selChoreo) }, teal = true)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                    KmDropdown("Pair Staging", listOf("hug", "handshake", "hold_hands", "shoulder_comfort", "whisper_ear", "confront_push", "share_umbrella"), selPair, { selPair = it }, Modifier.weight(1f))
+                    KmButton("Snap Pair", { vm.applyPairStaging(selPair) })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    KmDropdown("Motion End", listOf("") + motionKeys + actionKeys, inst.optString("motion_end"), { vm.mutateProject { _ -> inst.put("motion_end", it) } }, Modifier.weight(1f))
+                    KmDropdown("Path Ease", listOf("linear", "ease_in_out", "ease_out", "bounce", "overshoot", "snap_back"), inst.optString("ease", "linear"), { vm.mutateProject { _ -> inst.put("ease", it) } }, Modifier.weight(1f))
+                }
+            }
+
+            InspectorCard("Character Acting & Placement", trailing = {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     KmButton("Save Vault", { vm.saveActorToVault() })
                     KmButton("Del", { vm.deleteActiveActor() }, danger = true)
@@ -390,21 +523,37 @@ fun RigInspectorTab(vm: StudioViewModel) {
                     KmDropdown("Motion", motionKeys, inst.optString("motion"), { vm.mutateProject { _ -> inst.put("motion", it) } }, Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    KmButton(if (inst.optInt("facing", 1) >= 0) "Facing: Right →" else "Facing: ← Left", {
-                        vm.mutateProject { _ -> inst.put("facing", if (inst.optInt("facing", 1) >= 0) -1 else 1) }
-                    }, modifier = Modifier.weight(1f))
-                    KmButton(if (inst.optBoolean("talking", false)) "Talking: ON" else "Talking: OFF", {
-                        vm.mutateProject { _ -> inst.put("talking", !inst.optBoolean("talking", false)) }
-                    }, active = inst.optBoolean("talking", false), modifier = Modifier.weight(1f))
+                    KmDropdown("Posture", listOf("stand", "sit", "kneel", "lean"), inst.optString("posture", "stand"), { vm.mutateProject { _ -> inst.put("posture", it) } }, Modifier.weight(1f))
+                    KmDropdown("Hand Pose", listOf("open", "point", "fist", "palm_up", "hold_grip", "wave", "namaste"), inst.optString("hand_pose", "open"), { vm.mutateProject { _ -> inst.put("hand_pose", it) } }, Modifier.weight(1f))
                 }
-                KmSlider("Start X", inst.optDouble("x", 0.5).toFloat(), 0.08f..0.92f, "${(inst.optDouble("x", 0.5) * 100).toInt()}%") {
-                    vm.mutateProject { _ -> inst.put("x", it.toDouble()); inst.put("x1", it.toDouble()) }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    KmDropdown("Special Pose", listOf("", "sleeping_bed", "lying_floor", "curled_fetal", "peeking_corner", "falling_air", "crawling_floor", "driving_seat", "praying_kneel", "lounging_recline"), inst.optString("special_pose"), { vm.mutateProject { _ -> inst.put("special_pose", it) } }, Modifier.weight(1f))
+                    KmDropdown("Look At", listOf("", "camera", "left", "right", "up", "down") + actorKeys, inst.optString("look_at"), { vm.mutateProject { _ -> inst.put("look_at", it) } }, Modifier.weight(1f))
                 }
-                KmSlider("End X", inst.optDouble("x1", inst.optDouble("x", 0.5)).toFloat(), 0.08f..0.92f, "${(inst.optDouble("x1", 0.5) * 100).toInt()}%") {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    KmDropdown("Condition", listOf("", "rain_soaked", "bandaged", "bruised", "muddy", "sweaty", "dusty"), inst.optString("condition"), { vm.mutateProject { _ -> inst.put("condition", it) } }, Modifier.weight(1f))
+                    KmDropdown("Outfit Override", listOf("", "saree", "salwar_suit", "lehenga", "sherwani", "kurta", "business_suit", "shirt", "jacket", "hoodie", "doctor_coat"), inst.optString("outfit_override"), { vm.mutateProject { _ -> inst.put("outfit_override", it) } }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    KmButton(if (inst.optInt("facing", 1) >= 0) "Right →" else "← Left", { vm.mutateProject { _ -> inst.put("facing", if (inst.optInt("facing", 1) >= 0) -1 else 1) } }, modifier = Modifier.weight(1f))
+                    KmButton(if (inst.optBoolean("talking", false)) "Talk ●" else "Talk", { vm.mutateProject { _ -> inst.put("talking", !inst.optBoolean("talking", false)) } }, active = inst.optBoolean("talking", false), modifier = Modifier.weight(1f))
+                    KmButton("Tears", { vm.mutateProject { _ -> inst.put("tears", !inst.optBoolean("tears", false)) } }, teal = inst.optBoolean("tears", false))
+                    KmButton("Sweat", { vm.mutateProject { _ -> inst.put("sweat", !inst.optBoolean("sweat", false)) } }, teal = inst.optBoolean("sweat", false))
+                }
+                KmSlider("Start X", inst.optDouble("x", 0.5).toFloat(), -0.15f..1.15f, "${(inst.optDouble("x", 0.5) * 100).toInt()}%") {
+                    vm.mutateProject { _ -> inst.put("x", it.toDouble()) }
+                }
+                KmSlider("End X", inst.optDouble("x1", inst.optDouble("x", 0.5)).toFloat(), -0.15f..1.15f, "${(inst.optDouble("x1", 0.5) * 100).toInt()}%") {
                     vm.mutateProject { _ -> inst.put("x1", it.toDouble()) }
                 }
                 KmSlider("Ground Y", inst.optDouble("y", 0.83).toFloat(), 0.45f..0.96f, "${(inst.optDouble("y", 0.83) * 100).toInt()}%") {
                     vm.mutateProject { _ -> inst.put("y", it.toDouble()); inst.put("y1", it.toDouble()) }
+                }
+                KmSlider("End Scale", inst.optDouble("scale1", 1.0).toFloat(), 0.4f..2.0f, String.format(Locale.US, "%.2fx", inst.optDouble("scale1", 1.0))) {
+                    vm.mutateProject { _ -> inst.put("scale1", it.toDouble()) }
+                }
+                KmSlider("Body Rot", inst.optDouble("body_rot", 0.0).toFloat(), -90f..90f, "${inst.optDouble("body_rot", 0.0).toInt()}°") {
+                    vm.mutateProject { _ -> inst.put("body_rot", it.toDouble()) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     KmDropdown("VFX Icon", listOf("", "shock", "excl", "quest", "anger", "sparkle", "hearts", "lightbulb", "sweat_drop", "zzz"), inst.optString("vfx"), { vm.mutateProject { _ -> inst.put("vfx", it) } }, Modifier.weight(1f))
@@ -415,14 +564,65 @@ fun RigInspectorTab(vm: StudioViewModel) {
                 }
             }
 
+            if (rig != null) {
+                InspectorCard("Character Appearance & Style", initialExpanded = false, trailing = {
+                    KmButton("→ All Cast", { vm.applyStyleToAllCast() })
+                }) {
+                    Text("1-Click Archetypes", color = KmColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        archKeys.forEach { ak -> KmButton(ak, { vm.applyArchetype(ak) }) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        KmDropdown("Hair Style", listOf("pompadour", "sleek_straight", "hooded", "spiky_fade", "afro", "buzz_cut", "long_bangs", "french_bob", "high_ponytail", "bun", "man_bun", "mohawk", "flat_top", "old_man_fringe", "short_swept", "bald"), rig.optString("hairStyle", "short_swept"), { vm.mutateProject { _ -> rig.put("hairStyle", it) } }, Modifier.weight(1f))
+                        KmDropdown("Outfit", listOf("shirt", "saree", "hoodie", "business_suit", "blazer_casual", "jacket", "kurta", "sherwani", "nehru_jacket", "salwar_suit", "lehenga", "dress", "tank_top", "polo_tee"), rig.optString("outfit", "shirt"), { vm.mutateProject { _ -> rig.put("outfit", it) } }, Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        KmDropdown("Pattern", listOf("", "stripes", "plaid", "polka", "camo", "indian_border"), rig.optString("pattern"), { vm.mutateProject { _ -> rig.put("pattern", it) } }, Modifier.weight(1f))
+                        KmDropdown("Hat", listOf("", "cap", "beanie", "fedora", "police_cap", "chef_hat", "hard_hat", "grad_cap", "crown", "hijab", "turban", "cowboy", "beret", "witch_hat", "helmet"), rig.optString("hat"), { vm.mutateProject { _ -> rig.put("hat", it) } }, Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        KmDropdown("Beard", listOf("", "stubble", "short_boxed", "full_beard", "goatee"), rig.optString("beardStyle"), { vm.mutateProject { _ -> rig.put("beardStyle", it) } }, Modifier.weight(1f))
+                        KmDropdown("Mustache", listOf("", "classic_chevron", "handlebar", "walrus", "pencil_thin"), rig.optString("mustacheStyle"), { vm.mutateProject { _ -> rig.put("mustacheStyle", it) } }, Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        KmDropdown("Footwear", listOf("dress_shoes", "sneakers", "boots", "heels", "sandals", "barefoot"), rig.optString("footwear", "dress_shoes"), { vm.mutateProject { _ -> rig.put("footwear", it) } }, Modifier.weight(1f))
+                        KmDropdown("Eyewear", listOf("", "round_wire", "square_thick", "aviator", "sunglasses", "monocle", "eyepatch", "vr_visor"), rig.optString("eyewear"), { vm.mutateProject { _ -> rig.put("eyewear", it) } }, Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        KmDropdown("Hand Prop", listOf("", "flashlight", "lantern", "chai_cup", "smartphone", "letter", "umbrella", "diary", "briefcase"), rig.optString("hand_prop"), { vm.mutateProject { _ -> rig.put("hand_prop", it) } }, Modifier.weight(1f))
+                        KmDropdown("Build", listOf("athletic", "slim", "feminine", "broad"), rig.optString("build", "athletic"), { vm.mutateProject { _ -> rig.put("build", it) } }, Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        KmDropdown("Age", listOf("young_adult", "child", "teen", "middle_aged", "elderly"), rig.optString("age", "young_adult"), { vm.mutateProject { _ -> rig.put("age", it) } }, Modifier.weight(1f))
+                        KmDropdown("Render Style", listOf("motion_comic_cinema", "graphic_novel", "noir_ink", "lineless_painterly", "silhouette"), rig.optString("render_style", "motion_comic_cinema"), { vm.mutateProject { _ -> rig.put("render_style", it) } }, Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                        KmDropdown("Voice Preset", listOf("") + voiceKeys, rig.optString("voice_preset"), { if (it.isNotBlank()) vm.applyVoicePreset(it) }, Modifier.weight(1f))
+                        KmButton("🔊 Test", { vm.audio.speak("Hello, this is ${rig.optString("name", "your actor")}.") }, teal = true)
+                    }
+                }
+
+                InspectorCard("12 Morph Sliders", initialExpanded = false, trailing = {
+                    KmButton("Reset", { vm.resetMorph() })
+                }) {
+                    val morph = rig.optJSONObject("morph") ?: JSONObject().also { rig.put("morph", it) }
+                    listOf("height", "body_w", "shoulders", "waist", "limbs", "head_size", "face_w", "jaw", "eye_size", "eye_space", "nose_size", "mouth_w").forEach { mk ->
+                        val v = morph.optDouble(mk, 1.0).toFloat()
+                        KmSlider(mk, v, 0.7f..1.4f, String.format(Locale.US, "%.2f", v)) {
+                            vm.mutateProject { _ -> morph.put(mk, it.toDouble()) }
+                        }
+                    }
+                }
+            }
+
             if (!vm.isSimpleMode) {
                 val motId = inst.optString("motion")
                 val motObj = vm.proj.optJSONObject("motions")?.optJSONObject(motId)
                 if (motObj != null) {
-                    InspectorCard("Pro Limb Joints ($motId)") {
+                    InspectorCard("Pro Limb Joints ($motId)", initialExpanded = false) {
                         listOf("shoulderL", "elbowL", "shoulderR", "elbowR", "hipL", "kneeL", "hipR", "kneeR", "torsoLean", "headTilt").forEach { j ->
                             val cur = motObj.optDouble(j, 0.0).toFloat()
-                            KmSlider(j, cur, -2.5f..2.5f, String.format("%.2f", cur)) {
+                            KmSlider(j, cur, -2.5f..2.5f, String.format(Locale.US, "%.2f", cur)) {
                                 vm.mutateProject { _ -> motObj.put(j, it.toDouble()) }
                             }
                         }
@@ -463,6 +663,8 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
     val bgmPresets = vm.librariesData.optJSONObject("BGM_PRESET_LIBRARY")?.keys()?.asSequence()?.toList().orEmpty()
     val ambPresets = vm.librariesData.optJSONObject("AMBIENCE_PRESET_LIBRARY")?.keys()?.asSequence()?.toList().orEmpty()
     val sfxPresets = vm.librariesData.optJSONObject("DAILY_SFX_LIBRARY")?.keys()?.asSequence()?.toList().orEmpty()
+    val meta = vm.proj.optJSONObject("meta") ?: JSONObject().also { vm.proj.put("meta", it) }
+    val subMeta = meta.optJSONObject("subtitle") ?: JSONObject().also { meta.put("subtitle", it) }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(9.dp),
@@ -470,6 +672,10 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
     ) {
         InspectorCard("Shot Audio & Preset Libraries") {
             KmDropdown("Shot BGM", bgmKeys, shot.optString("bgm", "silence"), { vm.mutateProject { _ -> shot.put("bgm", it) } })
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                KmButton("Apply BGM → All", { vm.applyBgmToAll() }, modifier = Modifier.weight(1f))
+                KmButton("Silence Beat", { vm.mutateProject { _ -> shot.put("bgm", "silence") } }, modifier = Modifier.weight(1f))
+            }
             KmDropdown("Apply BGM Preset (25)", bgmPresets, "", { if (it.isNotBlank()) vm.applyBgmPreset(it) })
             KmDropdown("Apply Ambience (16)", ambPresets, "", { if (it.isNotBlank()) vm.applyAmbPreset(it) })
             KmDropdown("Add & Test SFX (44)", sfxPresets, "", { if (it.isNotBlank()) vm.addSfxCueToShot(it) })
@@ -492,6 +698,20 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
             }
         }
 
+        InspectorCard("Subtitles Style & Karaoke") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                KmDropdown("Position", listOf("bottom", "mid", "top"), subMeta.optString("pos", "bottom"), { vm.mutateProject { _ -> subMeta.put("pos", it) } }, Modifier.weight(1f))
+                KmDropdown("Theme", listOf("classic", "shorts_pop", "cinema", "yellow_box", "reels_pop"), subMeta.optString("theme", "classic"), { vm.mutateProject { _ -> subMeta.put("theme", it) } }, Modifier.weight(1f))
+            }
+            KmSlider("Sub Size", subMeta.optDouble("size", 1.0).toFloat(), 0.7f..1.5f, String.format(Locale.US, "%.2fx", subMeta.optDouble("size", 1.0))) {
+                vm.mutateProject { _ -> subMeta.put("size", it.toDouble()) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Karaoke Word Glow", color = KmColors.Text, fontSize = 10.5.sp)
+                Switch(checked = subMeta.optBoolean("karaoke", true), onCheckedChange = { vm.mutateProject { _ -> subMeta.put("karaoke", it) } }, colors = SwitchDefaults.colors(checkedTrackColor = KmColors.Accent))
+            }
+        }
+
         InspectorCard("Shot Dialogue, Mic & Voiceover") {
             KmTextField("Speaker", shot.optString("speaker", "Narrator"), { vm.mutateProject { _ -> shot.put("speaker", it) } })
             KmTextField("TTS Spoken Line", shot.optString("tts_text"), { vm.mutateProject { _ -> shot.put("tts_text", it) } }, singleLine = false, minLines = 2)
@@ -507,7 +727,10 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
         }
 
         InspectorCard("Full TTS Script", trailing = {
-            KmButton("Copy", { vm.copyToClipboard(vm.fullTtsScript(), "Full TTS Script copied!") }, teal = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                KmButton(".TXT", { vm.exportTtsScriptTxt() })
+                KmButton("Copy", { vm.copyToClipboard(vm.fullTtsScript(), "Full TTS Script copied!") }, teal = true)
+            }
         }) {
             Text(vm.fullTtsScript(), color = KmColors.Muted, fontSize = 10.sp, lineHeight = 14.sp)
         }
@@ -577,7 +800,7 @@ fun JsonInspectorTab(vm: StudioViewModel, onPickJsonFile: () -> Unit) {
                     KmButton(sc.replaceFirstChar { it.uppercase() }, { vm.selectJsonScope(sc) }, teal = vm.jsonScope == sc, modifier = Modifier.weight(1f))
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 KmButton("Apply", { vm.applyJsonText(false, false) }, primary = true)
                 KmButton("+ Merge", { vm.applyJsonText(true, true) }, teal = true)
                 KmButton("Copy", { vm.copyToClipboard(vm.jsonText, "Copied JSON!") })
@@ -594,11 +817,23 @@ fun JsonInspectorTab(vm: StudioViewModel, onPickJsonFile: () -> Unit) {
 }
 
 @Composable
-fun ExportInspectorTab(vm: StudioViewModel) {
+fun ExportInspectorTab(vm: StudioViewModel, onPickWatermark: () -> Unit) {
+    val _rev = vm.revision
+    val meta = vm.proj.optJSONObject("meta") ?: JSONObject().also { vm.proj.put("meta", it) }
+    val wm = meta.optJSONObject("watermark")
+
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(9.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        InspectorCard("1-Click Quality Presets") {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                KmButton("Draft 720p", { vm.setExportPreset(720, 30, 5, "Fast Draft 720p") }, active = vm.exportRes == 720 && vm.exportFps == 30, modifier = Modifier.weight(1f))
+                KmButton("YouTube 1080p", { vm.setExportPreset(1080, 30, 12, "YouTube 1080p") }, active = vm.exportRes == 1080 && vm.exportFps == 30, modifier = Modifier.weight(1f))
+                KmButton("Cinema 60fps", { vm.setExportPreset(1080, 60, 18, "Silky 60fps Cinema") }, active = vm.exportFps == 60, modifier = Modifier.weight(1f))
+            }
+        }
+
         InspectorCard("Native H.264 MP4 Encoder", trailing = {
             Surface(shape = RoundedCornerShape(99.dp), color = Color(0x2822C55E), border = BorderStroke(1.dp, KmColors.Ok)) {
                 Text("MediaCodec HW", color = Color(0xFF86EFAC), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
@@ -606,9 +841,9 @@ fun ExportInspectorTab(vm: StudioViewModel) {
         }) {
             KmTextField("File Name", vm.exportFileName, { vm.exportFileName = it })
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                KmDropdown("Resolution", listOf("720p", "1080p"), "${vm.exportRes}p", { vm.exportRes = if (it == "1080p") 1080 else 720 }, Modifier.weight(1f))
+                KmDropdown("Resolution", listOf("480p", "720p", "1080p"), "${vm.exportRes}p", { vm.exportRes = it.removeSuffix("p").toIntOrNull() ?: 720 }, Modifier.weight(1f))
                 KmDropdown("FPS", listOf("24", "30", "60"), "${vm.exportFps}", { vm.exportFps = it.toIntOrNull() ?: 30 }, Modifier.weight(1f))
-                KmDropdown("Bitrate", listOf("6 Mbps", "10 Mbps", "16 Mbps"), "${vm.exportBitrateMbps} Mbps", { vm.exportBitrateMbps = it.substringBefore(" ").toIntOrNull() ?: 8 }, Modifier.weight(1f))
+                KmDropdown("Bitrate", listOf("5 Mbps", "8 Mbps", "12 Mbps", "18 Mbps"), "${vm.exportBitrateMbps} Mbps", { vm.exportBitrateMbps = it.substringBefore(" ").toIntOrNull() ?: 8 }, Modifier.weight(1f))
             }
             if (vm.isExporting) {
                 LinearProgressIndicator(
@@ -632,10 +867,27 @@ fun ExportInspectorTab(vm: StudioViewModel) {
             Text("Saves directly to Downloads/KathaMotion/ using deterministic MediaCodec H.264 rendering (zero dropped frames).", color = Color(0xFF64748B), fontSize = 9.5.sp)
         }
 
-        InspectorCard("Captions & Storyboard Exports") {
+        InspectorCard("Channel Logo / Watermark") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                KmButton("Upload Logo PNG", onPickWatermark, teal = true, modifier = Modifier.weight(1f))
+                if (wm != null) KmButton("Clear", { vm.clearWatermark() }, danger = true)
+            }
+            if (wm != null) {
+                KmDropdown("Corner", listOf("top_right", "top_left", "bottom_right", "bottom_left"), wm.optString("pos", "top_right"), { vm.mutateProject { _ -> wm.put("pos", it) } })
+                KmSlider("Opacity", wm.optDouble("alpha", 0.78).toFloat(), 0.1f..1f, "${(wm.optDouble("alpha", 0.78) * 100).toInt()}%") {
+                    vm.mutateProject { _ -> wm.put("alpha", it.toDouble()) }
+                }
+            }
+        }
+
+        InspectorCard("Captions, Thumbnails & Tools") {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 KmButton("Download .SRT", { vm.exportSrt() }, teal = true, modifier = Modifier.weight(1f))
                 KmButton("Storyboard PNG", { vm.exportStoryboardPng() }, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                KmButton("Thumbnail 1280×720", { vm.exportThumbnailPng() }, modifier = Modifier.weight(1f))
+                KmButton("FFmpeg Audio Cmd", { vm.copyFfmpegCmd() }, modifier = Modifier.weight(1f))
             }
             KmButton("Save Project .JSON", { vm.exportJsonFile() }, modifier = Modifier.fillMaxWidth())
         }
