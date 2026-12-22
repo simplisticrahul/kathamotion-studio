@@ -1,0 +1,510 @@
+package com.kathamotion.studio.nativeapp.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kathamotion.studio.nativeapp.theme.KmColors
+import java.util.Locale
+
+@Composable
+fun StudioScreen(
+    vm: StudioViewModel,
+    onPickJson: () -> Unit,
+    onPickVoiceover: () -> Unit,
+    onPickBgImage: () -> Unit,
+    onRequestMic: () -> Unit
+) {
+    val _rev = vm.revision
+
+    Box(modifier = Modifier.fillMaxSize().background(KmColors.Bg)) {
+        if (vm.isFullscreen) {
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                StageCanvasView(vm, Modifier.fillMaxSize())
+                KmButton(
+                    "Exit Full",
+                    { vm.isFullscreen = false },
+                    primary = true,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(14.dp)
+                )
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                TopBar(vm, onPickVoiceover)
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    val isWide = maxWidth >= 760.dp
+                    if (isWide) {
+                        Row(Modifier.fillMaxSize()) {
+                            StagePane(vm, Modifier.weight(1f).fillMaxHeight())
+                            InspectorPane(
+                                vm,
+                                onPickJson,
+                                onPickVoiceover,
+                                onPickBgImage,
+                                onRequestMic,
+                                Modifier.width(340.dp).fillMaxHeight()
+                            )
+                        }
+                    } else {
+                        Column(Modifier.fillMaxSize()) {
+                            StagePane(vm, Modifier.weight(0.46f).fillMaxWidth())
+                            InspectorPane(
+                                vm,
+                                onPickJson,
+                                onPickVoiceover,
+                                onPickBgImage,
+                                onRequestMic,
+                                Modifier.weight(0.54f).fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+                TimelineBar(vm)
+            }
+        }
+
+        // Top Toast Notification (never overlaps transport bar!)
+        AnimatedVisibility(
+            visible = vm.toastMsg != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(99.dp),
+                color = Color(0xFF1E293B),
+                border = BorderStroke(1.dp, KmColors.Accent2),
+                shadowElevation = 8.dp
+            ) {
+                Text(
+                    vm.toastMsg.orEmpty(),
+                    color = Color(0xFFF8FAFC),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+            }
+        }
+
+        StudioModals(vm)
+    }
+}
+
+@Composable
+private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
+    var moreOpen by remember { mutableStateOf(false) }
+    val aspect = vm.proj.optJSONObject("meta")?.optString("aspect") ?: "16:9"
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(46.dp)
+            .background(KmColors.Panel)
+            .border(width = 0.5.dp, color = KmColors.Border)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Brand Dot + Name
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(KmColors.Accent, KmColors.AccentOrange)))
+            )
+            Text("KathaMotion", color = KmColors.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            // Simple / Pro Toggle Pill
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(KmColors.Panel2)
+                    .border(1.dp, KmColors.Border, RoundedCornerShape(99.dp))
+                    .padding(2.dp)
+            ) {
+                val sAct = vm.isSimpleMode
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(if (sAct) KmColors.Accent else Color.Transparent)
+                        .clickable { vm.isSimpleMode = true }
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) { Text("Simple", color = if (sAct) KmColors.Bg else KmColors.Muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold) }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(if (!sAct) KmColors.Accent else Color.Transparent)
+                        .clickable { vm.isSimpleMode = false }
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) { Text("Pro", color = if (!sAct) KmColors.Bg else KmColors.Muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold) }
+            }
+        }
+
+        // Scrollable action buttons matching web topbar
+        Row(
+            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            KmButton("Projects", { vm.activeModal = StudioModal.PROJECTS })
+            KmButton("Vault", { vm.activeModal = StudioModal.VAULT })
+            KmButton("Storyboard", { vm.activeModal = StudioModal.STORYBOARD })
+            KmButton("Script → Shots", { vm.activeModal = StudioModal.SCRIPT_GEN }, teal = true)
+            KmButton("Undo", { vm.undo() })
+            KmButton("Redo", { vm.redo() })
+            KmButton(aspect, { vm.toggleAspect() })
+            KmButton("Voiceover", onPickVoiceover)
+            Box {
+                KmButton("More ▾", { moreOpen = true })
+                DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }, modifier = Modifier.background(KmColors.Panel)) {
+                    DropdownMenuItem(text = { Text("Toggle Green Screen", color = KmColors.Text, fontSize = 11.sp) }, onClick = { vm.toggleGreenScreen(); moreOpen = false })
+                    DropdownMenuItem(text = { Text("Copy Master Prompt", color = KmColors.Text, fontSize = 11.sp) }, onClick = { vm.copyToClipboard(vm.promptsData.optString("master"), "Master Prompt copied!"); moreOpen = false })
+                    DropdownMenuItem(text = { Text("Native Controls & Help", color = KmColors.Text, fontSize = 11.sp) }, onClick = { vm.activeModal = StudioModal.SHORTCUTS; moreOpen = false })
+                }
+            }
+            KmButton("Export MP4", { vm.activeTab = InspectorTab.EXPORT }, primary = true)
+        }
+    }
+}
+
+@Composable
+private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
+    val _rev = vm.revision
+    val inst = vm.curInst()
+    val total = vm.totalDuration()
+
+    Column(modifier = modifier.background(KmColors.Bg)) {
+        // Stage Toolbar + Floating Actor Quick Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF0D121D))
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(KmColors.Panel)
+                    .border(1.dp, KmColors.TealBorder, RoundedCornerShape(99.dp))
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                KmButton("Select", { vm.stageTool = "select" }, teal = vm.stageTool == "select")
+                KmButton("Pan", { vm.stageTool = "pan" }, teal = vm.stageTool == "pan")
+                KmButton("Gizmos", { vm.showGizmos = !vm.showGizmos }, active = vm.showGizmos)
+                KmButton(if (vm.fastPreview) "⚡ Fast" else "HQ", { vm.fastPreview = !vm.fastPreview }, teal = vm.fastPreview)
+                if (!vm.isSimpleMode) {
+                    Text(vm.perfBadgeText, color = Color(0xFF94A3B8), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(horizontal = 6.dp))
+                }
+            }
+            if (inst != null) {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(KmColors.Panel)
+                        .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(99.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(inst.optString("actor"), color = Color(0xFFFDE68A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    KmButton("Flip", { vm.mutateProject { _ -> inst.put("facing", if (inst.optInt("facing", 1) >= 0) -1 else 1) } })
+                    KmButton(if (inst.optBoolean("talking", false)) "Talk ●" else "Talk", { vm.mutateProject { _ -> inst.put("talking", !inst.optBoolean("talking", false)) } }, active = inst.optBoolean("talking", false))
+                }
+            }
+        }
+
+        // Stage Preview Canvas
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(Brush.radialGradient(listOf(Color(0xFF141A28), Color(0xFF070A0F))))
+                .padding(6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val isVert = vm.proj.optJSONObject("meta")?.optString("aspect") == "9:16"
+            StageCanvasView(
+                vm = vm,
+                modifier = Modifier
+                    .aspectRatio(if (isVert) 9f / 16f else 16f / 9f)
+                    .clip(RoundedCornerShape(9.dp))
+                    .border(1.dp, Color(0xFF26334D), RoundedCornerShape(9.dp))
+            )
+        }
+
+        // Transport Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(KmColors.Panel)
+                .border(0.5.dp, KmColors.Border)
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            KmButton(if (vm.isPlaying) "Pause" else "Play", { vm.togglePlay() }, primary = true)
+            KmButton("Prev", { vm.prevShot() })
+            KmButton("Next", { vm.nextShot() })
+            Surface(color = KmColors.Panel2, shape = RoundedCornerShape(5.dp), border = BorderStroke(1.dp, KmColors.Border)) {
+                Text(
+                    "${fmtTime(vm.playTime)} / ${fmtTime(total)}",
+                    color = Color(0xFFCBD5E1), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp)
+                )
+            }
+            Slider(
+                value = vm.playTime.coerceIn(0f, total),
+                onValueChange = { vm.seekTo(it) },
+                valueRange = 0f..total.coerceAtLeast(0.5f),
+                modifier = Modifier.weight(1f).height(24.dp),
+                colors = SliderDefaults.colors(thumbColor = KmColors.Accent, activeTrackColor = KmColors.Accent, inactiveTrackColor = KmColors.Border)
+            )
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                KmButton("BGM", { vm.bgmOn = !vm.bgmOn; vm.syncAudioSettings() }, active = vm.bgmOn)
+                KmButton("SFX", { vm.sfxOn = !vm.sfxOn; vm.syncAudioSettings() }, active = vm.sfxOn)
+                KmButton("TTS", { vm.ttsOn = !vm.ttsOn; vm.syncAudioSettings() }, active = vm.ttsOn)
+                KmButton("Sub", { vm.showCaptions = !vm.showCaptions }, active = vm.showCaptions)
+                KmButton("Guides", { vm.showGuides = !vm.showGuides }, active = vm.showGuides)
+                KmButton("Full", { vm.isFullscreen = true })
+            }
+        }
+    }
+}
+
+@Composable
+private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
+    val _rev = vm.revision
+    val _pt = vm.playTime
+    Canvas(
+        modifier = modifier.pointerInput(vm.activeShotIdx, vm.activeInstIdx, vm.stageTool) {
+            detectDragGestures(
+                onDragEnd = { vm.finishDragCommit() }
+            ) { change, dragAmount ->
+                change.consume()
+                if (vm.stageTool == "select") {
+                    val inst = vm.curInst() ?: return@detectDragGestures
+                    val nx = inst.optDouble("x", 0.5).toFloat() + dragAmount.x / size.width.toFloat()
+                    val ny = inst.optDouble("y", 0.83).toFloat() + dragAmount.y / size.height.toFloat()
+                    vm.dragActorTo(nx, ny)
+                }
+            }
+        }
+    ) {
+        val t0 = System.nanoTime()
+        vm.renderer.renderFrame(
+            canvas = drawContext.canvas.nativeCanvas,
+            w = size.width.toInt().coerceAtLeast(1),
+            h = size.height.toInt().coerceAtLeast(1),
+            proj = vm.proj,
+            playTime = _pt,
+            isPlaying = vm.isPlaying,
+            activeShotIdx = vm.activeShotIdx,
+            selectedInstIdx = vm.activeInstIdx,
+            showGizmos = vm.showGizmos,
+            showCamBox = vm.showCamBox,
+            showGuides = vm.showGuides,
+            showCaptions = vm.showCaptions,
+            fastPreview = vm.fastPreview,
+            suppressOverlays = false
+        )
+        val ms = (System.nanoTime() - t0) / 1_000_000f
+        if (!vm.isSimpleMode) {
+            val fps = if (ms > 0.5f) (1000f / ms).toInt().coerceAtMost(60) else 60
+            vm.perfBadgeText = String.format(Locale.US, "%.1fms · ~%dfps", ms, fps)
+        }
+    }
+}
+
+@Composable
+private fun InspectorPane(
+    vm: StudioViewModel,
+    onPickJson: () -> Unit,
+    onPickVoiceover: () -> Unit,
+    onPickBgImage: () -> Unit,
+    onRequestMic: () -> Unit,
+    modifier: Modifier
+) {
+    Column(
+        modifier = modifier
+            .background(KmColors.Panel)
+            .border(0.5.dp, KmColors.Border)
+    ) {
+        // 5-Tab Bar matching web app
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(KmColors.PanelDark)
+                .border(0.5.dp, KmColors.Border)
+        ) {
+            InspectorTab.entries.forEach { tab ->
+                val active = vm.activeTab == tab
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(if (active) Color(0x10F59E0B) else Color.Transparent)
+                        .clickable { vm.activeTab = tab },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        tab.label,
+                        color = if (active) KmColors.Accent else KmColors.Muted,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        maxLines = 1
+                    )
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(if (active) KmColors.Accent else Color.Transparent))
+                }
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (vm.activeTab) {
+                InspectorTab.SCENE -> SceneInspectorTab(vm, onPickBgImage)
+                InspectorTab.RIG -> RigInspectorTab(vm)
+                InspectorTab.AUDIO -> AudioInspectorTab(vm, onPickVoiceover, onRequestMic)
+                InspectorTab.JSON -> JsonInspectorTab(vm, onPickJson)
+                InspectorTab.EXPORT -> ExportInspectorTab(vm)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimelineBar(vm: StudioViewModel) {
+    val _rev = vm.revision
+    val shots = vm.proj.optJSONArray("shots")
+    val shotList = (0 until (shots?.length() ?: 0)).map { shots!!.getJSONObject(it) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(122.dp)
+            .background(KmColors.PanelDark)
+            .border(0.5.dp, KmColors.Border)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("TIMELINE · ${shotList.size} SHOTS", color = KmColors.Muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                KmButton("+ Shot", { vm.addShot() }, teal = true)
+                KmButton("Split", { vm.splitCurrentShot() })
+                KmButton("Del", { vm.deleteCurrentShot() }, danger = true)
+            }
+        }
+        LazyRow(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            itemsIndexed(shotList) { idx, sh ->
+                val active = idx == vm.activeShotIdx
+                val sid = sh.optString("id", "shot_$idx")
+                val thumb = vm.shotThumbnails[sid]
+                val camType = sh.optJSONObject("camera")?.optString("shot_type") ?: "wide"
+                val dur = sh.optDouble("duration", 3.0)
+                val micBadge = if (vm.audio.shotMicFiles.containsKey(sid)) " 🎙" else ""
+                val beats = (sh.optJSONArray("cast")?.let { c ->
+                    (0 until c.length()).sumOf { c.optJSONObject(it)?.optJSONArray("beats")?.length() ?: 0 }
+                } ?: 0)
+
+                Column(
+                    modifier = Modifier
+                        .width(148.dp)
+                        .height(80.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(if (active) Color(0xFF1E283C) else KmColors.Panel2)
+                        .border(2.dp, if (active) KmColors.Accent else KmColors.Border, RoundedCornerShape(7.dp))
+                        .clickable { vm.jumpToShot(idx) }
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("SHOT ${idx + 1}$micBadge${if (beats > 0) " ⚡$beats" else ""}", color = KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                        Text(String.format(Locale.US, "%.1fs", dur), color = KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (thumb != null) {
+                        Image(
+                            thumb.asImageBitmap(),
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(4.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Box(
+                            Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF05070C)),
+                            contentAlignment = Alignment.Center
+                        ) { Text("No preview", color = Color(0xFF475569), fontSize = 8.sp) }
+                    }
+                    Text("${sh.optString("scene")} • $camType", color = KmColors.Text, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+private fun fmtTime(sec: Float): String {
+    val s = sec.coerceAtLeast(0f)
+    val m = (s / 60f).toInt()
+    val r = s % 60f
+    return String.format(Locale.US, "%02d:%04.1f", m, r)
+}

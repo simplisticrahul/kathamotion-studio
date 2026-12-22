@@ -28,12 +28,15 @@ Detailed, engine-accurate prompts so **any LLM** (ChatGPT, Claude, Gemini, local
   6. [`prompts/06_SHOTS_TIMELINE_ASSEMBLY.md`](prompts/06_SHOTS_TIMELINE_ASSEMBLY.md) — Camera timeline, acting beats & transitions (`Shots JSON`)
 - **Extras:** [`Single Custom Character`](prompts/07_SINGLE_ACTOR_CUSTOM_PROMPT.md) · [`Genre & 9:16 Presets`](prompts/08_GENRE_STYLE_PRESETS.md) · [`Repair & Upgrade Prompts`](prompts/09_REPAIR_AND_UPGRADE_PROMPTS.md) · [`Exact Schema Reference`](prompts/SCHEMA_REFERENCE.md) · [`Verified Example JSON`](prompts/examples/demo_short_verified.json)
 
-## Android App (APK)
-Native Kotlin Android wrapper (`com.kathamotion.studio`, Android 7.0–15+) located in [`android/`](android/README.md):
-- **Direct APK Download (3.5 MB):** [KathaMotion-Studio-v1.0.0.apk](https://github.com/simplisticrahul/kathamotion-studio/raw/main/releases/KathaMotion-Studio-v1.0.0.apk)
-- Runs offline via `WebViewAssetLoader` (full HTTPS origin for `IndexedDB`, `MediaRecorder`, mic recording & clipboard)
-- Saves MP4/WebM videos, `.json`, `.srt`, and storyboard `.png` exports directly to **`Downloads/KathaMotion/`**
-- Native file picker, runtime microphone permission, fullscreen playback, dark bars, and adaptive launcher icon
+## Android Apps (APK)
+Both editions install side-by-side on Android 7.0–15+ (`minSdk 24`, `targetSdk 35`):
+
+1. **Pure Native Kotlin + Jetpack Compose (`com.kathamotion.studio.nativeapp` — ZERO WebView)** — [`android-native/`](android-native/README.md)
+   - **Direct APK Download (16 MB):** [KathaMotion-Native-v2.0.0.apk](https://github.com/simplisticrahul/kathamotion-studio/raw/main/releases/KathaMotion-Native-v2.0.0.apk)
+   - Pure native Compose UI matching the web layout, Android `Canvas` + SVG path renderer, `AudioTrack` PCM synth, `TextToSpeech`, `MediaRecorder`, and frame-exact **`MediaCodec` H.264 MP4** export to `Downloads/KathaMotion/`
+2. **Full-Parity WebView Wrapper (`com.kathamotion.studio`)** — [`android/`](android/README.md)
+   - **Direct APK Download (3.5 MB):** [KathaMotion-Studio-v1.0.0.apk](https://github.com/simplisticrahul/kathamotion-studio/raw/main/releases/KathaMotion-Studio-v1.0.0.apk)
+   - Runs the exact 16k-line `index.html` offline via `WebViewAssetLoader` with chunked `Downloads/KathaMotion/` saving, file picker & mic permission
 
 ## Run Locally
 Open `index.html` directly in any modern browser (no build step or server required).

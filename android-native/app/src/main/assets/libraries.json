@@ -1,0 +1,2958 @@
+{
+  "DAILY_SFX_LIBRARY": {
+    "footsteps": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "lowpass",
+          "freq0": 320,
+          "freq1": 110,
+          "dur": 0.08,
+          "vol": 0.24,
+          "delay": 0,
+          "repeat": 4,
+          "interval": 0.34
+        }
+      ]
+    },
+    "door_slam": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "triangle",
+          "freq0": 120,
+          "freq1": 36,
+          "dur": 0.28,
+          "vol": 0.48,
+          "delay": 0
+        },
+        {
+          "kind": "noise",
+          "filter": "lowpass",
+          "freq0": 450,
+          "freq1": 90,
+          "dur": 0.22,
+          "vol": 0.32,
+          "delay": 0
+        }
+      ]
+    },
+    "whoosh": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "bandpass",
+          "freq0": 280,
+          "freq1": 1850,
+          "dur": 0.32,
+          "vol": 0.28,
+          "delay": 0
+        }
+      ]
+    },
+    "pop_bubble": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 320,
+          "freq1": 880,
+          "dur": 0.09,
+          "vol": 0.32,
+          "delay": 0
+        }
+      ]
+    },
+    "kitchen_sizzle": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "highpass",
+          "freq0": 2600,
+          "freq1": 3200,
+          "dur": 0.85,
+          "vol": 0.14,
+          "delay": 0
+        }
+      ]
+    },
+    "typing_keys": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "bandpass",
+          "freq0": 2200,
+          "freq1": 1400,
+          "dur": 0.035,
+          "vol": 0.18,
+          "delay": 0,
+          "repeat": 6,
+          "interval": 0.11
+        }
+      ]
+    },
+    "gasp": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "bandpass",
+          "freq0": 950,
+          "freq1": 1650,
+          "dur": 0.26,
+          "vol": 0.22,
+          "delay": 0
+        }
+      ]
+    },
+    "thunder": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "lowpass",
+          "freq0": 220,
+          "freq1": 55,
+          "dur": 1.45,
+          "vol": 0.42,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "sawtooth",
+          "freq0": 68,
+          "freq1": 32,
+          "dur": 0.9,
+          "vol": 0.18,
+          "delay": 0.05
+        }
+      ]
+    },
+    "clink_cup": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 2450,
+          "freq1": 2380,
+          "dur": 0.22,
+          "vol": 0.2,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 3820,
+          "freq1": 3760,
+          "dur": 0.16,
+          "vol": 0.14,
+          "delay": 0.01
+        }
+      ]
+    },
+    "running_steps": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "lowpass",
+          "freq0": 420,
+          "freq1": 120,
+          "dur": 0.06,
+          "vol": 0.28,
+          "delay": 0,
+          "repeat": 6,
+          "interval": 0.18
+        }
+      ]
+    },
+    "door_knock": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "triangle",
+          "freq0": 190,
+          "freq1": 75,
+          "dur": 0.09,
+          "vol": 0.36,
+          "delay": 0,
+          "repeat": 3,
+          "interval": 0.24
+        },
+        {
+          "kind": "noise",
+          "filter": "bandpass",
+          "freq0": 680,
+          "freq1": 260,
+          "dur": 0.06,
+          "vol": 0.22,
+          "delay": 0,
+          "repeat": 3,
+          "interval": 0.24
+        }
+      ]
+    },
+    "door_creak": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sawtooth",
+          "freq0": 240,
+          "freq1": 580,
+          "dur": 0.65,
+          "vol": 0.12,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "triangle",
+          "freq0": 310,
+          "freq1": 190,
+          "dur": 0.55,
+          "vol": 0.1,
+          "delay": 0.12
+        }
+      ]
+    },
+    "punch_hit": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 155,
+          "freq1": 38,
+          "dur": 0.18,
+          "vol": 0.52,
+          "delay": 0
+        },
+        {
+          "kind": "noise",
+          "filter": "lowpass",
+          "freq0": 950,
+          "freq1": 180,
+          "dur": 0.14,
+          "vol": 0.36,
+          "delay": 0
+        }
+      ]
+    },
+    "glass_shatter": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "highpass",
+          "freq0": 3200,
+          "freq1": 4800,
+          "dur": 0.42,
+          "vol": 0.3,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 3400,
+          "freq1": 2600,
+          "dur": 0.18,
+          "vol": 0.14,
+          "delay": 0.04,
+          "repeat": 3,
+          "interval": 0.07
+        }
+      ]
+    },
+    "explosion_boom": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "lowpass",
+          "freq0": 340,
+          "freq1": 48,
+          "dur": 1.2,
+          "vol": 0.52,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "sawtooth",
+          "freq0": 92,
+          "freq1": 24,
+          "dur": 0.85,
+          "vol": 0.34,
+          "delay": 0
+        }
+      ]
+    },
+    "sword_slash": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "highpass",
+          "freq0": 1800,
+          "freq1": 4400,
+          "dur": 0.24,
+          "vol": 0.28,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 2100,
+          "freq1": 880,
+          "dur": 0.2,
+          "vol": 0.16,
+          "delay": 0.02
+        }
+      ]
+    },
+    "car_brake": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sawtooth",
+          "freq0": 1450,
+          "freq1": 980,
+          "dur": 0.72,
+          "vol": 0.14,
+          "delay": 0
+        },
+        {
+          "kind": "noise",
+          "filter": "bandpass",
+          "freq0": 1800,
+          "freq1": 1200,
+          "dur": 0.65,
+          "vol": 0.16,
+          "delay": 0
+        }
+      ]
+    },
+    "boing_spring": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 180,
+          "freq1": 640,
+          "dur": 0.38,
+          "vol": 0.3,
+          "delay": 0
+        }
+      ]
+    },
+    "idea_ding": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 1568,
+          "freq1": 1568,
+          "dur": 0.55,
+          "vol": 0.28,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 3136,
+          "freq1": 3136,
+          "dur": 0.35,
+          "vol": 0.12,
+          "delay": 0
+        }
+      ]
+    },
+    "wrong_buzzer": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sawtooth",
+          "freq0": 145,
+          "freq1": 132,
+          "dur": 0.48,
+          "vol": 0.24,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "square",
+          "freq0": 112,
+          "freq1": 102,
+          "dur": 0.48,
+          "vol": 0.18,
+          "delay": 0
+        }
+      ]
+    },
+    "camera_shutter": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "highpass",
+          "freq0": 2400,
+          "freq1": 1200,
+          "dur": 0.05,
+          "vol": 0.3,
+          "delay": 0
+        },
+        {
+          "kind": "noise",
+          "filter": "bandpass",
+          "freq0": 1600,
+          "freq1": 900,
+          "dur": 0.04,
+          "vol": 0.22,
+          "delay": 0.07
+        }
+      ]
+    },
+    "cash_register": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 1318,
+          "freq1": 1318,
+          "dur": 0.14,
+          "vol": 0.24,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 2637,
+          "freq1": 2637,
+          "dur": 0.42,
+          "vol": 0.24,
+          "delay": 0.1
+        }
+      ]
+    },
+    "whistle_slide": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 440,
+          "freq1": 1480,
+          "dur": 0.42,
+          "vol": 0.24,
+          "delay": 0
+        }
+      ]
+    },
+    "phone_ring": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 940,
+          "freq1": 940,
+          "dur": 0.35,
+          "vol": 0.22,
+          "delay": 0,
+          "repeat": 2,
+          "interval": 0.55
+        },
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 1180,
+          "freq1": 1180,
+          "dur": 0.35,
+          "vol": 0.18,
+          "delay": 0,
+          "repeat": 2,
+          "interval": 0.55
+        }
+      ]
+    },
+    "msg_ping": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 1046,
+          "freq1": 1318,
+          "dur": 0.16,
+          "vol": 0.26,
+          "delay": 0
+        }
+      ]
+    },
+    "alarm_clock": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "square",
+          "freq0": 1480,
+          "freq1": 1480,
+          "dur": 0.12,
+          "vol": 0.2,
+          "delay": 0,
+          "repeat": 4,
+          "interval": 0.22
+        }
+      ]
+    },
+    "water_pour": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "bandpass",
+          "freq0": 680,
+          "freq1": 1450,
+          "dur": 0.95,
+          "vol": 0.2,
+          "delay": 0
+        }
+      ]
+    },
+    "paper_flip": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "bandpass",
+          "freq0": 1600,
+          "freq1": 2800,
+          "dur": 0.16,
+          "vol": 0.22,
+          "delay": 0
+        }
+      ]
+    },
+    "clock_tick": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "bandpass",
+          "freq0": 2400,
+          "freq1": 1800,
+          "dur": 0.03,
+          "vol": 0.22,
+          "delay": 0,
+          "repeat": 4,
+          "interval": 0.45
+        }
+      ]
+    },
+    "horror_sting": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sawtooth",
+          "freq0": 554,
+          "freq1": 587,
+          "dur": 0.85,
+          "vol": 0.26,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "sawtooth",
+          "freq0": 523,
+          "freq1": 493,
+          "dur": 0.85,
+          "vol": 0.26,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 78,
+          "freq1": 36,
+          "dur": 0.75,
+          "vol": 0.42,
+          "delay": 0
+        }
+      ]
+    },
+    "heartbeat_fast": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 68,
+          "freq1": 30,
+          "dur": 0.16,
+          "vol": 0.45,
+          "delay": 0,
+          "repeat": 4,
+          "interval": 0.22
+        }
+      ]
+    },
+    "car_horn": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sawtooth",
+          "freq0": 277,
+          "freq1": 272,
+          "dur": 0.5,
+          "vol": 0.2,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "sawtooth",
+          "freq0": 349,
+          "freq1": 342,
+          "dur": 0.5,
+          "vol": 0.16,
+          "delay": 0
+        }
+      ]
+    },
+    "police_siren": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "triangle",
+          "freq0": 660,
+          "freq1": 1120,
+          "dur": 0.55,
+          "vol": 0.22,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "triangle",
+          "freq0": 1120,
+          "freq1": 660,
+          "dur": 0.55,
+          "vol": 0.22,
+          "delay": 0.55
+        }
+      ]
+    },
+    "crowd_clap": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "bandpass",
+          "freq0": 1400,
+          "freq1": 1900,
+          "dur": 0.12,
+          "vol": 0.22,
+          "delay": 0,
+          "repeat": 7,
+          "interval": 0.14
+        }
+      ]
+    },
+    "temple_bell": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 622,
+          "freq1": 618,
+          "dur": 1.4,
+          "vol": 0.28,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 1244,
+          "freq1": 1240,
+          "dur": 0.9,
+          "vol": 0.14,
+          "delay": 0
+        }
+      ]
+    },
+    "wind_gust": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "bandpass",
+          "freq0": 260,
+          "freq1": 920,
+          "dur": 1.1,
+          "vol": 0.26,
+          "delay": 0
+        }
+      ]
+    },
+    "sub_boom": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 96,
+          "freq1": 28,
+          "dur": 1.15,
+          "vol": 0.58,
+          "delay": 0
+        },
+        {
+          "kind": "noise",
+          "filter": "lowpass",
+          "freq0": 190,
+          "freq1": 48,
+          "dur": 0.85,
+          "vol": 0.34,
+          "delay": 0
+        }
+      ]
+    },
+    "metallic_riser": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sawtooth",
+          "freq0": 180,
+          "freq1": 1240,
+          "dur": 1.35,
+          "vol": 0.16,
+          "delay": 0
+        },
+        {
+          "kind": "noise",
+          "filter": "bandpass",
+          "freq0": 420,
+          "freq1": 3600,
+          "dur": 1.35,
+          "vol": 0.22,
+          "delay": 0
+        }
+      ]
+    },
+    "cinematic_hit": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "triangle",
+          "freq0": 140,
+          "freq1": 34,
+          "dur": 0.55,
+          "vol": 0.56,
+          "delay": 0
+        },
+        {
+          "kind": "noise",
+          "filter": "lowpass",
+          "freq0": 1200,
+          "freq1": 160,
+          "dur": 0.36,
+          "vol": 0.38,
+          "delay": 0
+        }
+      ]
+    },
+    "emotional_swell": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 329.63,
+          "freq1": 440,
+          "dur": 1.4,
+          "vol": 0.22,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "triangle",
+          "freq0": 493.88,
+          "freq1": 659.25,
+          "dur": 1.4,
+          "vol": 0.16,
+          "delay": 0.08
+        }
+      ]
+    },
+    "violin_screech": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sawtooth",
+          "freq0": 1175,
+          "freq1": 1480,
+          "dur": 0.65,
+          "vol": 0.2,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "sawtooth",
+          "freq0": 1244,
+          "freq1": 1396,
+          "dur": 0.65,
+          "vol": 0.16,
+          "delay": 0.02
+        }
+      ]
+    },
+    "radio_static": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "bandpass",
+          "freq0": 1800,
+          "freq1": 3200,
+          "dur": 0.72,
+          "vol": 0.22,
+          "delay": 0
+        },
+        {
+          "kind": "tone",
+          "wave": "sine",
+          "freq0": 980,
+          "freq1": 640,
+          "dur": 0.24,
+          "vol": 0.1,
+          "delay": 0.18
+        }
+      ]
+    },
+    "car_engine_hum": {
+      "layers": [
+        {
+          "kind": "tone",
+          "wave": "sawtooth",
+          "freq0": 62,
+          "freq1": 88,
+          "dur": 1.1,
+          "vol": 0.18,
+          "delay": 0
+        },
+        {
+          "kind": "noise",
+          "filter": "lowpass",
+          "freq0": 180,
+          "freq1": 240,
+          "dur": 1.1,
+          "vol": 0.15,
+          "delay": 0
+        }
+      ]
+    },
+    "shiver_breath": {
+      "layers": [
+        {
+          "kind": "noise",
+          "filter": "bandpass",
+          "freq0": 1100,
+          "freq1": 2100,
+          "dur": 0.34,
+          "vol": 0.24,
+          "delay": 0
+        }
+      ]
+    }
+  },
+  "BGM_PRESET_LIBRARY": {
+    "santoor_mystery": {
+      "tempoSec": 0.34,
+      "instrument": "santoor",
+      "padInstrument": "tanpura",
+      "percussion": "tabla",
+      "chords": [
+        [
+          130.81,
+          196,
+          261.63
+        ],
+        [
+          130.81,
+          196,
+          311.13
+        ],
+        [
+          116.54,
+          174.61,
+          261.63
+        ],
+        [
+          130.81,
+          196,
+          261.63
+        ]
+      ],
+      "melody": [
+        523.25,
+        622.25,
+        783.99,
+        0,
+        698.46,
+        622.25,
+        587.33,
+        523.25,
+        466.16,
+        523.25,
+        622.25,
+        0,
+        587.33,
+        523.25,
+        392,
+        0
+      ]
+    },
+    "dread_piano": {
+      "tempoSec": 0.44,
+      "instrument": "piano",
+      "padInstrument": "strings",
+      "percussion": "heartbeat",
+      "chords": [
+        [
+          110,
+          164.81,
+          220,
+          261.63
+        ],
+        [
+          87.31,
+          130.81,
+          174.61,
+          220
+        ],
+        [
+          98,
+          146.83,
+          196,
+          246.94
+        ],
+        [
+          82.41,
+          123.47,
+          164.81,
+          207.65
+        ]
+      ],
+      "melody": [
+        659.25,
+        0,
+        587.33,
+        523.25,
+        493.88,
+        0,
+        440,
+        0,
+        523.25,
+        0,
+        493.88,
+        440,
+        392,
+        0,
+        329.63,
+        0
+      ]
+    },
+    "dark_horror_drone": {
+      "tempoSec": 0.62,
+      "instrument": "pad",
+      "padInstrument": "pad",
+      "percussion": "heartbeat",
+      "chords": [
+        [
+          65.41,
+          98,
+          138.59
+        ],
+        [
+          61.74,
+          92.5,
+          130.81
+        ],
+        [
+          65.41,
+          98,
+          138.59
+        ],
+        [
+          58.27,
+          87.31,
+          123.47
+        ]
+      ],
+      "melody": [
+        277.18,
+        0,
+        0,
+        261.63,
+        0,
+        0,
+        246.94,
+        0,
+        0,
+        233.08,
+        0,
+        0,
+        261.63,
+        0,
+        0,
+        0
+      ]
+    },
+    "tense_chase": {
+      "tempoSec": 0.22,
+      "instrument": "strings",
+      "padInstrument": "pad",
+      "percussion": "heartbeat",
+      "chords": [
+        [
+          110,
+          164.81,
+          220
+        ],
+        [
+          116.54,
+          174.61,
+          233.08
+        ],
+        [
+          130.81,
+          196,
+          261.63
+        ],
+        [
+          116.54,
+          174.61,
+          233.08
+        ]
+      ],
+      "melody": [
+        440,
+        523.25,
+        493.88,
+        440,
+        587.33,
+        523.25,
+        493.88,
+        440,
+        659.25,
+        587.33,
+        523.25,
+        493.88,
+        523.25,
+        493.88,
+        440,
+        0
+      ]
+    },
+    "detective_noir": {
+      "tempoSec": 0.42,
+      "instrument": "piano",
+      "padInstrument": "piano",
+      "percussion": "soft_pulse",
+      "chords": [
+        [
+          146.83,
+          174.61,
+          220,
+          261.63
+        ],
+        [
+          130.81,
+          164.81,
+          196,
+          246.94
+        ],
+        [
+          116.54,
+          146.83,
+          174.61,
+          220
+        ],
+        [
+          110,
+          138.59,
+          164.81,
+          220
+        ]
+      ],
+      "melody": [
+        440,
+        0,
+        523.25,
+        587.33,
+        0,
+        523.25,
+        440,
+        0,
+        392,
+        440,
+        466.16,
+        0,
+        440,
+        349.23,
+        329.63,
+        0
+      ]
+    },
+    "action_thriller": {
+      "tempoSec": 0.24,
+      "instrument": "sitar",
+      "padInstrument": "pad",
+      "percussion": "tabla",
+      "chords": [
+        [
+          146.83,
+          220,
+          293.66
+        ],
+        [
+          130.81,
+          196,
+          261.63
+        ],
+        [
+          116.54,
+          174.61,
+          233.08
+        ],
+        [
+          130.81,
+          196,
+          261.63
+        ]
+      ],
+      "melody": [
+        587.33,
+        587.33,
+        659.25,
+        698.46,
+        587.33,
+        0,
+        523.25,
+        587.33,
+        698.46,
+        659.25,
+        587.33,
+        523.25,
+        466.16,
+        523.25,
+        587.33,
+        0
+      ]
+    },
+    "bansuri_emotional": {
+      "tempoSec": 0.48,
+      "instrument": "bansuri",
+      "padInstrument": "guitar",
+      "percussion": "tabla",
+      "chords": [
+        [
+          146.83,
+          220,
+          293.66,
+          349.23
+        ],
+        [
+          116.54,
+          174.61,
+          233.08,
+          293.66
+        ],
+        [
+          130.81,
+          196,
+          261.63,
+          329.63
+        ],
+        [
+          110,
+          164.81,
+          220,
+          277.18
+        ]
+      ],
+      "melody": [
+        587.33,
+        659.25,
+        698.46,
+        0,
+        880,
+        783.99,
+        698.46,
+        659.25,
+        587.33,
+        0,
+        523.25,
+        587.33,
+        659.25,
+        0,
+        587.33,
+        0
+      ]
+    },
+    "sad_solo_piano": {
+      "tempoSec": 0.56,
+      "instrument": "piano",
+      "padInstrument": "strings",
+      "percussion": "none",
+      "chords": [
+        [
+          130.81,
+          155.56,
+          196
+        ],
+        [
+          103.83,
+          130.81,
+          155.56
+        ],
+        [
+          116.54,
+          146.83,
+          174.61
+        ],
+        [
+          98,
+          123.47,
+          146.83
+        ]
+      ],
+      "melody": [
+        392,
+        0,
+        466.16,
+        523.25,
+        0,
+        466.16,
+        392,
+        0,
+        349.23,
+        0,
+        311.13,
+        349.23,
+        0,
+        311.13,
+        261.63,
+        0
+      ]
+    },
+    "romantic_guitar": {
+      "tempoSec": 0.4,
+      "instrument": "guitar",
+      "padInstrument": "strings",
+      "percussion": "soft_pulse",
+      "chords": [
+        [
+          196,
+          246.94,
+          293.66
+        ],
+        [
+          164.81,
+          196,
+          246.94
+        ],
+        [
+          130.81,
+          164.81,
+          196
+        ],
+        [
+          146.83,
+          185,
+          220
+        ]
+      ],
+      "melody": [
+        392,
+        493.88,
+        587.33,
+        0,
+        659.25,
+        587.33,
+        493.88,
+        0,
+        523.25,
+        493.88,
+        440,
+        0,
+        392,
+        440,
+        493.88,
+        0
+      ]
+    },
+    "meditation_tanpura": {
+      "tempoSec": 0.65,
+      "instrument": "bansuri",
+      "padInstrument": "tanpura",
+      "percussion": "none",
+      "chords": [
+        [
+          130.81,
+          196,
+          261.63
+        ],
+        [
+          130.81,
+          196,
+          261.63
+        ],
+        [
+          130.81,
+          196,
+          261.63
+        ],
+        [
+          130.81,
+          196,
+          261.63
+        ]
+      ],
+      "melody": [
+        523.25,
+        0,
+        587.33,
+        0,
+        659.25,
+        0,
+        783.99,
+        0,
+        659.25,
+        0,
+        587.33,
+        0,
+        523.25,
+        0,
+        392,
+        0
+      ]
+    },
+    "lullaby_box": {
+      "tempoSec": 0.46,
+      "instrument": "santoor",
+      "padInstrument": "piano",
+      "percussion": "none",
+      "chords": [
+        [
+          261.63,
+          329.63,
+          392
+        ],
+        [
+          220,
+          261.63,
+          329.63
+        ],
+        [
+          174.61,
+          220,
+          261.63
+        ],
+        [
+          196,
+          246.94,
+          293.66
+        ]
+      ],
+      "melody": [
+        523.25,
+        659.25,
+        783.99,
+        659.25,
+        587.33,
+        659.25,
+        523.25,
+        0,
+        698.46,
+        659.25,
+        587.33,
+        523.25,
+        587.33,
+        0,
+        523.25,
+        0
+      ]
+    },
+    "lofi_study": {
+      "tempoSec": 0.38,
+      "instrument": "piano",
+      "padInstrument": "pad",
+      "percussion": "soft_pulse",
+      "chords": [
+        [
+          174.61,
+          220,
+          261.63,
+          329.63
+        ],
+        [
+          164.81,
+          196,
+          246.94,
+          293.66
+        ],
+        [
+          146.83,
+          174.61,
+          220,
+          261.63
+        ],
+        [
+          130.81,
+          164.81,
+          196,
+          246.94
+        ]
+      ],
+      "melody": [
+        523.25,
+        0,
+        659.25,
+        587.33,
+        0,
+        523.25,
+        440,
+        0,
+        392,
+        440,
+        523.25,
+        0,
+        493.88,
+        0,
+        440,
+        0
+      ]
+    },
+    "happy_morning": {
+      "tempoSec": 0.3,
+      "instrument": "guitar",
+      "padInstrument": "piano",
+      "percussion": "soft_pulse",
+      "chords": [
+        [
+          261.63,
+          329.63,
+          392
+        ],
+        [
+          196,
+          246.94,
+          293.66
+        ],
+        [
+          220,
+          261.63,
+          329.63
+        ],
+        [
+          174.61,
+          220,
+          261.63
+        ]
+      ],
+      "melody": [
+        523.25,
+        587.33,
+        659.25,
+        783.99,
+        659.25,
+        783.99,
+        880,
+        0,
+        783.99,
+        659.25,
+        587.33,
+        523.25,
+        587.33,
+        659.25,
+        523.25,
+        0
+      ]
+    },
+    "comedy_pluck": {
+      "tempoSec": 0.25,
+      "instrument": "santoor",
+      "padInstrument": "guitar",
+      "percussion": "soft_pulse",
+      "chords": [
+        [
+          261.63,
+          329.63,
+          392
+        ],
+        [
+          174.61,
+          220,
+          261.63
+        ],
+        [
+          196,
+          246.94,
+          293.66
+        ],
+        [
+          261.63,
+          329.63,
+          392
+        ]
+      ],
+      "melody": [
+        523.25,
+        0,
+        659.25,
+        523.25,
+        783.99,
+        0,
+        659.25,
+        0,
+        698.46,
+        659.25,
+        587.33,
+        493.88,
+        523.25,
+        783.99,
+        523.25,
+        0
+      ]
+    },
+    "indian_festive": {
+      "tempoSec": 0.26,
+      "instrument": "sitar",
+      "padInstrument": "tanpura",
+      "percussion": "tabla",
+      "chords": [
+        [
+          146.83,
+          220,
+          293.66
+        ],
+        [
+          196,
+          246.94,
+          293.66
+        ],
+        [
+          164.81,
+          220,
+          293.66
+        ],
+        [
+          146.83,
+          220,
+          293.66
+        ]
+      ],
+      "melody": [
+        587.33,
+        659.25,
+        739.99,
+        880,
+        739.99,
+        659.25,
+        587.33,
+        659.25,
+        739.99,
+        880,
+        987.77,
+        880,
+        739.99,
+        659.25,
+        587.33,
+        0
+      ]
+    },
+    "village_folk": {
+      "tempoSec": 0.34,
+      "instrument": "bansuri",
+      "padInstrument": "tanpura",
+      "percussion": "tabla",
+      "chords": [
+        [
+          130.81,
+          196,
+          261.63
+        ],
+        [
+          174.61,
+          220,
+          261.63
+        ],
+        [
+          196,
+          246.94,
+          293.66
+        ],
+        [
+          130.81,
+          196,
+          261.63
+        ]
+      ],
+      "melody": [
+        523.25,
+        587.33,
+        659.25,
+        783.99,
+        880,
+        783.99,
+        659.25,
+        587.33,
+        523.25,
+        659.25,
+        587.33,
+        523.25,
+        392,
+        523.25,
+        587.33,
+        0
+      ]
+    },
+    "epic_heroic": {
+      "tempoSec": 0.34,
+      "instrument": "strings",
+      "padInstrument": "strings",
+      "percussion": "heartbeat",
+      "chords": [
+        [
+          146.83,
+          220,
+          293.66
+        ],
+        [
+          116.54,
+          174.61,
+          233.08
+        ],
+        [
+          130.81,
+          196,
+          261.63
+        ],
+        [
+          146.83,
+          220,
+          293.66
+        ]
+      ],
+      "melody": [
+        587.33,
+        0,
+        587.33,
+        659.25,
+        698.46,
+        0,
+        880,
+        0,
+        783.99,
+        698.46,
+        659.25,
+        587.33,
+        659.25,
+        0,
+        587.33,
+        0
+      ]
+    },
+    "victory_fanfare": {
+      "tempoSec": 0.28,
+      "instrument": "strings",
+      "padInstrument": "piano",
+      "percussion": "soft_pulse",
+      "chords": [
+        [
+          261.63,
+          329.63,
+          392
+        ],
+        [
+          196,
+          246.94,
+          293.66
+        ],
+        [
+          174.61,
+          220,
+          261.63
+        ],
+        [
+          261.63,
+          329.63,
+          392
+        ]
+      ],
+      "melody": [
+        523.25,
+        659.25,
+        783.99,
+        1046.5,
+        0,
+        783.99,
+        1046.5,
+        0,
+        880,
+        783.99,
+        698.46,
+        659.25,
+        783.99,
+        1046.5,
+        1046.5,
+        0
+      ]
+    },
+    "scifi_synth": {
+      "tempoSec": 0.32,
+      "instrument": "pad",
+      "padInstrument": "pad",
+      "percussion": "soft_pulse",
+      "chords": [
+        [
+          110,
+          164.81,
+          220
+        ],
+        [
+          130.81,
+          196,
+          261.63
+        ],
+        [
+          146.83,
+          220,
+          293.66
+        ],
+        [
+          130.81,
+          196,
+          261.63
+        ]
+      ],
+      "melody": [
+        440,
+        523.25,
+        659.25,
+        880,
+        783.99,
+        659.25,
+        587.33,
+        523.25,
+        440,
+        523.25,
+        659.25,
+        783.99,
+        659.25,
+        523.25,
+        440,
+        0
+      ]
+    },
+    "news_broadcast": {
+      "tempoSec": 0.24,
+      "instrument": "piano",
+      "padInstrument": "strings",
+      "percussion": "soft_pulse",
+      "chords": [
+        [
+          130.81,
+          196,
+          261.63
+        ],
+        [
+          146.83,
+          220,
+          293.66
+        ],
+        [
+          196,
+          246.94,
+          293.66
+        ],
+        [
+          130.81,
+          196,
+          261.63
+        ]
+      ],
+      "melody": [
+        523.25,
+        523.25,
+        659.25,
+        783.99,
+        587.33,
+        587.33,
+        698.46,
+        880,
+        783.99,
+        783.99,
+        659.25,
+        587.33,
+        523.25,
+        0,
+        783.99,
+        0
+      ]
+    },
+    "cinema_suspense_pulse": {
+      "tempoSec": 0.52,
+      "instrument": "piano",
+      "padInstrument": "pad",
+      "percussion": "heartbeat",
+      "chords": [
+        [
+          73.42,
+          110,
+          146.83
+        ],
+        [
+          69.3,
+          103.83,
+          138.59
+        ],
+        [
+          65.41,
+          98,
+          130.81
+        ],
+        [
+          73.42,
+          110,
+          146.83
+        ]
+      ],
+      "melody": [
+        587.33,
+        0,
+        0,
+        622.25,
+        0,
+        587.33,
+        0,
+        0,
+        523.25,
+        0,
+        0,
+        493.88,
+        0,
+        440,
+        0,
+        0
+      ]
+    },
+    "emotional_drama_strings": {
+      "tempoSec": 0.46,
+      "instrument": "piano",
+      "padInstrument": "strings",
+      "percussion": "none",
+      "chords": [
+        [
+          130.81,
+          164.81,
+          196,
+          246.94
+        ],
+        [
+          110,
+          130.81,
+          164.81,
+          220
+        ],
+        [
+          174.61,
+          220,
+          261.63,
+          329.63
+        ],
+        [
+          196,
+          246.94,
+          293.66,
+          392
+        ]
+      ],
+      "melody": [
+        523.25,
+        0,
+        587.33,
+        659.25,
+        0,
+        783.99,
+        659.25,
+        587.33,
+        523.25,
+        0,
+        440,
+        523.25,
+        587.33,
+        0,
+        659.25,
+        0
+      ]
+    },
+    "warm_acoustic_journey": {
+      "tempoSec": 0.34,
+      "instrument": "guitar",
+      "padInstrument": "strings",
+      "percussion": "soft_pulse",
+      "chords": [
+        [
+          196,
+          246.94,
+          293.66
+        ],
+        [
+          146.83,
+          185,
+          220
+        ],
+        [
+          164.81,
+          196,
+          246.94
+        ],
+        [
+          130.81,
+          164.81,
+          196
+        ]
+      ],
+      "melody": [
+        392,
+        493.88,
+        587.33,
+        659.25,
+        587.33,
+        493.88,
+        440,
+        0,
+        523.25,
+        587.33,
+        659.25,
+        587.33,
+        493.88,
+        440,
+        392,
+        0
+      ]
+    },
+    "epic_trailer_rise": {
+      "tempoSec": 0.26,
+      "instrument": "strings",
+      "padInstrument": "pad",
+      "percussion": "heartbeat",
+      "chords": [
+        [
+          110,
+          164.81,
+          220
+        ],
+        [
+          130.81,
+          196,
+          261.63
+        ],
+        [
+          146.83,
+          220,
+          293.66
+        ],
+        [
+          164.81,
+          246.94,
+          329.63
+        ]
+      ],
+      "melody": [
+        440,
+        440,
+        523.25,
+        0,
+        587.33,
+        587.33,
+        659.25,
+        0,
+        783.99,
+        659.25,
+        587.33,
+        523.25,
+        659.25,
+        783.99,
+        880,
+        0
+      ]
+    },
+    "rainy_lofi_mood": {
+      "tempoSec": 0.42,
+      "instrument": "piano",
+      "padInstrument": "pad",
+      "percussion": "soft_pulse",
+      "chords": [
+        [
+          146.83,
+          174.61,
+          220,
+          261.63
+        ],
+        [
+          130.81,
+          164.81,
+          196,
+          246.94
+        ],
+        [
+          174.61,
+          220,
+          261.63,
+          329.63
+        ],
+        [
+          164.81,
+          196,
+          246.94,
+          293.66
+        ]
+      ],
+      "melody": [
+        523.25,
+        0,
+        493.88,
+        440,
+        0,
+        392,
+        440,
+        0,
+        523.25,
+        587.33,
+        523.25,
+        0,
+        440,
+        392,
+        349.23,
+        0
+      ]
+    }
+  },
+  "AMBIENCE_PRESET_LIBRARY": {
+    "quiet_room": {
+      "filter": "lowpass",
+      "freq": 210,
+      "q": 1.2,
+      "vol": 0.03
+    },
+    "heavy_rain": {
+      "filter": "bandpass",
+      "freq": 1150,
+      "q": 0.8,
+      "vol": 0.11
+    },
+    "highway_wind": {
+      "filter": "bandpass",
+      "freq": 520,
+      "q": 2,
+      "vol": 0.075
+    },
+    "bus_engine": {
+      "filter": "lowpass",
+      "freq": 125,
+      "q": 1.1,
+      "vol": 0.11
+    },
+    "street_market": {
+      "filter": "bandpass",
+      "freq": 780,
+      "q": 0.9,
+      "vol": 0.085
+    },
+    "night_forest": {
+      "filter": "highpass",
+      "freq": 1450,
+      "q": 1.4,
+      "vol": 0.045
+    },
+    "ocean_waves": {
+      "filter": "lowpass",
+      "freq": 420,
+      "q": 0.9,
+      "vol": 0.09
+    },
+    "cafe_chatter": {
+      "filter": "bandpass",
+      "freq": 640,
+      "q": 1.1,
+      "vol": 0.065
+    },
+    "office_hum": {
+      "filter": "lowpass",
+      "freq": 180,
+      "q": 1.5,
+      "vol": 0.045
+    },
+    "fireplace_crackle": {
+      "filter": "bandpass",
+      "freq": 1650,
+      "q": 1.6,
+      "vol": 0.06
+    },
+    "storm_howl": {
+      "filter": "bandpass",
+      "freq": 380,
+      "q": 3.2,
+      "vol": 0.11
+    },
+    "hospital_hum": {
+      "filter": "lowpass",
+      "freq": 260,
+      "q": 2.2,
+      "vol": 0.04
+    },
+    "underwater_deep": {
+      "filter": "lowpass",
+      "freq": 140,
+      "q": 2.5,
+      "vol": 0.095
+    },
+    "spaceship_hum": {
+      "filter": "lowpass",
+      "freq": 110,
+      "q": 1.8,
+      "vol": 0.085
+    },
+    "park_breeze": {
+      "filter": "bandpass",
+      "freq": 920,
+      "q": 1.3,
+      "vol": 0.05
+    },
+    "stadium_crowd": {
+      "filter": "bandpass",
+      "freq": 560,
+      "q": 0.7,
+      "vol": 0.1
+    }
+  },
+  "EXPRESSION_PRESET_LIBRARY": {
+    "neutral": {
+      "eyeOpen": 1,
+      "eyeSquint": 0,
+      "upperLidAngle": 0,
+      "pupilScale": 1,
+      "browTilt": 0,
+      "browLift": 0,
+      "browArch": 0.15,
+      "mouthCurve": 0.1,
+      "mouthOpen": 0,
+      "mouthWidth": 1,
+      "teeth": false,
+      "smirk": 0,
+      "blush": 0.12,
+      "tension": 0,
+      "sweat": false,
+      "tears": false
+    },
+    "happy": {
+      "eyeOpen": 0.92,
+      "eyeSquint": 0.55,
+      "upperLidAngle": 0,
+      "pupilScale": 1.1,
+      "browTilt": 0.15,
+      "browLift": 0.35,
+      "browArch": 0.45,
+      "mouthCurve": 0.9,
+      "mouthOpen": 0.48,
+      "mouthWidth": 1.25,
+      "teeth": true,
+      "smirk": 0,
+      "blush": 0.55,
+      "tension": 0,
+      "sweat": false,
+      "tears": false
+    },
+    "laughing": {
+      "eyeOpen": 0.45,
+      "eyeSquint": 0.85,
+      "upperLidAngle": 0,
+      "pupilScale": 1.1,
+      "browTilt": 0.2,
+      "browLift": 0.55,
+      "browArch": 0.65,
+      "mouthCurve": 1,
+      "mouthOpen": 0.85,
+      "mouthWidth": 1.35,
+      "teeth": true,
+      "smirk": 0,
+      "blush": 0.65,
+      "tension": 0,
+      "sweat": false,
+      "tears": false
+    },
+    "amused": {
+      "eyeOpen": 0.85,
+      "eyeSquint": 0.4,
+      "upperLidAngle": 0.05,
+      "pupilScale": 1,
+      "browTilt": 0.1,
+      "browLift": 0.3,
+      "browArch": 0.65,
+      "mouthCurve": 0.65,
+      "mouthOpen": 0.12,
+      "mouthWidth": 1.12,
+      "teeth": false,
+      "smirk": 0.65,
+      "blush": 0.35,
+      "tension": 0,
+      "sweat": false,
+      "tears": false
+    },
+    "loving": {
+      "eyeOpen": 0.86,
+      "eyeSquint": 0.48,
+      "upperLidAngle": 0.12,
+      "pupilScale": 1.25,
+      "browTilt": 0.28,
+      "browLift": 0.32,
+      "browArch": 0.48,
+      "mouthCurve": 0.82,
+      "mouthOpen": 0.16,
+      "mouthWidth": 1.08,
+      "teeth": false,
+      "smirk": 0.15,
+      "blush": 0.85,
+      "tension": 0,
+      "sweat": false,
+      "tears": false
+    },
+    "angry": {
+      "eyeOpen": 0.82,
+      "eyeSquint": 0.45,
+      "upperLidAngle": -0.7,
+      "pupilScale": 0.85,
+      "browTilt": -0.95,
+      "browLift": -0.5,
+      "browArch": 0.1,
+      "mouthCurve": -0.75,
+      "mouthOpen": 0.42,
+      "mouthWidth": 1.15,
+      "teeth": true,
+      "smirk": 0,
+      "blush": 0.25,
+      "tension": 0.9,
+      "sweat": false,
+      "tears": false
+    },
+    "furious": {
+      "eyeOpen": 1.05,
+      "eyeSquint": 0.35,
+      "upperLidAngle": -0.95,
+      "pupilScale": 0.68,
+      "browTilt": -1,
+      "browLift": -0.65,
+      "browArch": 0.05,
+      "mouthCurve": -0.95,
+      "mouthOpen": 0.88,
+      "mouthWidth": 1.3,
+      "teeth": true,
+      "smirk": 0,
+      "blush": 0.45,
+      "tension": 1,
+      "sweat": false,
+      "tears": false
+    },
+    "sad": {
+      "eyeOpen": 0.78,
+      "eyeSquint": 0.2,
+      "upperLidAngle": 0.55,
+      "pupilScale": 1.05,
+      "browTilt": 0.75,
+      "browLift": 0.25,
+      "browArch": 0.2,
+      "mouthCurve": -0.7,
+      "mouthOpen": 0.08,
+      "mouthWidth": 0.88,
+      "teeth": false,
+      "smirk": 0,
+      "blush": 0.18,
+      "tension": 0.2,
+      "sweat": false,
+      "tears": true
+    },
+    "crying": {
+      "eyeOpen": 0.52,
+      "eyeSquint": 0.65,
+      "upperLidAngle": 0.78,
+      "pupilScale": 1.15,
+      "browTilt": 0.92,
+      "browLift": 0.45,
+      "browArch": 0.25,
+      "mouthCurve": -0.92,
+      "mouthOpen": 0.68,
+      "mouthWidth": 1.02,
+      "teeth": true,
+      "smirk": 0,
+      "blush": 0.4,
+      "tension": 0.6,
+      "sweat": false,
+      "tears": true
+    },
+    "fear": {
+      "eyeOpen": 1.28,
+      "eyeSquint": 0,
+      "upperLidAngle": 0.35,
+      "pupilScale": 0.55,
+      "browTilt": 0.65,
+      "browLift": 0.85,
+      "browArch": 0.55,
+      "mouthCurve": -0.6,
+      "mouthOpen": 0.62,
+      "mouthWidth": 0.92,
+      "teeth": true,
+      "smirk": 0,
+      "blush": 0,
+      "tension": 0.75,
+      "sweat": true,
+      "tears": false
+    },
+    "surprised": {
+      "eyeOpen": 1.32,
+      "eyeSquint": 0,
+      "upperLidAngle": 0,
+      "pupilScale": 0.78,
+      "browTilt": 0,
+      "browLift": 0.95,
+      "browArch": 0.75,
+      "mouthCurve": 0,
+      "mouthOpen": 0.78,
+      "mouthWidth": 0.65,
+      "teeth": false,
+      "smirk": 0,
+      "blush": 0.15,
+      "tension": 0.15,
+      "sweat": false,
+      "tears": false
+    },
+    "confused": {
+      "eyeOpen": 0.95,
+      "eyeSquint": 0.18,
+      "upperLidAngle": 0.18,
+      "pupilScale": 0.95,
+      "browTilt": 0.35,
+      "browLift": 0.42,
+      "browArch": 0.78,
+      "mouthCurve": -0.25,
+      "mouthOpen": 0.12,
+      "mouthWidth": 0.82,
+      "teeth": false,
+      "smirk": -0.45,
+      "blush": 0.08,
+      "tension": 0.25,
+      "sweat": false,
+      "tears": false
+    },
+    "suspicious": {
+      "eyeOpen": 0.58,
+      "eyeSquint": 0.72,
+      "upperLidAngle": -0.32,
+      "pupilScale": 0.82,
+      "browTilt": -0.48,
+      "browLift": -0.25,
+      "browArch": 0.15,
+      "mouthCurve": -0.22,
+      "mouthOpen": 0,
+      "mouthWidth": 0.92,
+      "teeth": false,
+      "smirk": 0.35,
+      "blush": 0.05,
+      "tension": 0.45,
+      "sweat": false,
+      "tears": false
+    },
+    "eerie": {
+      "eyeOpen": 1.15,
+      "eyeSquint": 0.15,
+      "upperLidAngle": -0.25,
+      "pupilScale": 0.62,
+      "browTilt": -0.35,
+      "browLift": 0.45,
+      "browArch": 0.6,
+      "mouthCurve": 0.95,
+      "mouthOpen": 0.22,
+      "mouthWidth": 1.35,
+      "teeth": true,
+      "smirk": 0.25,
+      "blush": 0,
+      "tension": 0.5,
+      "sweat": false,
+      "tears": false
+    },
+    "tired": {
+      "eyeOpen": 0.48,
+      "eyeSquint": 0.35,
+      "upperLidAngle": 0.28,
+      "pupilScale": 0.95,
+      "browTilt": 0.22,
+      "browLift": -0.18,
+      "browArch": 0.1,
+      "mouthCurve": -0.3,
+      "mouthOpen": 0.18,
+      "mouthWidth": 0.86,
+      "teeth": false,
+      "smirk": 0,
+      "blush": 0.05,
+      "tension": 0.1,
+      "sweat": false,
+      "tears": false
+    },
+    "determined": {
+      "eyeOpen": 0.88,
+      "eyeSquint": 0.3,
+      "upperLidAngle": -0.42,
+      "pupilScale": 0.92,
+      "browTilt": -0.62,
+      "browLift": -0.22,
+      "browArch": 0.12,
+      "mouthCurve": 0.12,
+      "mouthOpen": 0,
+      "mouthWidth": 1.04,
+      "teeth": false,
+      "smirk": 0.22,
+      "blush": 0.1,
+      "tension": 0.55,
+      "sweat": false,
+      "tears": false
+    },
+    "embarrassed": {
+      "eyeOpen": 0.88,
+      "eyeSquint": 0.32,
+      "upperLidAngle": 0.32,
+      "pupilScale": 1,
+      "browTilt": 0.48,
+      "browLift": 0.38,
+      "browArch": 0.35,
+      "mouthCurve": -0.15,
+      "mouthOpen": 0.16,
+      "mouthWidth": 0.9,
+      "teeth": true,
+      "smirk": 0,
+      "blush": 0.92,
+      "tension": 0.35,
+      "sweat": true,
+      "tears": false
+    },
+    "excited": {
+      "eyeOpen": 1.24,
+      "eyeSquint": 0.15,
+      "upperLidAngle": 0,
+      "pupilScale": 1.18,
+      "browTilt": 0.1,
+      "browLift": 0.78,
+      "browArch": 0.72,
+      "mouthCurve": 0.96,
+      "mouthOpen": 0.76,
+      "mouthWidth": 1.28,
+      "teeth": true,
+      "smirk": 0,
+      "blush": 0.5,
+      "tension": 0,
+      "sweat": false,
+      "tears": false
+    }
+  },
+  "WEATHER_PRESETS": {
+    "monsoon": {
+      "fx": [
+        "rain_splashes",
+        "mist"
+      ],
+      "wind": 4.5,
+      "grade": "midnight_thriller",
+      "rim": "#7dd3fc"
+    },
+    "misty_dawn": {
+      "fx": [
+        "mist",
+        "dust_motes"
+      ],
+      "wind": 1.5,
+      "grade": "warm_storybook",
+      "rim": "#fde68a"
+    },
+    "storm": {
+      "fx": [
+        "rain_splashes",
+        "lightning",
+        "mist"
+      ],
+      "wind": 7,
+      "grade": "midnight_thriller",
+      "rim": "#93c5fd"
+    },
+    "golden_dust": {
+      "fx": [
+        "sunbeams",
+        "dust_motes"
+      ],
+      "wind": 1.2,
+      "grade": "golden_hour",
+      "rim": "#fbbf24"
+    },
+    "snowfall": {
+      "fx": [
+        "snow",
+        "mist"
+      ],
+      "wind": 2.5,
+      "grade": "",
+      "rim": "#e0f2fe"
+    },
+    "clear": {
+      "fx": [],
+      "wind": 1,
+      "grade": "",
+      "rim": ""
+    }
+  },
+  "POSE_PRESETS": {
+    "idle": {
+      "torsoLean": 0,
+      "headTilt": 0,
+      "bobY": 0,
+      "shoulderL": 0.16,
+      "elbowL": -0.2,
+      "shoulderR": 0.18,
+      "elbowR": -0.22,
+      "hipL": 0.02,
+      "kneeL": 0.02,
+      "hipR": -0.02,
+      "kneeR": 0.02,
+      "ampArmR": 0.04,
+      "hand": "open"
+    },
+    "talk_expressive": {
+      "torsoLean": 0.04,
+      "headTilt": -0.04,
+      "bobY": 0,
+      "shoulderL": -0.32,
+      "elbowL": -1.05,
+      "shoulderR": -0.45,
+      "elbowR": -1.15,
+      "hipL": 0.03,
+      "kneeL": 0.02,
+      "hipR": -0.03,
+      "kneeR": 0.02,
+      "ampArmR": 0.22,
+      "hand": "palm_up"
+    },
+    "sitting": {
+      "torsoLean": 0.06,
+      "headTilt": 0,
+      "bobY": 42,
+      "shoulderL": -0.28,
+      "elbowL": -0.95,
+      "shoulderR": -0.3,
+      "elbowR": -0.98,
+      "hipL": -1.42,
+      "kneeL": 1.42,
+      "hipR": -1.42,
+      "kneeR": 1.42,
+      "ampArmR": 0.04,
+      "hand": "open"
+    },
+    "hold_phone": {
+      "torsoLean": 0.03,
+      "headTilt": -0.08,
+      "bobY": 0,
+      "shoulderL": 0.2,
+      "elbowL": -0.24,
+      "shoulderR": -0.58,
+      "elbowR": -2.05,
+      "hipL": 0.02,
+      "kneeL": 0.02,
+      "hipR": -0.03,
+      "kneeR": 0.02,
+      "ampArmR": 0.03,
+      "hand": "hold_grip"
+    },
+    "shock_hands_up": {
+      "torsoLean": -0.08,
+      "headTilt": -0.06,
+      "bobY": -4,
+      "shoulderL": -2.35,
+      "elbowL": -0.55,
+      "shoulderR": -2.35,
+      "elbowR": -0.55,
+      "hipL": 0.08,
+      "kneeL": 0.06,
+      "hipR": -0.08,
+      "kneeR": 0.06,
+      "ampArmR": 0.1,
+      "hand": "wave"
+    },
+    "arms_crossed": {
+      "torsoLean": -0.03,
+      "headTilt": 0.04,
+      "bobY": 0,
+      "shoulderL": -0.42,
+      "elbowL": -1.55,
+      "shoulderR": -0.46,
+      "elbowR": -1.58,
+      "hipL": 0.04,
+      "kneeL": 0.02,
+      "hipR": -0.04,
+      "kneeR": 0.02,
+      "ampArmR": 0.02,
+      "hand": "fist"
+    },
+    "pointing": {
+      "torsoLean": 0.08,
+      "headTilt": -0.02,
+      "bobY": 0,
+      "shoulderL": 0.22,
+      "elbowL": -0.22,
+      "shoulderR": -1.42,
+      "elbowR": -0.1,
+      "hipL": 0.06,
+      "kneeL": 0.04,
+      "hipR": -0.06,
+      "kneeR": 0.02,
+      "ampArmR": 0.04,
+      "hand": "point"
+    },
+    "running": {
+      "torsoLean": 0.22,
+      "headTilt": -0.06,
+      "bobY": -6,
+      "shoulderL": 0.65,
+      "elbowL": -1.25,
+      "shoulderR": -0.85,
+      "elbowR": -1.25,
+      "hipL": -0.55,
+      "kneeL": 0.65,
+      "hipR": 0.52,
+      "kneeR": 0.35,
+      "ampArmR": 0.25,
+      "hand": "fist"
+    },
+    "walk_toward_cam": {
+      "torsoLean": 0,
+      "headTilt": 0,
+      "bobY": 0,
+      "shoulderL": 0.14,
+      "elbowL": -0.26,
+      "shoulderR": 0.14,
+      "elbowR": -0.26,
+      "hipL": 0,
+      "kneeL": 0,
+      "hipR": 0,
+      "kneeR": 0,
+      "ampArmR": 0.04,
+      "hand": "open"
+    },
+    "hands_on_hips": {
+      "torsoLean": -0.05,
+      "headTilt": -0.04,
+      "bobY": 0,
+      "shoulderL": 0.44,
+      "elbowL": -1.18,
+      "shoulderR": 0.44,
+      "elbowR": -1.18,
+      "hipL": -0.08,
+      "kneeL": 0.04,
+      "hipR": 0.08,
+      "kneeR": 0.04,
+      "ampArmR": 0.02,
+      "hand": "fist"
+    },
+    "thinking_chin": {
+      "torsoLean": 0.04,
+      "headTilt": 0.1,
+      "bobY": 0,
+      "shoulderL": -0.34,
+      "elbowL": -1.35,
+      "shoulderR": -0.62,
+      "elbowR": -2.02,
+      "hipL": 0.03,
+      "kneeL": 0.02,
+      "hipR": -0.03,
+      "kneeR": 0.02,
+      "ampArmR": 0.02,
+      "hand": "hold_grip"
+    },
+    "surrender": {
+      "torsoLean": -0.06,
+      "headTilt": 0.04,
+      "bobY": 0,
+      "shoulderL": -2.65,
+      "elbowL": -0.35,
+      "shoulderR": -2.65,
+      "elbowR": -0.35,
+      "hipL": 0.04,
+      "kneeL": 0.04,
+      "hipR": -0.04,
+      "kneeR": 0.04,
+      "ampArmR": 0.04,
+      "hand": "open"
+    },
+    "victory_arms": {
+      "torsoLean": -0.08,
+      "headTilt": -0.1,
+      "bobY": -6,
+      "shoulderL": -2.55,
+      "elbowL": -0.22,
+      "shoulderR": -2.55,
+      "elbowR": -0.22,
+      "hipL": -0.1,
+      "kneeL": 0.06,
+      "hipR": 0.1,
+      "kneeR": 0.06,
+      "ampArmR": 0.08,
+      "hand": "fist"
+    },
+    "shy_clasped": {
+      "torsoLean": 0.08,
+      "headTilt": 0.14,
+      "bobY": 2,
+      "shoulderL": -0.18,
+      "elbowL": -0.95,
+      "shoulderR": -0.18,
+      "elbowR": -0.95,
+      "hipL": 0.04,
+      "kneeL": 0.06,
+      "hipR": -0.04,
+      "kneeR": 0.06,
+      "ampArmR": 0.02,
+      "hand": "namaste"
+    },
+    "kneeling": {
+      "torsoLean": 0.08,
+      "headTilt": -0.06,
+      "bobY": 54,
+      "shoulderL": 0.15,
+      "elbowL": -0.45,
+      "shoulderR": -0.35,
+      "elbowR": -0.85,
+      "hipL": -0.08,
+      "kneeL": 1.52,
+      "hipR": -1.22,
+      "kneeR": 1.26,
+      "ampArmR": 0.02,
+      "hand": "open"
+    },
+    "leaning_cool": {
+      "torsoLean": -0.14,
+      "headTilt": 0.08,
+      "bobY": 4,
+      "shoulderL": -0.38,
+      "elbowL": -1.45,
+      "shoulderR": -0.42,
+      "elbowR": -1.48,
+      "hipL": -0.22,
+      "kneeL": 0.34,
+      "hipR": 0.1,
+      "kneeR": 0.04,
+      "ampArmR": 0.02,
+      "hand": "fist"
+    },
+    "bowing": {
+      "torsoLean": 0.48,
+      "headTilt": 0.24,
+      "bobY": 14,
+      "shoulderL": 0.12,
+      "elbowL": -0.18,
+      "shoulderR": 0.12,
+      "elbowR": -0.18,
+      "hipL": 0.04,
+      "kneeL": 0.04,
+      "hipR": -0.04,
+      "kneeR": 0.04,
+      "ampArmR": 0.02,
+      "hand": "open"
+    },
+    "heroic_pose": {
+      "torsoLean": -0.08,
+      "headTilt": -0.08,
+      "bobY": -2,
+      "shoulderL": 0.42,
+      "elbowL": -1.15,
+      "shoulderR": -1.45,
+      "elbowR": -0.2,
+      "hipL": -0.14,
+      "kneeL": 0.06,
+      "hipR": 0.14,
+      "kneeR": 0.06,
+      "ampArmR": 0.03,
+      "hand": "fist"
+    },
+    "whispering": {
+      "torsoLean": 0.22,
+      "headTilt": 0.08,
+      "bobY": 2,
+      "shoulderL": 0.18,
+      "elbowL": -0.3,
+      "shoulderR": -0.64,
+      "elbowR": -1.95,
+      "hipL": 0.04,
+      "kneeL": 0.06,
+      "hipR": -0.04,
+      "kneeR": 0.04,
+      "ampArmR": 0.03,
+      "hand": "open"
+    },
+    "saluting": {
+      "torsoLean": -0.03,
+      "headTilt": -0.04,
+      "bobY": 0,
+      "shoulderL": 0.12,
+      "elbowL": -0.14,
+      "shoulderR": -1.35,
+      "elbowR": -1.75,
+      "hipL": 0.02,
+      "kneeL": 0.02,
+      "hipR": -0.02,
+      "kneeR": 0.02,
+      "ampArmR": 0.02,
+      "hand": "open"
+    },
+    "fight_guard": {
+      "torsoLean": 0.12,
+      "headTilt": -0.04,
+      "bobY": 8,
+      "shoulderL": -1.05,
+      "elbowL": -1.55,
+      "shoulderR": -0.75,
+      "elbowR": -1.65,
+      "hipL": -0.24,
+      "kneeL": 0.36,
+      "hipR": 0.24,
+      "kneeR": 0.26,
+      "ampArmR": 0.06,
+      "hand": "fist"
+    },
+    "reading_hold": {
+      "torsoLean": 0.06,
+      "headTilt": 0.22,
+      "bobY": 0,
+      "shoulderL": -0.48,
+      "elbowL": -1.25,
+      "shoulderR": -0.48,
+      "elbowR": -1.25,
+      "hipL": 0.02,
+      "kneeL": 0.02,
+      "hipR": -0.02,
+      "kneeR": 0.02,
+      "ampArmR": 0.02,
+      "hand": "open"
+    }
+  },
+  "CINEMA_LOOK_PRESETS": {
+    "motion_comic_cinema": {
+      "grade": "motion_comic_teal_amber",
+      "fx": [
+        "letterbox",
+        "film_scratches",
+        "wet_reflections"
+      ],
+      "bloom": 0.2,
+      "vignette": 0.44,
+      "rim_color": "#7dd3fc",
+      "rim_side": "right",
+      "wind": 1.8
+    },
+    "warm_golden_drama": {
+      "grade": "golden_hour",
+      "fx": [
+        "letterbox",
+        "sunbeams",
+        "dust_motes",
+        "lens_flare",
+        "film_grain"
+      ],
+      "bloom": 0.3,
+      "vignette": 0.34,
+      "rim_color": "#fbbf24",
+      "rim_side": "left",
+      "wind": 1.5
+    },
+    "intimate_indoor_story": {
+      "grade": "warm_amber_intimate",
+      "fx": [
+        "letterbox",
+        "film_grain",
+        "dust_motes"
+      ],
+      "bloom": 0.25,
+      "vignette": 0.42,
+      "rim_color": "#f59e0b",
+      "rim_side": "right",
+      "wind": 0.5
+    },
+    "midnight_rain_thriller": {
+      "grade": "midnight_thriller",
+      "fx": [
+        "letterbox",
+        "rain_splashes",
+        "mist",
+        "film_scratches",
+        "wet_reflections"
+      ],
+      "bloom": 0.15,
+      "vignette": 0.52,
+      "rim_color": "#7dd3fc",
+      "rim_side": "right",
+      "wind": 5
+    },
+    "neo_noir_detective": {
+      "grade": "noir",
+      "fx": [
+        "letterbox",
+        "film_scratches",
+        "rain_splashes"
+      ],
+      "bloom": 0.1,
+      "vignette": 0.58,
+      "rim_color": "#e2e8f0",
+      "rim_side": "left",
+      "wind": 3
+    },
+    "scifi_neon_cinema": {
+      "grade": "sterile_cold",
+      "fx": [
+        "letterbox",
+        "lens_flare",
+        "wet_reflections",
+        "film_grain"
+      ],
+      "bloom": 0.35,
+      "vignette": 0.4,
+      "rim_color": "#38bdf8",
+      "rim_side": "both",
+      "wind": 1.2
+    },
+    "sunny_slice_of_life": {
+      "grade": "warm_storybook",
+      "fx": [
+        "sunbeams",
+        "dust_motes"
+      ],
+      "bloom": 0.2,
+      "vignette": 0.22,
+      "rim_color": "#fde68a",
+      "rim_side": "right",
+      "wind": 1.4
+    }
+  },
+  "VOICE_PRESETS": {
+    "deep_narrator": {
+      "gender": "deep",
+      "pitch": 0.78,
+      "rate": 0.92
+    },
+    "warm_elder": {
+      "gender": "male",
+      "pitch": 0.85,
+      "rate": 0.88
+    },
+    "young_hero": {
+      "gender": "male",
+      "pitch": 1.02,
+      "rate": 1.04
+    },
+    "expressive_female": {
+      "gender": "female",
+      "pitch": 1.1,
+      "rate": 1
+    },
+    "child_bright": {
+      "gender": "child",
+      "pitch": 1.38,
+      "rate": 1.08
+    },
+    "suspense_whisper": {
+      "gender": "deep",
+      "pitch": 0.72,
+      "rate": 0.82
+    }
+  }
+}

@@ -1,0 +1,1592 @@
+{
+  "meta": {
+    "title": "काला पहाड़ मोड़ — Motion-Comic Cinema Demo",
+    "aspect": "16:9",
+    "greenScreen": false,
+    "render_style": "motion_comic_cinema"
+  },
+  "palettes": {
+    "midnight_fog": {
+      "sky": [
+        "#060a14",
+        "#101e2e",
+        "#1e3645"
+      ],
+      "rimCool": "#7fc5c0",
+      "rimWarm": "#f4c86a",
+      "tint": "rgba(12,26,38,0.18)",
+      "vignette": 0.42
+    },
+    "warm_room": {
+      "sky": [
+        "#161926",
+        "#232a3d",
+        "#2c344a"
+      ],
+      "rimCool": "#82a6d4",
+      "rimWarm": "#f5be64",
+      "tint": "rgba(28,18,12,0.12)",
+      "vignette": 0.32
+    }
+  },
+  "scenes": {
+    "night_room": {
+      "floorY": 860,
+      "floorGrad": [
+        "#29221d",
+        "#14100d"
+      ],
+      "bg": [
+        {
+          "type": "rect",
+          "x": 140,
+          "y": 170,
+          "w": 380,
+          "h": 290,
+          "fill": "#0a1426",
+          "stroke": "#3b2a1e",
+          "lw": 10
+        },
+        {
+          "type": "circle",
+          "x": 420,
+          "y": 245,
+          "r": 30,
+          "fill": "#dbeafe",
+          "alpha": 0.85
+        },
+        {
+          "type": "rect",
+          "x": 1320,
+          "y": 290,
+          "w": 320,
+          "h": 570,
+          "fill": "#523626",
+          "stroke": "#1c120b",
+          "lw": 6
+        },
+        {
+          "type": "circle",
+          "x": 1595,
+          "y": 585,
+          "r": 10,
+          "fill": "#e0b052"
+        },
+        {
+          "type": "line",
+          "x1": 920,
+          "y1": 0,
+          "x2": 920,
+          "y2": 190,
+          "stroke": "#0b0d12",
+          "lw": 5
+        },
+        {
+          "type": "poly",
+          "pts": [
+            [
+              855,
+              250
+            ],
+            [
+              985,
+              250
+            ],
+            [
+              955,
+              190
+            ],
+            [
+              885,
+              190
+            ]
+          ],
+          "fill": "#e8b661",
+          "stroke": "#0b0d12",
+          "lw": 4
+        },
+        {
+          "type": "glow",
+          "x": 920,
+          "y": 255,
+          "r": 340,
+          "color": "#f6c86e",
+          "alpha": 0.24,
+          "anim": {
+            "prop": "alpha",
+            "amp": 0.05,
+            "freq": 5
+          }
+        }
+      ],
+      "fg": [
+        {
+          "type": "rect",
+          "x": 0,
+          "y": 0,
+          "w": 90,
+          "h": 1080,
+          "fill": "#05070c",
+          "alpha": 0.4
+        }
+      ],
+      "angles": {
+        "ots": {
+          "floorY": 880,
+          "floorGrad": [
+            "#241d19",
+            "#100d0b"
+          ],
+          "bg": [
+            {
+              "type": "rect",
+              "x": 0,
+              "y": 0,
+              "w": 1920,
+              "h": 880,
+              "fill": "#181d2b"
+            },
+            {
+              "type": "rect",
+              "x": 180,
+              "y": 220,
+              "w": 460,
+              "h": 520,
+              "fill": "#38251a",
+              "stroke": "#170e09",
+              "lw": 6
+            },
+            {
+              "type": "repeat",
+              "count": 4,
+              "startX": 205,
+              "stepX": 105,
+              "template": {
+                "type": "rect",
+                "x": 0,
+                "y": 260,
+                "w": 80,
+                "h": 110,
+                "fill": "#5a3a29",
+                "stroke": "#170e09",
+                "lw": 3
+              }
+            },
+            {
+              "type": "circle",
+              "x": 1420,
+              "y": 270,
+              "r": 78,
+              "fill": "#e6dcc8",
+              "stroke": "#3b2618",
+              "lw": 10
+            },
+            {
+              "type": "line",
+              "x1": 1420,
+              "y1": 270,
+              "x2": 1420,
+              "y2": 215,
+              "stroke": "#111827",
+              "lw": 6
+            },
+            {
+              "type": "line",
+              "x1": 1420,
+              "y1": 270,
+              "x2": 1465,
+              "y2": 285,
+              "stroke": "#111827",
+              "lw": 5
+            },
+            {
+              "type": "glow",
+              "x": 960,
+              "y": 180,
+              "r": 460,
+              "color": "#f6c86e",
+              "alpha": 0.22
+            }
+          ],
+          "fg": []
+        }
+      }
+    },
+    "misty_highway": {
+      "floorY": 860,
+      "floorGrad": [
+        "#1b2029",
+        "#0c0f14"
+      ],
+      "bg": [
+        {
+          "type": "circle",
+          "x": 1560,
+          "y": 185,
+          "r": 54,
+          "fill": "#e0eeff",
+          "alpha": 0.9
+        },
+        {
+          "type": "glow",
+          "x": 1560,
+          "y": 185,
+          "r": 170,
+          "color": "#7db2de",
+          "alpha": 0.22
+        },
+        {
+          "type": "repeat",
+          "count": 16,
+          "startX": 0,
+          "stepX": 130,
+          "template": {
+            "type": "poly",
+            "pts": [
+              [
+                -55,
+                860
+              ],
+              [
+                0,
+                480
+              ],
+              [
+                55,
+                860
+              ]
+            ],
+            "fill": "#09121e"
+          },
+          "varY": 130
+        },
+        {
+          "type": "rect",
+          "x": 420,
+          "y": 240,
+          "w": 16,
+          "h": 620,
+          "fill": "#232c3b",
+          "stroke": "#090c12",
+          "lw": 3
+        },
+        {
+          "type": "glow",
+          "x": 430,
+          "y": 250,
+          "r": 310,
+          "color": "#f5ca72",
+          "alpha": 0.3,
+          "anim": {
+            "prop": "flicker",
+            "freq": 18
+          }
+        },
+        {
+          "type": "round_rect",
+          "x": 1180,
+          "y": 650,
+          "w": 330,
+          "h": 78,
+          "r": 10,
+          "fill": "#1e2633",
+          "stroke": "#d9b562",
+          "lw": 4
+        },
+        {
+          "type": "text",
+          "x": 1345,
+          "y": 698,
+          "text": "काला पहाड़ मोड़",
+          "color": "#f8e6aa",
+          "size": 28
+        },
+        {
+          "type": "dashed_line",
+          "x1": 0,
+          "y1": 965,
+          "x2": 1920,
+          "y2": 965,
+          "stroke": "#d6c489",
+          "lw": 7,
+          "alpha": 0.6
+        },
+        {
+          "type": "ellipse",
+          "x": 600,
+          "y": 840,
+          "rx": 520,
+          "ry": 80,
+          "fill": "#b8d0e4",
+          "alpha": 0.11,
+          "anim": {
+            "prop": "x",
+            "speed": 45,
+            "wrapW": 2200
+          }
+        }
+      ],
+      "fg": [
+        {
+          "type": "repeat",
+          "count": 40,
+          "startX": 0,
+          "stepX": 52,
+          "template": {
+            "type": "line",
+            "x1": 0,
+            "y1": 0,
+            "x2": -12,
+            "y2": 40,
+            "stroke": "#a8cff0",
+            "lw": 2,
+            "alpha": 0.35
+          },
+          "anim": {
+            "prop": "rain",
+            "speed": 680
+          }
+        }
+      ]
+    },
+    "bus_cabin": {
+      "floorY": 880,
+      "floorGrad": [
+        "#1a1e24",
+        "#0b0d12"
+      ],
+      "bg": [
+        {
+          "type": "rect",
+          "x": 0,
+          "y": 0,
+          "w": 1920,
+          "h": 520,
+          "fill": "#060e1a"
+        },
+        {
+          "type": "repeat",
+          "count": 9,
+          "startX": 100,
+          "stepX": 220,
+          "template": {
+            "type": "poly",
+            "pts": [
+              [
+                -55,
+                510
+              ],
+              [
+                0,
+                210
+              ],
+              [
+                55,
+                510
+              ]
+            ],
+            "fill": "#0d1b2a"
+          },
+          "anim": {
+            "prop": "x",
+            "speed": 210,
+            "wrapW": 2000
+          }
+        },
+        {
+          "type": "repeat",
+          "count": 4,
+          "startX": 200,
+          "stepX": 500,
+          "template": {
+            "type": "glow",
+            "x": 0,
+            "y": 260,
+            "r": 140,
+            "color": "#fbbf24",
+            "alpha": 0.18
+          },
+          "anim": {
+            "prop": "x",
+            "speed": 300,
+            "wrapW": 2100
+          }
+        },
+        {
+          "type": "rect",
+          "x": 0,
+          "y": 0,
+          "w": 1920,
+          "h": 148,
+          "fill": "#141b26",
+          "stroke": "#090d14",
+          "lw": 4
+        },
+        {
+          "type": "rect",
+          "x": 0,
+          "y": 492,
+          "w": 1920,
+          "h": 390,
+          "fill": "#18202c",
+          "stroke": "#0a0e16",
+          "lw": 5
+        },
+        {
+          "type": "rect",
+          "x": 0,
+          "y": 145,
+          "w": 105,
+          "h": 355,
+          "fill": "#141b26"
+        },
+        {
+          "type": "rect",
+          "x": 645,
+          "y": 145,
+          "w": 58,
+          "h": 355,
+          "fill": "#141b26",
+          "stroke": "#090d14",
+          "lw": 4
+        },
+        {
+          "type": "rect",
+          "x": 1235,
+          "y": 145,
+          "w": 58,
+          "h": 355,
+          "fill": "#141b26",
+          "stroke": "#090d14",
+          "lw": 4
+        },
+        {
+          "type": "rect",
+          "x": 1820,
+          "y": 145,
+          "w": 105,
+          "h": 355,
+          "fill": "#141b26"
+        },
+        {
+          "type": "line",
+          "x1": 105,
+          "y1": 492,
+          "x2": 1820,
+          "y2": 492,
+          "stroke": "#334155",
+          "lw": 8
+        },
+        {
+          "type": "round_rect",
+          "x": 650,
+          "y": 32,
+          "w": 620,
+          "h": 20,
+          "r": 9,
+          "fill": "#d1fae5",
+          "stroke": "#475569",
+          "lw": 3
+        },
+        {
+          "type": "glow",
+          "x": 960,
+          "y": 58,
+          "r": 440,
+          "color": "#99f6e4",
+          "alpha": 0.22,
+          "anim": {
+            "prop": "flicker",
+            "freq": 14
+          }
+        },
+        {
+          "type": "line",
+          "x1": 40,
+          "y1": 112,
+          "x2": 1880,
+          "y2": 112,
+          "stroke": "#64748b",
+          "lw": 7
+        },
+        {
+          "type": "repeat",
+          "count": 5,
+          "startX": 280,
+          "stepX": 340,
+          "template": {
+            "type": "line",
+            "x1": 0,
+            "y1": 112,
+            "x2": 0,
+            "y2": 205,
+            "stroke": "#475569",
+            "lw": 5
+          }
+        },
+        {
+          "type": "repeat",
+          "count": 5,
+          "startX": 280,
+          "stepX": 340,
+          "template": {
+            "type": "circle",
+            "x": 0,
+            "y": 215,
+            "r": 16,
+            "fill": "none",
+            "stroke": "#94a3b8",
+            "lw": 5
+          }
+        },
+        {
+          "type": "repeat",
+          "count": 3,
+          "startX": 290,
+          "stepX": 520,
+          "template": {
+            "type": "round_rect",
+            "x": 0,
+            "y": 455,
+            "w": 220,
+            "h": 120,
+            "r": 28,
+            "fill": "#3b1d20",
+            "stroke": "#090b10",
+            "lw": 5
+          }
+        },
+        {
+          "type": "repeat",
+          "count": 3,
+          "startX": 235,
+          "stepX": 520,
+          "template": {
+            "type": "round_rect",
+            "x": 0,
+            "y": 560,
+            "w": 330,
+            "h": 325,
+            "r": 30,
+            "fill": "#4a2427",
+            "stroke": "#090b10",
+            "lw": 5
+          }
+        }
+      ],
+      "fg": [],
+      "angles": {
+        "ots": {
+          "floorY": 880,
+          "floorGrad": [
+            "#161a21",
+            "#090b10"
+          ],
+          "bg": [
+            {
+              "type": "rect",
+              "x": 0,
+              "y": 0,
+              "w": 1920,
+              "h": 520,
+              "fill": "#050c18"
+            },
+            {
+              "type": "repeat",
+              "count": 9,
+              "startX": 160,
+              "stepX": 210,
+              "template": {
+                "type": "poly",
+                "pts": [
+                  [
+                    -55,
+                    510
+                  ],
+                  [
+                    0,
+                    200
+                  ],
+                  [
+                    55,
+                    510
+                  ]
+                ],
+                "fill": "#0c1928"
+              },
+              "anim": {
+                "prop": "x",
+                "speed": 200,
+                "wrapW": 1950
+              }
+            },
+            {
+              "type": "repeat",
+              "count": 3,
+              "startX": 260,
+              "stepX": 620,
+              "template": {
+                "type": "glow",
+                "x": 0,
+                "y": 250,
+                "r": 155,
+                "color": "#fbbf24",
+                "alpha": 0.2
+              },
+              "anim": {
+                "prop": "x",
+                "speed": 310,
+                "wrapW": 1980
+              }
+            },
+            {
+              "type": "rect",
+              "x": 0,
+              "y": 0,
+              "w": 1920,
+              "h": 138,
+              "fill": "#131924",
+              "stroke": "#090d14",
+              "lw": 4
+            },
+            {
+              "type": "rect",
+              "x": 0,
+              "y": 495,
+              "w": 1920,
+              "h": 390,
+              "fill": "#171e2b",
+              "stroke": "#090d14",
+              "lw": 5
+            },
+            {
+              "type": "rect",
+              "x": 0,
+              "y": 135,
+              "w": 125,
+              "h": 365,
+              "fill": "#131924"
+            },
+            {
+              "type": "rect",
+              "x": 925,
+              "y": 135,
+              "w": 54,
+              "h": 365,
+              "fill": "#131924",
+              "stroke": "#090d14",
+              "lw": 4
+            },
+            {
+              "type": "rect",
+              "x": 1795,
+              "y": 135,
+              "w": 125,
+              "h": 365,
+              "fill": "#131924"
+            },
+            {
+              "type": "line",
+              "x1": 125,
+              "y1": 495,
+              "x2": 1795,
+              "y2": 495,
+              "stroke": "#334155",
+              "lw": 8
+            },
+            {
+              "type": "glow",
+              "x": 960,
+              "y": 78,
+              "r": 380,
+              "color": "#99f6e4",
+              "alpha": 0.2,
+              "anim": {
+                "prop": "flicker",
+                "freq": 14
+              }
+            },
+            {
+              "type": "line",
+              "x1": 60,
+              "y1": 108,
+              "x2": 1860,
+              "y2": 108,
+              "stroke": "#64748b",
+              "lw": 7
+            },
+            {
+              "type": "round_rect",
+              "x": 1055,
+              "y": 465,
+              "w": 235,
+              "h": 120,
+              "r": 28,
+              "fill": "#381b1e",
+              "stroke": "#090b10",
+              "lw": 5
+            },
+            {
+              "type": "round_rect",
+              "x": 990,
+              "y": 565,
+              "w": 365,
+              "h": 320,
+              "r": 30,
+              "fill": "#462225",
+              "stroke": "#090b10",
+              "lw": 5
+            }
+          ],
+          "fg": []
+        }
+      }
+    }
+  },
+  "actors": {
+    "aditya": {
+      "name": "आदित्य",
+      "scale": 1.08,
+      "build": "athletic",
+      "render_style": "motion_comic_cinema",
+      "proportions": "realistic_7.5",
+      "eye_style": "realistic_almond",
+      "face_shape": "oval",
+      "nose_style": "comic_ink",
+      "hairStyle": "pompadour",
+      "outfit": "shirt",
+      "beardStyle": "stubble",
+      "footwear": "boots",
+      "skin": "#cf8f6b",
+      "hair": "#1e1410",
+      "primary": "#9c8756",
+      "secondary": "#3a352c",
+      "accent": "#e2d5b5",
+      "shoeColor": "#181512",
+      "eyeColor": "#ffffff",
+      "irisColor": "#4a2e1b",
+      "pupilColor": "#0e0b0a",
+      "lipColor": "#bc6f60",
+      "attachments": [
+        {
+          "bone": "handR",
+          "type": "round_rect",
+          "x": -3,
+          "y": 2,
+          "w": 12,
+          "h": 23,
+          "r": 3,
+          "fill": "#0f172a",
+          "stroke": "#38bdf8",
+          "lw": 1.8
+        }
+      ]
+    },
+    "meera": {
+      "name": "मीरा",
+      "scale": 1.02,
+      "build": "feminine",
+      "render_style": "motion_comic_cinema",
+      "proportions": "realistic_7.5",
+      "eye_style": "realistic_almond",
+      "face_shape": "oval",
+      "nose_style": "comic_ink",
+      "hairStyle": "sleek_straight",
+      "outfit": "saree",
+      "footwear": "heels",
+      "skin": "#dca07c",
+      "hair": "#1a1210",
+      "primary": "#a8384e",
+      "secondary": "#261c28",
+      "accent": "#eab354",
+      "shoeColor": "#38161f",
+      "eyeColor": "#ffffff",
+      "irisColor": "#422719",
+      "pupilColor": "#0c0908",
+      "lipColor": "#ce616d",
+      "accessories": [
+        "bindi",
+        "jhumka"
+      ],
+      "attachments": []
+    },
+    "stranger": {
+      "name": "अजनबी साया",
+      "scale": 1.1,
+      "build": "broad",
+      "render_style": "motion_comic_cinema",
+      "proportions": "realistic_7.5",
+      "eye_style": "realistic_almond",
+      "face_shape": "square_strong",
+      "nose_style": "comic_ink",
+      "hairStyle": "hooded",
+      "outfit": "hoodie",
+      "facialHair": "beard",
+      "skin": "#a8b3be",
+      "hair": "#0d1118",
+      "primary": "#323b47",
+      "secondary": "#1a1f26",
+      "accent": "#12161c",
+      "shoeColor": "#0c0e12",
+      "eyeColor": "#fef2f2",
+      "irisColor": "#dc2626",
+      "pupilColor": "#450a0a",
+      "lipColor": "#6e656a",
+      "attachments": [
+        {
+          "bone": "handR",
+          "type": "rect",
+          "x": -9,
+          "y": 4,
+          "w": 18,
+          "h": 24,
+          "fill": "#f59e0b",
+          "stroke": "#0b0d12",
+          "lw": 2.2
+        },
+        {
+          "bone": "handR",
+          "type": "glow",
+          "x": 0,
+          "y": 16,
+          "r": 58,
+          "color": "#f6c563",
+          "alpha": 0.34
+        }
+      ]
+    }
+  },
+  "expressions": {
+    "neutral": {
+      "eyeOpen": 1,
+      "eyeSquint": 0,
+      "upperLidAngle": 0,
+      "pupilScale": 1,
+      "browTilt": 0,
+      "browLift": 0,
+      "browArch": 0.15,
+      "mouthCurve": 0.1,
+      "mouthOpen": 0,
+      "mouthWidth": 1,
+      "teeth": false,
+      "smirk": 0,
+      "blush": 0.12,
+      "tension": 0,
+      "sweat": false,
+      "tears": false
+    },
+    "happy": {
+      "eyeOpen": 0.92,
+      "eyeSquint": 0.55,
+      "upperLidAngle": 0,
+      "pupilScale": 1.1,
+      "browTilt": 0.15,
+      "browLift": 0.35,
+      "browArch": 0.45,
+      "mouthCurve": 0.9,
+      "mouthOpen": 0.48,
+      "mouthWidth": 1.25,
+      "teeth": true,
+      "smirk": 0,
+      "blush": 0.55,
+      "tension": 0,
+      "sweat": false,
+      "tears": false
+    },
+    "amused": {
+      "eyeOpen": 0.85,
+      "eyeSquint": 0.4,
+      "upperLidAngle": 0.05,
+      "pupilScale": 1,
+      "browTilt": 0.1,
+      "browLift": 0.3,
+      "browArch": 0.65,
+      "mouthCurve": 0.65,
+      "mouthOpen": 0.12,
+      "mouthWidth": 1.12,
+      "teeth": false,
+      "smirk": 0.65,
+      "blush": 0.35,
+      "tension": 0,
+      "sweat": false,
+      "tears": false
+    },
+    "angry": {
+      "eyeOpen": 0.82,
+      "eyeSquint": 0.45,
+      "upperLidAngle": -0.7,
+      "pupilScale": 0.85,
+      "browTilt": -0.95,
+      "browLift": -0.5,
+      "browArch": 0.1,
+      "mouthCurve": -0.75,
+      "mouthOpen": 0.42,
+      "mouthWidth": 1.15,
+      "teeth": true,
+      "smirk": 0,
+      "blush": 0.25,
+      "tension": 0.9,
+      "sweat": false,
+      "tears": false
+    },
+    "sad": {
+      "eyeOpen": 0.78,
+      "eyeSquint": 0.2,
+      "upperLidAngle": 0.55,
+      "pupilScale": 1.05,
+      "browTilt": 0.75,
+      "browLift": 0.25,
+      "browArch": 0.2,
+      "mouthCurve": -0.7,
+      "mouthOpen": 0.08,
+      "mouthWidth": 0.88,
+      "teeth": false,
+      "smirk": 0,
+      "blush": 0.18,
+      "tension": 0.2,
+      "sweat": false,
+      "tears": true
+    },
+    "fear": {
+      "eyeOpen": 1.28,
+      "eyeSquint": 0,
+      "upperLidAngle": 0.35,
+      "pupilScale": 0.55,
+      "browTilt": 0.65,
+      "browLift": 0.85,
+      "browArch": 0.55,
+      "mouthCurve": -0.6,
+      "mouthOpen": 0.62,
+      "mouthWidth": 0.92,
+      "teeth": true,
+      "smirk": 0,
+      "blush": 0,
+      "tension": 0.75,
+      "sweat": true,
+      "tears": false
+    },
+    "surprised": {
+      "eyeOpen": 1.32,
+      "eyeSquint": 0,
+      "upperLidAngle": 0,
+      "pupilScale": 0.78,
+      "browTilt": 0,
+      "browLift": 0.95,
+      "browArch": 0.75,
+      "mouthCurve": 0,
+      "mouthOpen": 0.78,
+      "mouthWidth": 0.65,
+      "teeth": false,
+      "smirk": 0,
+      "blush": 0.15,
+      "tension": 0.15,
+      "sweat": false,
+      "tears": false
+    },
+    "eerie": {
+      "eyeOpen": 1.15,
+      "eyeSquint": 0.15,
+      "upperLidAngle": -0.25,
+      "pupilScale": 0.62,
+      "browTilt": -0.35,
+      "browLift": 0.45,
+      "browArch": 0.6,
+      "mouthCurve": 0.95,
+      "mouthOpen": 0.22,
+      "mouthWidth": 1.35,
+      "teeth": true,
+      "smirk": 0.25,
+      "blush": 0,
+      "tension": 0.5,
+      "sweat": false,
+      "tears": false
+    }
+  },
+  "motions": {
+    "phone_call": {
+      "torsoLean": 0.03,
+      "headTilt": -0.06,
+      "bobY": 0,
+      "bobAmp": 2.2,
+      "freq": 3,
+      "shoulderL": 0.22,
+      "elbowL": -0.28,
+      "shoulderR": -0.55,
+      "elbowR": -2.05,
+      "hipL": 0.03,
+      "kneeL": 0.02,
+      "hipR": -0.04,
+      "kneeR": 0.03,
+      "ampArmR": 0.03,
+      "shiver": 0,
+      "hand_pose": "hold_grip"
+    },
+    "stand_gentle": {
+      "torsoLean": -0.02,
+      "headTilt": 0.05,
+      "bobY": 0,
+      "bobAmp": 1.8,
+      "freq": 2.6,
+      "shoulderL": 0.18,
+      "elbowL": -0.24,
+      "shoulderR": 0.28,
+      "elbowR": -0.62,
+      "hipL": 0.02,
+      "kneeL": 0.02,
+      "hipR": -0.03,
+      "kneeR": 0.02,
+      "ampArmR": 0.05,
+      "shiver": 0
+    },
+    "eerie_wave": {
+      "torsoLean": 0.06,
+      "headTilt": 0.1,
+      "bobY": 0,
+      "bobAmp": 2,
+      "freq": 5.2,
+      "shoulderL": 0.22,
+      "elbowL": -0.22,
+      "shoulderR": -2.15,
+      "elbowR": -0.38,
+      "hipL": 0.04,
+      "kneeL": 0.02,
+      "hipR": -0.04,
+      "kneeR": 0.02,
+      "ampArmR": 0.3,
+      "shiver": 0
+    },
+    "sit_tense": {
+      "torsoLean": 0.08,
+      "headTilt": -0.05,
+      "bobY": 42,
+      "bobAmp": 1.6,
+      "freq": 4.2,
+      "shoulderL": -0.35,
+      "elbowL": -1.05,
+      "shoulderR": -0.35,
+      "elbowR": -1.05,
+      "hipL": -1.42,
+      "kneeL": 1.42,
+      "hipR": -1.42,
+      "kneeR": 1.42,
+      "ampArmR": 0.03,
+      "shiver": 2.2
+    },
+    "sit_creep": {
+      "torsoLean": 0.14,
+      "headTilt": 0.14,
+      "bobY": 42,
+      "bobAmp": 1.4,
+      "freq": 2.6,
+      "shoulderL": -0.22,
+      "elbowL": -0.82,
+      "shoulderR": -0.92,
+      "elbowR": -0.45,
+      "hipL": -1.42,
+      "kneeL": 1.42,
+      "hipR": -1.42,
+      "kneeR": 1.42,
+      "ampArmR": 0.14,
+      "shiver": 0
+    }
+  },
+  "sounds": {
+    "bgm": {
+      "santoor_mystery": {
+        "tempoSec": 0.34,
+        "instrument": "santoor",
+        "padInstrument": "tanpura",
+        "percussion": "tabla",
+        "chords": [
+          [
+            130.81,
+            196,
+            261.63
+          ],
+          [
+            130.81,
+            196,
+            311.13
+          ],
+          [
+            116.54,
+            174.61,
+            261.63
+          ],
+          [
+            130.81,
+            196,
+            261.63
+          ]
+        ],
+        "melody": [
+          523.25,
+          622.25,
+          783.99,
+          0,
+          698.46,
+          622.25,
+          587.33,
+          523.25,
+          466.16,
+          523.25,
+          622.25,
+          0,
+          587.33,
+          523.25,
+          392,
+          0
+        ]
+      },
+      "dread_piano": {
+        "tempoSec": 0.44,
+        "instrument": "piano",
+        "padInstrument": "strings",
+        "percussion": "heartbeat",
+        "chords": [
+          [
+            110,
+            164.81,
+            220,
+            261.63
+          ],
+          [
+            87.31,
+            130.81,
+            174.61,
+            220
+          ],
+          [
+            98,
+            146.83,
+            196,
+            246.94
+          ],
+          [
+            82.41,
+            123.47,
+            164.81,
+            207.65
+          ]
+        ],
+        "melody": [
+          659.25,
+          0,
+          587.33,
+          523.25,
+          493.88,
+          0,
+          440,
+          0,
+          523.25,
+          0,
+          493.88,
+          440,
+          392,
+          0,
+          329.63,
+          0
+        ]
+      },
+      "bansuri_emotional": {
+        "tempoSec": 0.48,
+        "instrument": "bansuri",
+        "padInstrument": "guitar",
+        "percussion": "tabla",
+        "chords": [
+          [
+            146.83,
+            220,
+            293.66,
+            349.23
+          ],
+          [
+            116.54,
+            174.61,
+            233.08,
+            293.66
+          ],
+          [
+            130.81,
+            196,
+            261.63,
+            329.63
+          ],
+          [
+            110,
+            164.81,
+            220,
+            277.18
+          ]
+        ],
+        "melody": [
+          587.33,
+          659.25,
+          698.46,
+          0,
+          880,
+          783.99,
+          698.46,
+          659.25,
+          587.33,
+          0,
+          523.25,
+          587.33,
+          659.25,
+          0,
+          587.33,
+          0
+        ]
+      }
+    },
+    "ambience": {
+      "quiet_room": {
+        "filter": "lowpass",
+        "freq": 210,
+        "q": 1.2,
+        "vol": 0.03
+      },
+      "highway_wind": {
+        "filter": "bandpass",
+        "freq": 520,
+        "q": 2,
+        "vol": 0.075
+      },
+      "bus_engine": {
+        "filter": "lowpass",
+        "freq": 125,
+        "q": 1.1,
+        "vol": 0.11
+      }
+    },
+    "sfx": {
+      "phone_ping": {
+        "layers": [
+          {
+            "kind": "tone",
+            "wave": "sine",
+            "freq0": 880,
+            "freq1": 880,
+            "dur": 0.18,
+            "vol": 0.22,
+            "delay": 0,
+            "repeat": 2,
+            "interval": 0.25
+          }
+        ]
+      },
+      "horn_blast": {
+        "layers": [
+          {
+            "kind": "tone",
+            "wave": "sawtooth",
+            "freq0": 233,
+            "freq1": 222,
+            "dur": 0.55,
+            "vol": 0.18,
+            "delay": 0
+          },
+          {
+            "kind": "tone",
+            "wave": "sawtooth",
+            "freq0": 293,
+            "freq1": 282,
+            "dur": 0.55,
+            "vol": 0.14,
+            "delay": 0
+          }
+        ]
+      },
+      "deep_heartbeat": {
+        "layers": [
+          {
+            "kind": "tone",
+            "wave": "sine",
+            "freq0": 66,
+            "freq1": 32,
+            "dur": 0.2,
+            "vol": 0.42,
+            "delay": 0,
+            "repeat": 2,
+            "interval": 0.26
+          }
+        ]
+      }
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "scene": "night_room",
+      "palette": "warm_room",
+      "duration": 4,
+      "transition_in": "cut",
+      "grade": "motion_comic_teal_amber",
+      "bloom": 0.22,
+      "vignette": 0.44,
+      "rim_side": "right",
+      "rim_color": "#f59e0b",
+      "fx": [
+        "letterbox",
+        "film_scratches",
+        "dust_motes"
+      ],
+      "camera": {
+        "shot_type": "wide",
+        "focus": "aditya",
+        "zoom0": 1,
+        "zoom1": 1.08,
+        "x0": 0,
+        "x1": 0,
+        "y0": 0,
+        "y1": -8,
+        "shake": 0,
+        "shake_mode": "slow_push"
+      },
+      "bgm": "santoor_mystery",
+      "ambience": "quiet_room",
+      "sfx_cues": [
+        {
+          "at": 0.15,
+          "id": "phone_ping"
+        }
+      ],
+      "speaker": "नैरेटर",
+      "voice_profile": "calm suspenseful Hindi male",
+      "tts_text": "दिसंबर की उस सर्द रात साढ़े दस बजे, आदित्य के कमरे में अचानक माँ का फोन बजा।",
+      "caption": "रात 10:30 बजे — आदित्य के कमरे में अचानक 'माँ' का फोन बजा।",
+      "cast": [
+        {
+          "actor": "aditya",
+          "x": 0.26,
+          "x1": 0.27,
+          "y": 0.81,
+          "view": "front",
+          "facing": 1,
+          "motion": "phone_call",
+          "expression": "fear",
+          "talking": true,
+          "beats": []
+        },
+        {
+          "actor": "meera",
+          "x": 0.44,
+          "x1": 0.44,
+          "y": 0.81,
+          "view": "three_quarter",
+          "facing": 1,
+          "motion": "stand_gentle",
+          "expression": "sad",
+          "talking": false,
+          "beats": []
+        },
+        {
+          "actor": "aditya",
+          "x": 0.61,
+          "x1": 0.61,
+          "y": 0.81,
+          "view": "side",
+          "facing": -1,
+          "motion": "stand_gentle",
+          "expression": "angry",
+          "talking": false,
+          "beats": []
+        },
+        {
+          "actor": "meera",
+          "x": 0.77,
+          "x1": 0.77,
+          "y": 0.81,
+          "view": "back",
+          "facing": 1,
+          "motion": "stand_gentle",
+          "expression": "neutral",
+          "talking": false,
+          "beats": []
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "scene": "misty_highway",
+      "palette": "midnight_fog",
+      "duration": 4.2,
+      "transition_in": "dissolve",
+      "grade": "midnight_thriller",
+      "bloom": 0.18,
+      "vignette": 0.44,
+      "rim_side": "left",
+      "rim_color": "#7dd3fc",
+      "light_event": "headlight_sweep",
+      "frame_overlay": "car_windshield",
+      "fx": [
+        "letterbox",
+        "rain_splashes",
+        "mist",
+        "film_scratches",
+        "wet_reflections"
+      ],
+      "camera": {
+        "shot_type": "pov",
+        "focus": "",
+        "zoom0": 1,
+        "zoom1": 1.08,
+        "x0": 0,
+        "x1": 0,
+        "y0": 0,
+        "y1": 0,
+        "shake": 0,
+        "shake_mode": "slow_push"
+      },
+      "bgm": "dread_piano",
+      "ambience": "highway_wind",
+      "sfx_cues": [
+        {
+          "at": 0.3,
+          "id": "horn_blast"
+        }
+      ],
+      "speaker": "कंडक्टर",
+      "voice_profile": "urgent raspy",
+      "tts_text": "उस्ताद, गाड़ी तेज़ भगाओ! आगे काला पहाड़ मोड़ आने वाला है, आज अमावस की रात है।",
+      "caption": "आगे काला पहाड़ मोड़ है उस्ताद — आज अमावस की रात है!",
+      "cast": [
+        {
+          "actor": "stranger",
+          "x": 0.72,
+          "x1": 0.68,
+          "y": 0.81,
+          "facing": -1,
+          "motion": "eerie_wave",
+          "expression": "eerie",
+          "talking": false,
+          "tears": false,
+          "beats": []
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "scene": "bus_cabin",
+      "palette": "midnight_fog",
+      "duration": 4.3,
+      "transition_in": "cut",
+      "grade": "motion_comic_teal_amber",
+      "bloom": 0.16,
+      "vignette": 0.48,
+      "rim_side": "left",
+      "rim_color": "#7dd3fc",
+      "fx": [
+        "letterbox",
+        "film_scratches"
+      ],
+      "camera": {
+        "shot_type": "ots",
+        "focus": "stranger",
+        "zoom0": 1,
+        "zoom1": 1.06,
+        "x0": 0,
+        "x1": 0,
+        "y0": 0,
+        "y1": 0,
+        "shake": 0,
+        "shake_mode": "slow_push"
+      },
+      "bgm": "dread_piano",
+      "ambience": "bus_engine",
+      "sfx_cues": [
+        {
+          "at": 0.2,
+          "id": "deep_heartbeat"
+        }
+      ],
+      "speaker": "अजनबी",
+      "voice_profile": "heavy cracked whisper",
+      "tts_text": "भाई... रात बहुत हो गई है। बस थोड़ी दूर साथ चल दोगे क्या?",
+      "caption": "भाई... रात बहुत हो गई है। बस थोड़ी दूर साथ चल दोगे क्या?",
+      "cast": [
+        {
+          "actor": "aditya",
+          "x": 0.32,
+          "x1": 0.32,
+          "y": 0.79,
+          "view": "back",
+          "facing": 1,
+          "motion": "sit_tense",
+          "expression": "fear",
+          "talking": false,
+          "tears": true,
+          "beats": []
+        },
+        {
+          "actor": "stranger",
+          "x": 0.62,
+          "x1": 0.62,
+          "y": 0.79,
+          "view": "front",
+          "facing": -1,
+          "motion": "sit_creep",
+          "expression": "eerie",
+          "talking": true,
+          "tears": false,
+          "beats": []
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "scene": "night_room",
+      "palette": "warm_room",
+      "duration": 3.5,
+      "transition_in": "cut",
+      "grade": "motion_comic_teal_amber",
+      "bloom": 0.2,
+      "vignette": 0.46,
+      "rim_side": "right",
+      "rim_color": "#f59e0b",
+      "fx": [
+        "letterbox",
+        "film_scratches",
+        "dust_motes"
+      ],
+      "camera": {
+        "shot_type": "close_up",
+        "focus": "aditya",
+        "zoom0": 1,
+        "zoom1": 1.08,
+        "x0": 0,
+        "x1": 0,
+        "y0": 0,
+        "y1": 0,
+        "shake": 0,
+        "shake_mode": "slow_push"
+      },
+      "bgm": "santoor_mystery",
+      "ambience": "quiet_room",
+      "sfx_cues": [
+        {
+          "at": 0.1,
+          "id": "deep_heartbeat"
+        }
+      ],
+      "speaker": "आदित्य",
+      "voice_profile": "trembling breathless whisper",
+      "tts_text": "माँ... आप तो मेरे साथ ही बैठी थीं... फिर फोन किसने किया?",
+      "caption": "माँ... फिर मुझे फोन किसने किया?!",
+      "cast": [
+        {
+          "actor": "aditya",
+          "x": 0.5,
+          "x1": 0.5,
+          "y": 0.81,
+          "view": "three_quarter",
+          "facing": 1,
+          "motion": "phone_call",
+          "expression": "fear",
+          "talking": true,
+          "beats": []
+        }
+      ]
+    }
+  ]
+}

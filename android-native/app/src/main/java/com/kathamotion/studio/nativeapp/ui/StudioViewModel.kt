@@ -1,0 +1,869 @@
+package com.kathamotion.studio.nativeapp.ui
+
+import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.net.Uri
+import android.util.Base64
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.kathamotion.studio.nativeapp.audio.NativeAudioSynth
+import com.kathamotion.studio.nativeapp.data.ProjectEngine
+import com.kathamotion.studio.nativeapp.data.SavedProjectItem
+import com.kathamotion.studio.nativeapp.data.VaultItem
+import com.kathamotion.studio.nativeapp.export.NativeVideoExporter
+import com.kathamotion.studio.nativeapp.render.StudioRenderer
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.max
+import kotlin.math.min
+
+enum class InspectorTab(val label: String) {
+    SCENE("Scene"), RIG("Rig"), AUDIO("Audio"), JSON("AI / JSON"), EXPORT("Export")
+}
+
+enum class StudioModal {
+    NONE, PROJECTS, VAULT, STORYBOARD, SCRIPT_GEN, CAST_SHEET, PROMPT_BUILDER, SHORTCUTS
+}
+
+class StudioViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val ctx: Context = application.applicationContext
+    val renderer = StudioRenderer()
+    val audio = NativeAudioSynth(ctx)
+
+    val promptsData: JSONObject = ProjectEngine.loadPrompts(ctx)
+    val librariesData: JSONObject = ProjectEngine.loadLibraries(ctx)
+
+    var proj by mutableStateOf(ProjectEngine.loadAutosave(ctx) ?: ProjectEngine.loadDemo(ctx))
+        private set
+    var revision by mutableIntStateOf(0)
+        private set
+
+    var activeShotIdx by mutableIntStateOf(0)
+    var activeInstIdx by mutableIntStateOf(0)
+    var activeLayerIdx by mutableIntStateOf(0)
+    var playTime by mutableFloatStateOf(0f)
+    var isPlaying by mutableStateOf(false)
+    var isSimpleMode by mutableStateOf(true)
+    var activeTab by mutableStateOf(InspectorTab.SCENE)
+    var activeModal by mutableStateOf(StudioModal.NONE)
+
+    var stageTool by mutableStateOf("select") // select | pan
+    var showGizmos by mutableStateOf(false)
+    var showCamBox by mutableStateOf(false)
+    var showGuides by mutableStateOf(false)
+    var showCaptions by mutableStateOf(true)
+    var fastPreview by mutableStateOf(true)
+    var isFullscreen by mutableStateOf(false)
+
+    var bgmOn by mutableStateOf(true)
+    var sfxOn by mutableStateOf(true)
+    var ttsOn by mutableStateOf(true)
+    var autoDuck by mutableStateOf(true)
+    var masterVol by mutableFloatStateOf(1.0f)
+    var bgmVol by mutableFloatStateOf(0.72f)
+    var ambVol by mutableFloatStateOf(0.55f)
+    var sfxVol by mutableFloatStateOf(0.90f)
+    var vuLevel by mutableFloatStateOf(0f)
+    var perfBadgeText by mutableStateOf("0 ms")
+
+    var jsonScope by mutableStateOf("master")
+    var jsonText by mutableStateOf("")
+    var jsonStatus by mutableStateOf("Valid")
+    var jsonIsError by mutableStateOf(false)
+    var diagText by mutableStateOf("Zero hardcoded presets: scenes, actors, motions, BGM, ambience, SFX & TTS are all driven by this JSON.")
+    var wizStep by mutableStateOf("p1")
+    var wizDone by mutableStateOf(setOf<String>())
+
+    var isExporting by mutableStateOf(false)
+    var exportPct by mutableIntStateOf(0)
+    var exportStatus by mutableStateOf("Ready to render native H.264 MP4.")
+    var exportRes by mutableIntStateOf(720)
+    var exportFps by mutableIntStateOf(30)
+    var exportBitrateMbps by mutableIntStateOf(8)
+    var exportFileName by mutableStateOf("kathamotion_video")
+    @Volatile private var cancelExportFlag = false
+
+    var toastMsg by mutableStateOf<String?>(null)
+    var voFileName by mutableStateOf<String?>(null)
+    var isRecordingMic by mutableStateOf(false)
+    var recordingShotId by mutableStateOf<String?>(null)
+
+    var savedProjects by mutableStateOf(ProjectEngine.loadLibrary(ctx))
+    var vaultItems by mutableStateOf(ProjectEngine.loadVault(ctx))
+    val shotThumbnails = mutableStateMapOf<String, Bitmap>()
+
+    private val historyStack = ArrayDeque<String>()
+    private val redoStack = ArrayDeque<String>()
+    private var playJob: Job? = null
+    private var toastJob: Job? = null
+    private var autosaveJob: Job? = null
+    private val firedCues = mutableSetOf<String>()
+    private var lastSpokenShotId: String? = null
+
+    init {
+        pushHistorySnapshot()
+        syncJsonFromScope()
+        refreshExportSlug()
+        refreshAllThumbnails()
+    }
+
+    fun showToast(msg: String) {
+        toastMsg = msg
+        toastJob?.cancel()
+        toastJob = viewModelScope.launch {
+            delay(2400)
+            if (toastMsg == msg) toastMsg = null
+        }
+    }
+
+    fun copyToClipboard(text: String, label: String) {
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("KathaMotion", text))
+        showToast(label)
+    }
+
+    fun curShot(): JSONObject? {
+        val shots = proj.optJSONArray("shots") ?: return null
+        if (shots.length() == 0) return null
+        val idx = activeShotIdx.coerceIn(0, shots.length() - 1)
+        return shots.optJSONObject(idx)
+    }
+
+    fun curScene(): JSONObject? {
+        val s = curShot() ?: return null
+        return ProjectEngine.resolveSceneForShot(proj, s)
+    }
+
+    fun curInst(): JSONObject? {
+        val s = curShot() ?: return null
+        val cast = s.optJSONArray("cast") ?: return null
+        if (cast.length() == 0) return null
+        return cast.optJSONObject(activeInstIdx.coerceIn(0, cast.length() - 1))
+    }
+
+    fun totalDuration(): Float = ProjectEngine.getTotalDuration(proj)
+
+    fun mutateProject(invalidateBg: Boolean = false, recordHistory: Boolean = true, block: (JSONObject) -> Unit) {
+        if (recordHistory) pushHistorySnapshot()
+        block(proj)
+        if (invalidateBg) renderer.invalidateBgCache()
+        revision++
+        syncJsonFromScope()
+        scheduleAutosave()
+        curShot()?.let { sh ->
+            val sid = sh.optString("id")
+            if (sid.isNotBlank()) renderSingleThumbnail(activeShotIdx)
+        }
+    }
+
+    private fun pushHistorySnapshot() {
+        val snap = proj.toString()
+        if (historyStack.lastOrNull() == snap) return
+        historyStack.addLast(snap)
+        while (historyStack.size > 30) historyStack.removeFirst()
+        redoStack.clear()
+    }
+
+    fun undo() {
+        if (historyStack.size < 2) { showToast("Nothing to undo"); return }
+        redoStack.addLast(historyStack.removeLast())
+        proj = JSONObject(historyStack.last())
+        activeShotIdx = activeShotIdx.coerceIn(0, max(0, (proj.optJSONArray("shots")?.length() ?: 1) - 1))
+        renderer.invalidateBgCache()
+        revision++
+        syncJsonFromScope()
+        scheduleAutosave()
+        refreshAllThumbnails()
+        showToast("Undone")
+    }
+
+    fun redo() {
+        if (redoStack.isEmpty()) { showToast("Nothing to redo"); return }
+        val snap = redoStack.removeLast()
+        historyStack.addLast(snap)
+        proj = JSONObject(snap)
+        activeShotIdx = activeShotIdx.coerceIn(0, max(0, (proj.optJSONArray("shots")?.length() ?: 1) - 1))
+        renderer.invalidateBgCache()
+        revision++
+        syncJsonFromScope()
+        scheduleAutosave()
+        refreshAllThumbnails()
+        showToast("Redone")
+    }
+
+    private fun scheduleAutosave() {
+        autosaveJob?.cancel()
+        autosaveJob = viewModelScope.launch {
+            delay(1200)
+            ProjectEngine.saveAutosave(ctx, proj)
+        }
+    }
+
+    fun syncJsonFromScope() {
+        jsonText = ProjectEngine.getScopedJson(proj, jsonScope).toString(2)
+        val warns = ProjectEngine.validateProjectRefs(proj)
+        val count = proj.optJSONArray("shots")?.length() ?: 0
+        jsonIsError = false
+        jsonStatus = if (warns.isEmpty()) "Valid · $count Shots" else "Valid · ${warns.size} Warn"
+        if (warns.isNotEmpty()) {
+            diagText = "Warnings (${warns.size}): ${warns.take(5).joinToString(" | ")}"
+        }
+    }
+
+    fun selectJsonScope(scope: String) {
+        jsonScope = scope
+        syncJsonFromScope()
+    }
+
+    fun applyJsonText(autoFix: Boolean = false, appendMode: Boolean = false): Boolean {
+        return try {
+            pushHistorySnapshot()
+            val (parsed, fixes) = if (autoFix) {
+                ProjectEngine.autoFixAndParse(jsonText, proj)
+            } else {
+                JSONObject(ProjectEngine.cleanRawJson(jsonText)) to emptyList()
+            }
+            proj = ProjectEngine.applyScopedMerge(proj, parsed, jsonScope, appendShots = appendMode)
+            if (jsonScope == "master" && !appendMode) {
+                activeShotIdx = 0; activeInstIdx = 0; activeLayerIdx = 0; playTime = 0f
+            }
+            renderer.invalidateBgCache()
+            revision++
+            syncJsonFromScope()
+            scheduleAutosave()
+            refreshExportSlug()
+            refreshAllThumbnails()
+            val warns = ProjectEngine.validateProjectRefs(proj)
+            diagText = buildString {
+                if (appendMode) append("Merged & appended into episode!")
+                else append("Applied ${jsonScope.uppercase()} JSON cleanly.")
+                if (fixes.isNotEmpty()) append("\nAuto-Fixed: ${fixes.take(5).joinToString(" | ")}")
+                if (warns.isNotEmpty()) append("\nWarnings: ${warns.take(5).joinToString(" | ")}")
+            }
+            showToast(if (appendMode) "Merged & appended!" else if (fixes.isNotEmpty()) "Auto-fixed ${fixes.size} & applied!" else "JSON Applied!")
+            true
+        } catch (e: Exception) {
+            jsonIsError = true
+            jsonStatus = "JSON Error"
+            diagText = "Error: ${e.message}"
+            showToast("Invalid JSON")
+            false
+        }
+    }
+
+    fun resetDemo() {
+        pushHistorySnapshot()
+        proj = ProjectEngine.loadDemo(ctx)
+        activeShotIdx = 0; activeInstIdx = 0; activeLayerIdx = 0; playTime = 0f
+        renderer.invalidateBgCache()
+        revision++
+        syncJsonFromScope()
+        refreshExportSlug()
+        refreshAllThumbnails()
+        showToast("Demo project restored")
+    }
+
+    fun toggleAspect() {
+        mutateProject(invalidateBg = true) { p ->
+            val meta = p.optJSONObject("meta") ?: JSONObject().also { p.put("meta", it) }
+            val next = if (meta.optString("aspect") == "9:16") "16:9" else "9:16"
+            meta.put("aspect", next)
+            showToast("Switched to $next")
+        }
+        refreshAllThumbnails()
+    }
+
+    fun toggleGreenScreen() {
+        mutateProject(invalidateBg = true) { p ->
+            val meta = p.optJSONObject("meta") ?: JSONObject().also { p.put("meta", it) }
+            val next = !meta.optBoolean("greenScreen", false)
+            meta.put("greenScreen", next)
+            showToast("Green Screen: ${if (next) "ON" else "OFF"}")
+        }
+    }
+
+    fun togglePlay() {
+        if (isPlaying) pausePlayback() else startPlayback()
+    }
+
+    private fun startPlayback() {
+        if (isPlaying) return
+        isPlaying = true
+        firedCues.clear()
+        lastSpokenShotId = null
+        syncAudioSettings()
+        val timing = ProjectEngine.getShotAtTime(proj, playTime)
+        val sounds = proj.optJSONObject("sounds")
+        val bgmSpec = timing?.shot?.optString("bgm")?.takeIf { it.isNotBlank() && it != "silence" }?.let {
+            sounds?.optJSONObject("bgm")?.optJSONObject(it)
+        }
+        val ambSpec = timing?.shot?.optString("ambience")?.takeIf { it.isNotBlank() }?.let {
+            sounds?.optJSONObject("ambience")?.optJSONObject(it)
+        }
+        audio.startBgm(bgmSpec, ambSpec)
+        if (voFileName != null) audio.playVoiceoverAt(playTime)
+
+        playJob = viewModelScope.launch {
+            var lastNs = System.nanoTime()
+            while (isPlaying) {
+                delay(16L)
+                val nowNs = System.nanoTime()
+                val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.08f)
+                lastNs = nowNs
+                val total = totalDuration()
+                playTime += dt
+                vuLevel = audio.vuLevel
+                if (playTime >= total) {
+                    playTime = 0f
+                    pausePlayback()
+                    break
+                }
+                val tInfo = ProjectEngine.getShotAtTime(proj, playTime) ?: continue
+                if (activeShotIdx != tInfo.index) activeShotIdx = tInfo.index
+                val sh = tInfo.shot
+                val shId = sh.optString("id")
+                val sObj = proj.optJSONObject("sounds")
+                audio.updateMix(
+                    sh.optString("bgm").takeIf { it.isNotBlank() && it != "silence" }?.let { sObj?.optJSONObject("bgm")?.optJSONObject(it) },
+                    sh.optString("ambience").takeIf { it.isNotBlank() }?.let { sObj?.optJSONObject("ambience")?.optJSONObject(it) }
+                )
+                // Fire SFX cues
+                val cues = sh.optJSONArray("sfx_cues")
+                if (cues != null) {
+                    for (ci in 0 until cues.length()) {
+                        val cue = cues.optJSONObject(ci) ?: continue
+                        val k = "${shId}_$ci"
+                        if (tInfo.localT >= cue.optDouble("at", 0.0).toFloat() && k !in firedCues) {
+                            firedCues.add(k)
+                            val cid = cue.optString("id").ifBlank { cue.optString("type") }
+                            audio.playSfx(sObj?.optJSONObject("sfx")?.optJSONObject(cid))
+                        }
+                    }
+                }
+                // Fire Voice / TTS
+                if (lastSpokenShotId != shId) {
+                    lastSpokenShotId = shId
+                    if (audio.shotMicFiles.containsKey(shId)) {
+                        audio.stopTts(); audio.playShotMic(shId)
+                    } else if (ttsOn && voFileName == null) {
+                        val sp = sh.optString("speaker")
+                        val txt = sh.optString("tts_text").ifBlank { sh.optString("caption") }
+                        if (txt.isNotBlank() && !sp.equals("NONE", ignoreCase = true)) {
+                            audio.speak(txt)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun pausePlayback() {
+        isPlaying = false
+        playJob?.cancel(); playJob = null
+        audio.stopBgm()
+        audio.stopTts()
+        audio.stopShotMic()
+        audio.pauseVoiceover()
+        vuLevel = 0f
+    }
+
+    fun seekTo(sec: Float) {
+        playTime = sec.coerceIn(0f, totalDuration())
+        ProjectEngine.getShotAtTime(proj, playTime)?.let { activeShotIdx = it.index }
+        firedCues.clear()
+        lastSpokenShotId = null
+        if (isPlaying && voFileName != null) audio.playVoiceoverAt(playTime)
+    }
+
+    fun jumpToShot(idx: Int) {
+        val count = proj.optJSONArray("shots")?.length() ?: return
+        if (count == 0) return
+        activeShotIdx = idx.coerceIn(0, count - 1)
+        activeInstIdx = 0; activeLayerIdx = 0
+        playTime = ProjectEngine.getShotStartTime(proj, activeShotIdx) + 0.05f
+        firedCues.clear(); lastSpokenShotId = null
+        audio.stopTts(); audio.stopShotMic()
+        if (isPlaying && voFileName != null) audio.playVoiceoverAt(playTime)
+    }
+
+    fun prevShot() = jumpToShot(activeShotIdx - 1)
+    fun nextShot() = jumpToShot(activeShotIdx + 1)
+
+    fun syncAudioSettings() {
+        audio.masterVol = masterVol
+        audio.bgmVol = bgmVol
+        audio.ambVol = ambVol
+        audio.sfxVol = sfxVol
+        audio.bgmEnabled = bgmOn
+        audio.sfxEnabled = sfxOn
+        audio.ttsEnabled = ttsOn
+        audio.autoDuck = autoDuck
+    }
+
+    // Shot Timeline Editing
+    fun addShot() {
+        val shots = proj.optJSONArray("shots") ?: return
+        val base = curShot() ?: return
+        mutateProject { p ->
+            val arr = p.optJSONArray("shots") ?: JSONArray().also { p.put("shots", it) }
+            val copy = ProjectEngine.cloneJson(base).apply {
+                put("id", "s_${System.currentTimeMillis()}")
+                put("transition_in", "dissolve")
+                put("caption", "New shot...")
+                put("tts_text", "New shot...")
+            }
+            arr.put(copy)
+            activeShotIdx = arr.length() - 1
+            playTime = ProjectEngine.getShotStartTime(p, activeShotIdx) + 0.05f
+        }
+        refreshAllThumbnails()
+        showToast("Added shot")
+    }
+
+    fun splitCurrentShot() {
+        val s = curShot() ?: return
+        val dur = s.optDouble("duration", 3.0)
+        if (dur < 1.2) { showToast("Shot too short to split"); return }
+        mutateProject { p ->
+            val arr = p.optJSONArray("shots") ?: return@mutateProject
+            val d1 = ((dur * 0.5) * 10).toInt() / 10.0
+            val d2 = ((dur - d1) * 10).toInt() / 10.0
+            s.put("duration", max(0.6, d1))
+            val copy = ProjectEngine.cloneJson(s).apply {
+                put("id", "s_split_${System.currentTimeMillis()}")
+                put("duration", max(0.6, d2))
+                put("transition_in", "cut")
+            }
+            val nextArr = JSONArray()
+            for (i in 0 until arr.length()) {
+                nextArr.put(arr.getJSONObject(i))
+                if (i == activeShotIdx) nextArr.put(copy)
+            }
+            p.put("shots", nextArr)
+            activeShotIdx++
+        }
+        refreshAllThumbnails()
+        showToast("Split shot")
+    }
+
+    fun deleteCurrentShot() {
+        val arr = proj.optJSONArray("shots") ?: return
+        if (arr.length() <= 1) { showToast("Need at least 1 shot"); return }
+        mutateProject { p ->
+            val a = p.optJSONArray("shots") ?: return@mutateProject
+            val next = JSONArray()
+            for (i in 0 until a.length()) if (i != activeShotIdx) next.put(a.getJSONObject(i))
+            p.put("shots", next)
+            activeShotIdx = activeShotIdx.coerceIn(0, next.length() - 1)
+            playTime = ProjectEngine.getShotStartTime(p, activeShotIdx)
+        }
+        refreshAllThumbnails()
+        showToast("Deleted shot")
+    }
+
+    fun moveShot(from: Int, to: Int) {
+        val arr = proj.optJSONArray("shots") ?: return
+        if (to !in 0 until arr.length() || from == to) return
+        mutateProject { p ->
+            val a = p.optJSONArray("shots") ?: return@mutateProject
+            val list = (0 until a.length()).map { a.getJSONObject(it) }.toMutableList()
+            val item = list.removeAt(from)
+            list.add(to, item)
+            p.put("shots", JSONArray(list))
+            activeShotIdx = to
+        }
+        refreshAllThumbnails()
+    }
+
+    // Cast & Layer Editing
+    fun addActorToShot() {
+        val actorKeys = proj.optJSONObject("actors")?.keys()?.asSequence()?.toList().orEmpty()
+        if (actorKeys.isEmpty()) { showToast("No actors defined"); return }
+        val mot = proj.optJSONObject("motions")?.keys()?.asSequence()?.firstOrNull() ?: "idle"
+        val ex = proj.optJSONObject("expressions")?.keys()?.asSequence()?.firstOrNull() ?: "neutral"
+        mutateProject {
+            val s = curShot() ?: return@mutateProject
+            val cast = s.optJSONArray("cast") ?: JSONArray().also { s.put("cast", it) }
+            cast.put(JSONObject().apply {
+                put("actor", actorKeys.first()); put("x", 0.50); put("x1", 0.50); put("y", 0.83); put("y1", 0.83)
+                put("facing", 1); put("view", "three_quarter"); put("motion", mot); put("expression", ex)
+                put("hand_pose", "open"); put("talking", false)
+            })
+            activeInstIdx = cast.length() - 1
+        }
+    }
+
+    fun deleteActiveActor() {
+        mutateProject {
+            val s = curShot() ?: return@mutateProject
+            val cast = s.optJSONArray("cast") ?: return@mutateProject
+            if (cast.length() == 0) return@mutateProject
+            val next = JSONArray()
+            for (i in 0 until cast.length()) if (i != activeInstIdx) next.put(cast.getJSONObject(i))
+            s.put("cast", next)
+            activeInstIdx = activeInstIdx.coerceIn(0, max(0, next.length() - 1))
+        }
+    }
+
+    fun addBeatNow() {
+        val inst = curInst() ?: return
+        val timing = ProjectEngine.getShotAtTime(proj, playTime)
+        val at = ((timing?.localT ?: 1.0f) * 10).toInt() / 10.0
+        mutateProject {
+            val beats = inst.optJSONArray("beats") ?: JSONArray().also { inst.put("beats", it) }
+            beats.put(JSONObject().apply {
+                put("at", at)
+                put("motion", inst.optString("motion"))
+                put("expression", inst.optString("expression"))
+                put("view", inst.optString("view", "three_quarter"))
+                put("talking", inst.optBoolean("talking", false))
+            })
+        }
+        showToast("Added keyframe @ ${at}s")
+    }
+
+    fun dragActorTo(normX: Float, normY: Float) {
+        val inst = curInst() ?: return
+        inst.put("x", normX.coerceIn(0.05f, 0.95f).toDouble())
+        inst.put("x1", normX.coerceIn(0.05f, 0.95f).toDouble())
+        inst.put("y", normY.coerceIn(0.35f, 0.98f).toDouble())
+        inst.put("y1", normY.coerceIn(0.35f, 0.98f).toDouble())
+        revision++
+    }
+
+    fun finishDragCommit() {
+        pushHistorySnapshot()
+        syncJsonFromScope()
+        scheduleAutosave()
+        renderSingleThumbnail(activeShotIdx)
+    }
+
+    // Apply Library Presets
+    fun applyBgmPreset(presetId: String) {
+        val lib = librariesData.optJSONObject("BGM_PRESET_LIBRARY")?.optJSONObject(presetId) ?: return
+        mutateProject { p ->
+            val snd = p.optJSONObject("sounds") ?: JSONObject().also { p.put("sounds", it) }
+            val bgm = snd.optJSONObject("bgm") ?: JSONObject().also { snd.put("bgm", it) }
+            bgm.put(presetId, ProjectEngine.cloneJson(lib))
+            curShot()?.put("bgm", presetId)
+        }
+        showToast("Applied BGM: $presetId")
+    }
+
+    fun applyAmbPreset(presetId: String) {
+        val lib = librariesData.optJSONObject("AMBIENCE_PRESET_LIBRARY")?.optJSONObject(presetId) ?: return
+        mutateProject { p ->
+            val snd = p.optJSONObject("sounds") ?: JSONObject().also { p.put("sounds", it) }
+            val amb = snd.optJSONObject("ambience") ?: JSONObject().also { snd.put("ambience", it) }
+            amb.put(presetId, ProjectEngine.cloneJson(lib))
+            curShot()?.put("ambience", presetId)
+        }
+        showToast("Applied Ambience: $presetId")
+    }
+
+    fun triggerSfxPreset(presetId: String) {
+        val lib = librariesData.optJSONObject("DAILY_SFX_LIBRARY")?.optJSONObject(presetId)
+            ?: proj.optJSONObject("sounds")?.optJSONObject("sfx")?.optJSONObject(presetId)
+            ?: return
+        audio.playSfx(lib)
+        showToast("SFX: $presetId")
+    }
+
+    fun addSfxCueToShot(presetId: String) {
+        val lib = librariesData.optJSONObject("DAILY_SFX_LIBRARY")?.optJSONObject(presetId) ?: return
+        mutateProject { p ->
+            val snd = p.optJSONObject("sounds") ?: JSONObject().also { p.put("sounds", it) }
+            val sfx = snd.optJSONObject("sfx") ?: JSONObject().also { snd.put("sfx", it) }
+            sfx.put(presetId, ProjectEngine.cloneJson(lib))
+            val s = curShot() ?: return@mutateProject
+            val cues = s.optJSONArray("sfx_cues") ?: JSONArray().also { s.put("sfx_cues", it) }
+            val localT = ((ProjectEngine.getShotAtTime(p, playTime)?.localT ?: 0.2f) * 10).toInt() / 10.0
+            cues.put(JSONObject().put("at", localT).put("id", presetId))
+        }
+        audio.playSfx(lib)
+        showToast("Added SFX cue: $presetId")
+    }
+
+    fun applyExpressionPreset(presetId: String) {
+        val lib = librariesData.optJSONObject("EXPRESSION_PRESET_LIBRARY")?.optJSONObject(presetId) ?: return
+        val inst = curInst() ?: return
+        mutateProject { p ->
+            val exprs = p.optJSONObject("expressions") ?: JSONObject().also { p.put("expressions", it) }
+            exprs.put(presetId, ProjectEngine.cloneJson(lib))
+            inst.put("expression", presetId)
+        }
+        showToast("Expression: $presetId")
+    }
+
+    // Projects Library & Vault
+    fun saveCurrentProject(name: String) {
+        val clean = name.trim().ifBlank { "Untitled Project" }
+        proj.optJSONObject("meta")?.put("title", clean)
+        val item = SavedProjectItem(
+            id = "p_${System.currentTimeMillis()}",
+            name = clean,
+            shotsCount = proj.optJSONArray("shots")?.length() ?: 0,
+            savedAt = System.currentTimeMillis(),
+            json = proj.toString()
+        )
+        savedProjects = listOf(item) + savedProjects
+        ProjectEngine.saveLibrary(ctx, savedProjects)
+        showToast("Saved \"$clean\"")
+    }
+
+    fun loadSavedProject(item: SavedProjectItem) {
+        pushHistorySnapshot()
+        proj = JSONObject(item.json)
+        activeShotIdx = 0; activeInstIdx = 0; activeLayerIdx = 0; playTime = 0f
+        renderer.invalidateBgCache(); revision++; syncJsonFromScope(); refreshExportSlug(); refreshAllThumbnails()
+        activeModal = StudioModal.NONE
+        showToast("Loaded \"${item.name}\"")
+    }
+
+    fun deleteSavedProject(id: String) {
+        savedProjects = savedProjects.filterNot { it.id == id }
+        ProjectEngine.saveLibrary(ctx, savedProjects)
+    }
+
+    fun saveActorToVault() {
+        val inst = curInst() ?: run { showToast("Select an actor first"); return }
+        val aid = inst.optString("actor")
+        val rig = proj.optJSONObject("actors")?.optJSONObject(aid) ?: return
+        val item = VaultItem("va_${System.currentTimeMillis()}", rig.optString("name", aid), "actors", rig.toString(), System.currentTimeMillis())
+        vaultItems = listOf(item) + vaultItems
+        ProjectEngine.saveVault(ctx, vaultItems)
+        showToast("Saved actor to Vault")
+    }
+
+    fun saveSceneToVault() {
+        val s = curShot() ?: return
+        val sid = s.optString("scene")
+        val sc = proj.optJSONObject("scenes")?.optJSONObject(sid) ?: return
+        val item = VaultItem("vs_${System.currentTimeMillis()}", sid, "scenes", sc.toString(), System.currentTimeMillis())
+        vaultItems = listOf(item) + vaultItems
+        ProjectEngine.saveVault(ctx, vaultItems)
+        showToast("Saved scene to Vault")
+    }
+
+    fun loadVaultItem(item: VaultItem) {
+        mutateProject(invalidateBg = item.kind == "scenes") { p ->
+            val key = item.name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { item.id }
+            if (item.kind == "actors") {
+                val actors = p.optJSONObject("actors") ?: JSONObject().also { p.put("actors", it) }
+                actors.put(key, JSONObject(item.json))
+                val s = curShot() ?: return@mutateProject
+                val cast = s.optJSONArray("cast") ?: JSONArray().also { s.put("cast", it) }
+                cast.put(JSONObject().apply {
+                    put("actor", key); put("x", 0.5); put("x1", 0.5); put("y", 0.83); put("y1", 0.83)
+                    put("facing", 1); put("view", "three_quarter"); put("motion", "idle"); put("expression", "neutral")
+                })
+                activeInstIdx = cast.length() - 1
+            } else {
+                val scenes = p.optJSONObject("scenes") ?: JSONObject().also { p.put("scenes", it) }
+                scenes.put(key, JSONObject(item.json))
+                curShot()?.put("scene", key)
+            }
+        }
+        activeModal = StudioModal.NONE
+        showToast("Loaded ${item.name}")
+    }
+
+    fun deleteVaultItem(id: String) {
+        vaultItems = vaultItems.filterNot { it.id == id }
+        ProjectEngine.saveVault(ctx, vaultItems)
+    }
+
+    // Script -> Shots
+    fun runScriptToShots(script: String, sceneId: String, grade: String, replaceAll: Boolean) {
+        if (script.isBlank()) { showToast("Paste a script first"); return }
+        mutateProject(invalidateBg = true) { p ->
+            val updated = ProjectEngine.generateShotsFromScript(p, script, sceneId, grade, replaceAll)
+            proj = updated
+            if (replaceAll) { activeShotIdx = 0; playTime = 0f }
+        }
+        refreshAllThumbnails()
+        activeModal = StudioModal.NONE
+        showToast("Generated shots from script!")
+    }
+
+    // Import files via SAF
+    fun importJsonUri(uri: Uri) {
+        try {
+            val raw = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: return
+            jsonText = raw
+            applyJsonText(autoFix = true, appendMode = false)
+        } catch (e: Exception) {
+            showToast("Failed to load JSON: ${e.message}")
+        }
+    }
+
+    fun importVoiceoverUri(uri: Uri) {
+        val dur = audio.loadVoiceover(uri)
+        if (dur != null) {
+            voFileName = uri.lastPathSegment?.substringAfterLast('/') ?: "voiceover.mp3"
+            showToast("Loaded voiceover (${String.format("%.1f", dur)}s)")
+        } else {
+            showToast("Unable to decode audio file")
+        }
+    }
+
+    fun clearVoiceover() {
+        audio.clearVoiceover()
+        voFileName = null
+        showToast("Voiceover cleared")
+    }
+
+    fun importBgImageUri(uri: Uri) {
+        try {
+            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return
+            val dataUrl = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+            val key = "bg_${System.currentTimeMillis()}"
+            mutateProject(invalidateBg = true) { p ->
+                val assets = p.optJSONObject("assets") ?: JSONObject().also { p.put("assets", it) }
+                assets.put(key, dataUrl)
+                curScene()?.put("bgImage", key)
+            }
+            showToast("Custom background loaded")
+        } catch (e: Exception) {
+            showToast("Image load failed")
+        }
+    }
+
+    fun toggleMicRecord() {
+        val s = curShot() ?: return
+        val sid = s.optString("id", "shot_$activeShotIdx")
+        if (isRecordingMic) {
+            audio.stopMicRecording()
+            isRecordingMic = false
+            recordingShotId = null
+            revision++
+            showToast("Saved shot voiceover!")
+        } else {
+            if (audio.startMicRecording(sid)) {
+                isRecordingMic = true
+                recordingShotId = sid
+                showToast("Recording mic...")
+            } else {
+                showToast("Grant Microphone permission first")
+            }
+        }
+    }
+
+    // Exports
+    fun refreshExportSlug() {
+        val title = proj.optJSONObject("meta")?.optString("title") ?: "kathamotion_video"
+        exportFileName = title.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "kathamotion_video" }
+    }
+
+    fun startNativeMp4Export() {
+        if (isExporting) return
+        pausePlayback()
+        isExporting = true
+        cancelExportFlag = false
+        exportPct = 0
+        exportStatus = "Initializing native H.264 encoder..."
+        val snap = ProjectEngine.cloneJson(proj)
+        viewModelScope.launch {
+            val res = NativeVideoExporter.exportMp4(
+                context = ctx,
+                proj = snap,
+                renderer = renderer,
+                resHeight = exportRes,
+                fps = exportFps,
+                bitrateBps = exportBitrateMbps * 1_000_000,
+                fileNameSlug = exportFileName,
+                onProgress = { pct, msg -> exportPct = pct; exportStatus = msg },
+                isCancelled = { cancelExportFlag }
+            )
+            isExporting = false
+            res.onSuccess { path ->
+                exportStatus = "Done! Saved to $path"
+                showToast("MP4 exported to $path")
+            }.onFailure { err ->
+                exportStatus = if (cancelExportFlag) "Export cancelled." else "Export error: ${err.message}"
+                showToast(exportStatus)
+            }
+        }
+    }
+
+    fun cancelExport() { cancelExportFlag = true }
+
+    fun exportSrt() {
+        try {
+            val srt = ProjectEngine.exportSrt(proj)
+            val path = NativeVideoExporter.saveTextToDownloads(ctx, "$exportFileName.srt", srt, "application/x-subrip")
+            showToast("Saved $path")
+        } catch (e: Exception) {
+            showToast("SRT export failed")
+        }
+    }
+
+    fun exportJsonFile() {
+        try {
+            val path = NativeVideoExporter.saveTextToDownloads(ctx, "$exportFileName.json", proj.toString(2), "application/json")
+            showToast("Saved $path")
+        } catch (e: Exception) {
+            showToast("JSON export failed")
+        }
+    }
+
+    fun exportStoryboardPng() {
+        viewModelScope.launch {
+            val res = NativeVideoExporter.exportStoryboardPng(ctx, ProjectEngine.cloneJson(proj), renderer, exportFileName)
+            res.onSuccess { showToast("Saved $it") }.onFailure { showToast("Storyboard export failed") }
+        }
+    }
+
+    // Thumbnails
+    fun refreshAllThumbnails() {
+        val shots = proj.optJSONArray("shots") ?: return
+        viewModelScope.launch {
+            for (i in 0 until shots.length()) {
+                renderSingleThumbnail(i)
+            }
+        }
+    }
+
+    private fun renderSingleThumbnail(shotIdx: Int) {
+        val shots = proj.optJSONArray("shots") ?: return
+        if (shotIdx !in 0 until shots.length()) return
+        val sh = shots.getJSONObject(shotIdx)
+        val sid = sh.optString("id", "shot_$shotIdx")
+        val bmp = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val st = ProjectEngine.getShotStartTime(proj, shotIdx) + 0.08f
+        renderer.renderFrame(
+            c, 160, 90, proj, st, false, shotIdx, -1,
+            false, false, false, false, true, true
+        )
+        shotThumbnails[sid] = bmp
+    }
+
+    fun fullTtsScript(): String {
+        val shots = proj.optJSONArray("shots") ?: return ""
+        return (0 until shots.length()).joinToString("\n\n") { i ->
+            val s = shots.getJSONObject(i)
+            "[Shot ${i + 1} | ${s.optString("speaker", "Narrator")}]\n${s.optString("tts_text").ifBlank { s.optString("caption") }}"
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        audio.release()
+        renderer.clearCaches()
+    }
+}
