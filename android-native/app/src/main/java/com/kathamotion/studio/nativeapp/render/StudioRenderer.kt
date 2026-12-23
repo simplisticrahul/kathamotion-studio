@@ -217,7 +217,8 @@ class StudioRenderer {
         showGuides: Boolean,
         showCaptions: Boolean,
         fastPreview: Boolean,
-        suppressOverlays: Boolean
+        suppressOverlays: Boolean,
+        freezeSelectedAtStart: Boolean = false
     ) {
         val timing = ProjectEngine.getShotAtTime(proj, playTime) ?: return
         val shot = timing.shot
@@ -307,7 +308,8 @@ class StudioRenderer {
             drawActorInstance(
                 canvas, wf, hf, sx, sy, proj, shot, inst,
                 localT, prog, rimColor, rimSide, wind,
-                isSelected = !isPlaying && !suppressOverlays && showGizmos && timing.index == activeShotIdx && origIdx == selectedInstIdx
+                isSelected = !isPlaying && !suppressOverlays && showGizmos && timing.index == activeShotIdx && origIdx == selectedInstIdx,
+                freezeAtStart = freezeSelectedAtStart && timing.index == activeShotIdx && origIdx == selectedInstIdx
             )
         }
 
@@ -648,7 +650,8 @@ class StudioRenderer {
         rimColor: Int,
         rimSide: String,
         wind: Float,
-        isSelected: Boolean
+        isSelected: Boolean,
+        freezeAtStart: Boolean = false
     ) {
         CharacterRenderer.drawActor(
             canvas = canvas,
@@ -664,10 +667,12 @@ class StudioRenderer {
             rimColor = rimColor,
             rimSide = rimSide,
             windAmt = wind,
-            isSelected = isSelected
-        ) { c, el ->
-            drawPrimitive(c, el, proj, localT, prog, 1f, 1f)
-        }
+            isSelected = isSelected,
+            drawVectorItem = { c, el ->
+                drawPrimitive(c, el, proj, localT, prog, 1f, 1f)
+            },
+            freezeAtStart = freezeAtStart
+        )
 
         // Speech / Thought / Shout Bubble
         val bubble = inst.optString("bubble")
@@ -1245,16 +1250,37 @@ class StudioRenderer {
         return floatArrayOf(sx, sy, hx, hy, if (hasPath) 1f else 0f)
     }
 
-    fun hitTestEndHandle(proj: JSONObject, shotIdx: Int, instIdx: Int, normX: Float, normY: Float): Boolean {
+    fun hitTestEndHandle(
+        proj: JSONObject,
+        shotIdx: Int,
+        instIdx: Int,
+        normX: Float,
+        normY: Float,
+        canvasW: Float = 1000f,
+        canvasH: Float = 562f
+    ): Boolean {
         val shots = proj.optJSONArray("shots") ?: return false
         if (shotIdx !in 0 until shots.length()) return false
         val cast = shots.getJSONObject(shotIdx).optJSONArray("cast") ?: return false
         if (instIdx !in 0 until cast.length()) return false
         val inst = cast.optJSONObject(instIdx) ?: return false
         val a = getWalkArrowAnchor(inst)
-        val hx = a[2]
-        val hy = a[3] - 0.06f
-        return kotlin.math.hypot((normX - hx).toDouble(), ((normY - hy) * 0.85).toDouble()) < 0.075
+        val yOff = 0.06f * canvasH
+        val x0 = a[0] * canvasW
+        val y0 = a[1] * canvasH - yOff
+        val x1 = a[2] * canvasW
+        val y1 = a[3] * canvasH - yOff
+        val px = normX * canvasW
+        val py = normY * canvasH
+        val u = max(0.75f, min(canvasW, canvasH) / 480f)
+        val hitR = max(46f, 34f * u)
+        if (kotlin.math.hypot((px - x1).toDouble(), (py - y1).toDouble()) <= hitR) return true
+        // Also accept taps directly on the arrowhead just behind the END circle
+        val dx = x1 - x0; val dy = y1 - y0
+        val len = max(1f, kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat())
+        val ax = x1 - (dx / len) * (20f * u)
+        val ay = y1 - (dy / len) * (20f * u)
+        return kotlin.math.hypot((px - ax).toDouble(), (py - ay).toDouble()) <= hitR * 0.85f
     }
 
     private fun drawWalkPathArrow(canvas: Canvas, wf: Float, hf: Float, shot: JSONObject, selectedInstIdx: Int, showGizmos: Boolean) {

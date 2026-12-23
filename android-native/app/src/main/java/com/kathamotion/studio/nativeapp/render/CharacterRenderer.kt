@@ -232,12 +232,75 @@ object CharacterRenderer {
         canvas.restore()
     }
 
-    private fun drawHand(canvas: Canvas, skin: Int, skinSh: Int, ink: Int, isBackLimb: Boolean, thumbDir: Float, pose: String) {
+    private fun drawHand(canvas: Canvas, skin: Int, skinSh: Int, ink: Int, isBackLimb: Boolean, thumbDir: Float, pose: String, isBackView: Boolean = false) {
         canvas.save()
         if (thumbDir < 0f) canvas.scale(-1f, 1f)
         val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = if (isBackLimb) skinSh else skin }
         val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = ink; strokeWidth = 1.85f; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
-        val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = shadeColor(skin, -42); strokeWidth = 1.0f; strokeCap = Paint.Cap.ROUND }
+        val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = alphaColor(shadeColor(skin, -42), if (isBackView) 0.50f else 0.78f); strokeWidth = 1.0f; strokeCap = Paint.Cap.ROUND }
+        if (isBackView) {
+            // Anatomically accurate DORSAL (back-of-hand) view: knuckles face camera, inner thumb tucked cleanly beside index finger
+            when (pose) {
+                "fist", "hold_grip" -> {
+                    val p = Path().apply {
+                        moveTo(-4.6f, -1f); cubicTo(-6.2f, 2.5f, -5.8f, 8.8f, -3.6f, 10.6f)
+                        quadTo(0.2f, 11.8f, 4.0f, 10.4f); quadTo(6.2f, 8.2f, 5.4f, 3.0f); lineTo(4.4f, -1f); close()
+                    }
+                    canvas.drawPath(p, fp); canvas.drawPath(p, sp)
+                    // Subtle knuckle ridge arcs (no front-facing floating oval thumb!)
+                    canvas.drawArc(RectF(-4.2f, 6.2f, -1.6f, 9.2f), 200f, 140f, false, lp)
+                    canvas.drawArc(RectF(-1.4f, 6.6f, 1.4f, 9.6f), 200f, 140f, false, lp)
+                    canvas.drawArc(RectF(1.6f, 6.2f, 4.2f, 9.2f), 200f, 140f, false, lp)
+                }
+                "point" -> {
+                    val p = Path().apply {
+                        moveTo(-4.2f, -1f); cubicTo(-5.8f, 2.8f, -5.2f, 9.2f, -2.4f, 10.4f)
+                        lineTo(1.2f, 10.4f); lineTo(1.8f, 21.0f); quadTo(3.2f, 23.0f, 4.5f, 21.0f)
+                        lineTo(5.0f, 8.2f); quadTo(6.4f, 5.2f, 5.6f, 2.2f); lineTo(4.2f, -1f); close()
+                    }
+                    canvas.drawPath(p, fp); canvas.drawPath(p, sp)
+                    canvas.drawArc(RectF(-3.4f, 6.5f, -1.0f, 9.0f), 200f, 140f, false, lp)
+                    canvas.drawArc(RectF(-0.8f, 6.7f, 1.4f, 9.2f), 200f, 140f, false, lp)
+                }
+                "wave" -> {
+                    val p = Path().apply {
+                        moveTo(-4.2f, -1f); lineTo(-7.2f, 12.8f); quadTo(-5.8f, 15.0f, -4.4f, 13.0f)
+                        lineTo(-3.0f, 9.2f); lineTo(-2.6f, 16.8f); quadTo(-1.1f, 18.6f, 0.2f, 16.6f)
+                        lineTo(0.8f, 9.8f); lineTo(2.2f, 16.8f); quadTo(3.6f, 18.2f, 4.6f, 16.0f)
+                        lineTo(5.2f, 7.6f); quadTo(7.4f, 5.2f, 6.6f, 2.8f); lineTo(4.4f, -1f); close()
+                    }
+                    canvas.drawPath(p, fp); canvas.drawPath(p, sp)
+                }
+                "namaste" -> {
+                    val p = Path().apply {
+                        moveTo(-3.4f, -1f); cubicTo(-4.8f, 5f, -4.0f, 14f, 0.2f, 19.8f)
+                        cubicTo(4.4f, 14f, 5.2f, 5f, 3.8f, -1f); close()
+                    }
+                    canvas.drawPath(p, fp); canvas.drawPath(p, sp)
+                }
+                else -> { // sleek relaxed back-of-hand (dorsal view: pinky outer -X, tucked thumb inner +X)
+                    val p = Path().apply {
+                        moveTo(-4.1f, -1f)
+                        cubicTo(-5.6f, 3.6f, -5.2f, 10.6f, -3.2f, 14.0f)
+                        quadTo(-1.6f, 15.8f, -0.2f, 14.6f)
+                        quadTo(1.6f, 16.6f, 3.2f, 14.8f)
+                        cubicTo(4.8f, 12.6f, 5.6f, 8.6f, 5.8f, 5.6f)
+                        // Subtle tucked inner thumb edge (never protruding out like a backwards palm)
+                        quadTo(6.8f, 4.0f, 5.0f, 1.8f)
+                        lineTo(4.1f, -1f); close()
+                    }
+                    canvas.drawPath(p, fp); canvas.drawPath(p, sp)
+                    // Delicate dorsal tendon/finger separators near tips only
+                    canvas.drawLine(-2.2f, 10.2f, -2.0f, 13.8f, lp)
+                    canvas.drawLine(0.2f, 10.0f, 0.2f, 14.4f, lp)
+                    canvas.drawLine(2.6f, 9.8f, 2.5f, 13.8f, lp)
+                    // Tiny soft knuckle curve hints
+                    canvas.drawArc(RectF(-3.4f, 6.2f, 3.4f, 8.6f), 195f, 150f, false, Paint(lp).apply { strokeWidth = 0.85f })
+                }
+            }
+            canvas.restore()
+            return
+        }
         when (pose) {
             "fist", "hold_grip" -> {
                 val p = Path().apply {
@@ -292,7 +355,7 @@ object CharacterRenderer {
                 val p = Path().apply {
                     moveTo(-4.4f, -1f); cubicTo(-6.8f, 4f, -6.2f, 12.2f, -3.5f, 15.5f)
                     quadTo(-1.2f, 17.6f, 0.6f, 16.2f); quadTo(2.8f, 17.0f, 4.2f, 14.8f)
-                    lineTo(5.2f, 9.2f); quadTo(9.2f, 7.6f, 8.6f, 4.8f); quadTo(7.4f, 3.0f, 4.8f, 4.2f); lineTo(4.4f, -1f); close()
+                    lineTo(5.2f, 9.2f); quadTo(8.0f, 7.6f, 7.6f, 5.0f); quadTo(6.6f, 3.2f, 4.8f, 4.2f); lineTo(4.4f, -1f); close()
                 }
                 canvas.drawPath(p, fp); canvas.drawPath(p, sp)
                 canvas.drawLine(-2.2f, 9.5f, -2.0f, 14.8f, lp)
@@ -398,7 +461,8 @@ object CharacterRenderer {
         rimSide: String,
         windAmt: Float,
         isSelected: Boolean,
-        drawVectorItem: (Canvas, JSONObject) -> Unit
+        drawVectorItem: (Canvas, JSONObject) -> Unit,
+        freezeAtStart: Boolean = false
     ) {
         val aid = inst.optString("actor")
         val rig = proj.optJSONObject("actors")?.optJSONObject(aid) ?: return
@@ -624,7 +688,7 @@ object CharacterRenderer {
             walkMode == "away" && abs(rawEndY - startY) < 0.005f -> max(0.58f, startY - 0.07f)
             else -> rawEndY
         }
-        val moveProg = applyEase(prog, inst.optString("ease", "linear"))
+        val moveProg = if (freezeAtStart) 0f else applyEase(prog, inst.optString("ease", "linear"))
         val curX = startX + (endX - startX) * moveProg
         val curY = startY + (endY - startY) * moveProg
         val cx = curX * wf
@@ -640,7 +704,7 @@ object CharacterRenderer {
                 "away" -> min(0.72f, scale0 * 0.72f)
                 else -> autoDepthScale1
             }
-        val depthScale = scale0 + (scale1 - scale0) * prog
+        val depthScale = if (freezeAtStart) scale0 else scale0 + (scale1 - scale0) * prog
 
         // Entrance choreography (fade_in / pop_in)
         val entrance = inst.optString("entrance")
@@ -1016,7 +1080,7 @@ object CharacterRenderer {
                 canvas.rotate((elA * 180.0 / PI).toFloat())
             }
             canvas.translate(0f, 40f)
-            drawHand(canvas, skin, skinSh, ink, isBackLimb, thumbDir, handPose)
+            drawHand(canvas, skin, skinSh, ink, isBackLimb, thumbDir, handPose, isBackView = isBack)
             if (boneName == "handR" && handPropKind.isNotBlank() && !isSil) {
                 drawHandProp(canvas, handPropKind, ink)
             }
@@ -1213,10 +1277,10 @@ object CharacterRenderer {
 
         // Back view: render both rounded seamless arms before head/hair so long hair drapes over shoulders naturally
         if (isBack) {
-            val bShL = if (rawShL < -0.15f) rawShL else max(0.08f, abs(rawShL) * 0.52f)
-            val bShR = if (rawShR < -0.15f) rawShR else -max(0.08f, abs(rawShR) * 0.52f)
-            val bElL = if (isStepping) (-0.18f + max(0f, walkStride) * 0.14f) else max(-0.30f, rawElL * 0.40f)
-            val bElR = if (isStepping) (0.18f - max(0f, -walkStride) * 0.14f) else min(0.30f, -rawElR * 0.40f)
+            val bShL = if (rawShL < -0.15f) rawShL else max(0.08f, abs(rawShL) * 0.48f)
+            val bShR = if (rawShR < -0.15f) rawShR else -max(0.08f, abs(rawShR) * 0.48f)
+            val bElL = if (isStepping) (-0.06f + max(0f, walkStride) * 0.08f) else (-0.05f + (rawElL * 0.12f).coerceIn(-0.10f, 0.06f))
+            val bElR = if (isStepping) (0.06f - max(0f, -walkStride) * 0.08f) else (0.05f - (rawElR * 0.12f).coerceIn(-0.10f, 0.06f))
             drawArm(-armAnchorX, armAnchorY, bShL, bElL, "handL", false, 1f)
             drawArm(armAnchorX, armAnchorY, bShR, bElR, "handR", false, -1f)
         }

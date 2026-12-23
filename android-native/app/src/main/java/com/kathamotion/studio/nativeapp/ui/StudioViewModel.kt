@@ -17,6 +17,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kathamotion.studio.nativeapp.audio.NativeAudioSynth
+import com.kathamotion.studio.nativeapp.audio.TtsEngineInfo
+import com.kathamotion.studio.nativeapp.audio.TtsVoiceInfo
 import com.kathamotion.studio.nativeapp.data.ProjectEngine
 import com.kathamotion.studio.nativeapp.data.SavedProjectItem
 import com.kathamotion.studio.nativeapp.data.VaultItem
@@ -62,6 +64,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var activeModal by mutableStateOf(StudioModal.NONE)
 
     var stageTool by mutableStateOf("select") // select | pan
+    var isDraggingWalkArrow by mutableStateOf(false)
     var showGizmos by mutableStateOf(true)
     var showCamBox by mutableStateOf(false)
     var showGuides by mutableStateOf(false)
@@ -79,6 +82,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var sfxVol by mutableFloatStateOf(0.90f)
     var vuLevel by mutableFloatStateOf(0f)
     var perfBadgeText by mutableStateOf("0 ms")
+
+    // Multi-Engine TTS Studio State
+    var ttsReady by mutableStateOf(false)
+    var ttsStatusText by mutableStateOf("Initializing TTS engine…")
+    var ttsEngines by mutableStateOf<List<TtsEngineInfo>>(emptyList())
+    var selectedTtsEngine by mutableStateOf(audio.currentEnginePkg)
+    var ttsLocales by mutableStateOf<List<Pair<String, String>>>(emptyList())
+    var selectedTtsLocale by mutableStateOf(audio.selectedLocaleTag)
+    var ttsVoices by mutableStateOf<List<TtsVoiceInfo>>(emptyList())
+    var selectedTtsVoice by mutableStateOf(audio.selectedVoiceName)
+    var ttsPitch by mutableFloatStateOf(audio.ttsPitch)
+    var ttsRate by mutableFloatStateOf(audio.ttsRate)
 
     var jsonScope by mutableStateOf("master")
     var jsonText by mutableStateOf("")
@@ -115,10 +130,95 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private var lastSpokenShotId: String? = null
 
     init {
+        audio.onTtsReadyCallback = {
+            viewModelScope.launch { refreshTtsOptions() }
+        }
         pushHistorySnapshot()
         syncJsonFromScope()
         refreshExportSlug()
         refreshAllThumbnails()
+        refreshTtsOptions()
+    }
+
+    fun refreshTtsOptions() {
+        ttsReady = audio.ttsReady
+        ttsEngines = audio.getInstalledEngines()
+        selectedTtsEngine = audio.currentEnginePkg
+        if (ttsReady) {
+            val allVoices = audio.getAvailableVoices()
+            ttsVoices = allVoices
+            ttsLocales = audio.getAvailableLocales()
+            selectedTtsLocale = audio.selectedLocaleTag
+            selectedTtsVoice = audio.selectedVoiceName
+            ttsStatusText = "${audio.getCurrentEngineLabel()} · ${allVoices.size} voices"
+        } else {
+            ttsVoices = emptyList()
+            ttsLocales = listOf("" to "All Languages")
+            ttsStatusText = "Loading engine…"
+        }
+    }
+
+    fun selectTtsEngine(enginePkg: String) {
+        selectedTtsEngine = enginePkg
+        ttsReady = false
+        ttsStatusText = "Switching TTS engine…"
+        audio.setVoiceByName("")
+        selectedTtsVoice = ""
+        audio.switchEngine(enginePkg)
+        showToast("Switching TTS engine…")
+    }
+
+    fun selectTtsLocale(localeTag: String) {
+        selectedTtsLocale = localeTag
+        audio.setLanguageFilter(localeTag)
+        // If current voice doesn't match the new locale filter, clear voice selection so engine picks best match
+        if (localeTag.isNotBlank() && selectedTtsVoice.isNotBlank()) {
+            val cur = ttsVoices.firstOrNull { it.name == selectedTtsVoice }
+            if (cur != null && !cur.localeTag.equals(localeTag, ignoreCase = true)) {
+                selectedTtsVoice = ""
+                audio.setVoiceByName("")
+            }
+        }
+    }
+
+    fun selectTtsVoice(voiceName: String) {
+        selectedTtsVoice = voiceName
+        audio.setVoiceByName(voiceName)
+        if (voiceName.isNotBlank()) {
+            val v = ttsVoices.firstOrNull { it.name == voiceName }
+            showToast("Voice: ${v?.displayLabel ?: voiceName}")
+        } else {
+            showToast("Voice: Engine Default")
+        }
+    }
+
+    fun updateTtsTuning(pitch: Float, rate: Float) {
+        ttsPitch = pitch.coerceIn(0.6f, 1.8f)
+        ttsRate = rate.coerceIn(0.5f, 1.8f)
+        audio.saveTtsTuning(ttsPitch, ttsRate)
+    }
+
+    fun testTtsVoice(sampleText: String? = null, voiceOverride: String? = null) {
+        if (!audio.ttsReady) {
+            showToast("TTS engine not ready yet")
+            return
+        }
+        val activeVoice = if (!voiceOverride.isNullOrBlank()) voiceOverride else selectedTtsVoice
+        val vInfo = ttsVoices.firstOrNull { it.name == activeVoice }
+        val locTag = vInfo?.localeTag ?: selectedTtsLocale
+        val fallback = if (locTag.startsWith("hi", ignoreCase = true)) {
+            "नमस्ते, कथा मोशन स्टूडियो में आपका स्वागत है।"
+        } else {
+            "Hello! Welcome to KathaMotion Studio. This is a voice preview."
+        }
+        val text = sampleText?.takeIf { it.isNotBlank() } ?: fallback
+        audio.speak(text, pitch = ttsPitch, rate = ttsRate, voiceNameOverride = voiceOverride, force = true)
+    }
+
+    fun openTtsSettings() {
+        if (!audio.openAndroidTtsSettings()) {
+            showToast("Open Android Settings → System → Text-to-speech")
+        }
     }
 
     fun showToast(msg: String) {
@@ -363,7 +463,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         val sp = sh.optString("speaker")
                         val txt = sh.optString("tts_text").ifBlank { sh.optString("caption") }
                         if (txt.isNotBlank() && !sp.equals("NONE", ignoreCase = true)) {
-                            audio.speak(txt)
+                            var actorVoice: String? = null
+                            var actorPitch = ttsPitch
+                            var actorRate = ttsRate
+                            val actorsObj = proj.optJSONObject("actors")
+                            if (actorsObj != null && sp.isNotBlank()) {
+                                for (k in actorsObj.keys()) {
+                                    val rig = actorsObj.optJSONObject(k) ?: continue
+                                    if (k.equals(sp, ignoreCase = true) || rig.optString("name").equals(sp, ignoreCase = true)) {
+                                        rig.optString("tts_voice").takeIf { it.isNotBlank() }?.let { actorVoice = it }
+                                        if (rig.has("voice_pitch")) actorPitch = rig.optDouble("voice_pitch", ttsPitch.toDouble()).toFloat()
+                                        if (rig.has("voice_rate")) actorRate = rig.optDouble("voice_rate", ttsRate.toDouble()).toFloat()
+                                        break
+                                    }
+                                }
+                            }
+                            audio.speak(txt, pitch = actorPitch, rate = actorRate, voiceNameOverride = actorVoice)
                         }
                     }
                 }
@@ -558,14 +673,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val inst = curInst() ?: return
         val ex = normX.coerceIn(-0.15f, 1.15f).toDouble()
         val ey = normY.coerceIn(0.40f, 0.98f).toDouble()
-        val sx = inst.optDouble("x", 0.5)
         inst.put("x1", ex)
         inst.put("y1", ey)
         inst.put("autoWalk", true)
-        if (kotlin.math.abs(ex - sx) > 0.03) {
-            inst.put("facing", if (ex >= sx) 1 else -1)
-        }
         showGizmos = true
+        isDraggingWalkArrow = true
         revision++
     }
 

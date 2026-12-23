@@ -432,14 +432,21 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                     onDragStart = { start ->
                         draggingEnd = vm.stageTool == "select" && vm.renderer.hitTestEndHandle(
                             vm.proj, vm.activeShotIdx, vm.activeInstIdx,
-                            start.x / size.width.toFloat(), start.y / size.height.toFloat()
+                            start.x / size.width.toFloat(), start.y / size.height.toFloat(),
+                            canvasW = size.width.toFloat(),
+                            canvasH = size.height.toFloat()
                         )
+                        vm.isDraggingWalkArrow = draggingEnd
                     },
                     onDragEnd = {
                         draggingEnd = false
+                        vm.isDraggingWalkArrow = false
                         vm.finishDragCommit()
                     },
-                    onDragCancel = { draggingEnd = false }
+                    onDragCancel = {
+                        draggingEnd = false
+                        vm.isDraggingWalkArrow = false
+                    }
                 ) { change, dragAmount ->
                     change.consume()
                     if (vm.stageTool == "select") {
@@ -474,7 +481,8 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
             showGuides = vm.showGuides,
             showCaptions = vm.showCaptions,
             fastPreview = vm.fastPreview,
-            suppressOverlays = false
+            suppressOverlays = false,
+            freezeSelectedAtStart = vm.isDraggingWalkArrow
         )
         val ms = (System.nanoTime() - t0) / 1_000_000f
         if (!vm.isSimpleMode) {

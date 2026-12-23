@@ -605,8 +605,16 @@ fun RigInspectorTab(vm: StudioViewModel) {
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
                         KmDropdown("Voice Preset", listOf("") + voiceKeys, rig.optString("voice_preset"), { if (it.isNotBlank()) vm.applyVoicePreset(it) }, Modifier.weight(1f))
-                        KmButton("🔊 Test", { vm.audio.speak("Hello, this is ${rig.optString("name", "your actor")}.") }, teal = true)
+                        KmButton("🔊 Test", { vm.testTtsVoice("Hello, this is ${rig.optString("name", "your actor")}.", rig.optString("tts_voice").ifBlank { null }) }, teal = true)
                     }
+                    val actorVoiceLabels = listOf("Use Global Voice") + vm.ttsVoices.map { it.displayLabel }
+                    val curActorVoice = rig.optString("tts_voice")
+                    val curActorVoiceLabel = vm.ttsVoices.firstOrNull { it.name == curActorVoice }?.displayLabel ?: "Use Global Voice"
+                    KmDropdown("Actor Device Voice", actorVoiceLabels, curActorVoiceLabel, { picked ->
+                        val match = vm.ttsVoices.firstOrNull { it.displayLabel == picked }
+                        vm.mutateProject { _ -> rig.put("tts_voice", match?.name ?: "") }
+                        if (match != null) vm.testTtsVoice("Hello, I am ${rig.optString("name", "your character")}.", match.name)
+                    })
                 }
 
                 InspectorCard("12 Morph Sliders", initialExpanded = false, trailing = {
@@ -721,13 +729,60 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
             }
         }
 
+        InspectorCard("TTS Engine & Voice Studio", trailing = {
+            KmButton("Refresh", { vm.refreshTtsOptions() })
+        }) {
+            Text(vm.ttsStatusText, color = if (vm.ttsReady) KmColors.Ok else KmColors.Accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+
+            // 1. Installed TTS Engine switcher
+            val engineLabels = vm.ttsEngines.map { it.label }.ifEmpty { listOf("System Default Engine") }
+            val curEngineLabel = vm.ttsEngines.firstOrNull { it.packageName == vm.selectedTtsEngine }?.label ?: engineLabels.first()
+            KmDropdown("TTS Engine", engineLabels, curEngineLabel, { picked ->
+                val match = vm.ttsEngines.firstOrNull { it.label == picked }
+                if (match != null) vm.selectTtsEngine(match.packageName)
+            })
+
+            // 2. Language / Locale filter
+            val localeLabels = vm.ttsLocales.map { it.second }.ifEmpty { listOf("All Languages") }
+            val curLocaleLabel = vm.ttsLocales.firstOrNull { it.first == vm.selectedTtsLocale }?.second ?: "All Languages"
+            KmDropdown("Language Filter", localeLabels, curLocaleLabel, { picked ->
+                val match = vm.ttsLocales.firstOrNull { it.second == picked }
+                vm.selectTtsLocale(match?.first ?: "")
+            })
+
+            // 3. Full Voice Picker (filtered by language)
+            val filteredVoices = if (vm.selectedTtsLocale.isBlank()) vm.ttsVoices
+                else vm.ttsVoices.filter { it.localeTag.equals(vm.selectedTtsLocale, ignoreCase = true) }
+            val voiceLabels = listOf("Engine Default") + filteredVoices.map { it.displayLabel }
+            val curVoiceLabel = filteredVoices.firstOrNull { it.name == vm.selectedTtsVoice }?.displayLabel ?: "Engine Default"
+            KmDropdown("Voice (${filteredVoices.size} available)", voiceLabels, curVoiceLabel, { picked ->
+                val match = filteredVoices.firstOrNull { it.displayLabel == picked }
+                vm.selectTtsVoice(match?.name ?: "")
+            })
+
+            // 4. Pitch & Speech Rate tuning
+            KmSlider("Pitch", vm.ttsPitch, 0.6f..1.8f, String.format(Locale.US, "%.2fx", vm.ttsPitch)) {
+                vm.updateTtsTuning(it, vm.ttsRate)
+            }
+            KmSlider("Speed", vm.ttsRate, 0.5f..1.8f, String.format(Locale.US, "%.2fx", vm.ttsRate)) {
+                vm.updateTtsTuning(vm.ttsPitch, it)
+            }
+
+            // 5. Quick actions: Test Voice, Stop, Android TTS Settings (install more engines/voices)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                KmButton("🔊 Test Voice", { vm.testTtsVoice(shot.optString("tts_text").ifBlank { shot.optString("caption") }) }, teal = true, modifier = Modifier.weight(1f))
+                KmButton("Stop", { vm.audio.stopTts() })
+                KmButton("⚙ System", { vm.openTtsSettings() })
+            }
+        }
+
         InspectorCard("Shot Dialogue, Mic & Voiceover") {
             KmTextField("Speaker", shot.optString("speaker", "Narrator"), { vm.mutateProject { _ -> shot.put("speaker", it) } })
             KmTextField("TTS Spoken Line", shot.optString("tts_text"), { vm.mutateProject { _ -> shot.put("tts_text", it) } }, singleLine = false, minLines = 2)
             KmTextField("Subtitle Caption", shot.optString("caption"), { vm.mutateProject { _ -> shot.put("caption", it) } }, singleLine = false, minLines = 2)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 KmButton(if (vm.isRecordingMic) "Stop Mic ■" else "Record Mic ●", onRequestMic, danger = vm.isRecordingMic, modifier = Modifier.weight(1f))
-                KmButton("Test TTS", { vm.audio.speak(shot.optString("tts_text").ifBlank { shot.optString("caption") }) }, teal = true, modifier = Modifier.weight(1f))
+                KmButton("Test TTS", { vm.testTtsVoice(shot.optString("tts_text").ifBlank { shot.optString("caption") }) }, teal = true, modifier = Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 KmButton(vm.voFileName ?: "Upload MP3/WAV", onPickVoiceover, modifier = Modifier.weight(1f))

@@ -8,7 +8,9 @@ import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import android.content.Intent
 import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
@@ -21,12 +23,27 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
+data class TtsEngineInfo(
+    val packageName: String,
+    val label: String
+)
+
+data class TtsVoiceInfo(
+    val name: String,
+    val localeTag: String,
+    val languageLabel: String,
+    val displayLabel: String,
+    val isNetwork: Boolean,
+    val quality: Int
+)
+
 /**
- * 100% Native Android PCM synthesizer (AudioTrack), TextToSpeech,
+ * 100% Native Android PCM synthesizer (AudioTrack), multi-engine TextToSpeech with full voice picker,
  * per-shot MediaRecorder microphone capture, and external MP3/WAV voiceover player.
  */
 class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListener {
 
+    private val prefs = context.getSharedPreferences("kathamotion_tts_prefs", Context.MODE_PRIVATE)
     private val sampleRate = 22050
     @Volatile private var bgmRunning = false
     private var bgmThread: Thread? = null
@@ -45,8 +62,19 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
     @Volatile private var activeBgmSpec: JSONObject? = null
     @Volatile private var activeAmbSpec: JSONObject? = null
 
-    private var tts: TextToSpeech? = TextToSpeech(context, this)
-    private var ttsReady = false
+    @Volatile var ttsReady = false
+        private set
+    @Volatile var currentEnginePkg: String = prefs.getString("engine_pkg", "") ?: ""
+        private set
+    @Volatile var selectedVoiceName: String = prefs.getString("voice_name", "") ?: ""
+        private set
+    @Volatile var selectedLocaleTag: String = prefs.getString("locale_tag", "") ?: ""
+        private set
+    @Volatile var ttsPitch: Float = prefs.getFloat("pitch", 1.0f).coerceIn(0.6f, 1.8f)
+    @Volatile var ttsRate: Float = prefs.getFloat("rate", 1.0f).coerceIn(0.5f, 1.8f)
+    @Volatile var onTtsReadyCallback: (() -> Unit)? = null
+
+    private var tts: TextToSpeech? = createTtsInstance(currentEnginePkg)
     private var micRecorder: MediaRecorder? = null
     private var micPlayer: MediaPlayer? = null
     private var voPlayer: MediaPlayer? = null
@@ -54,11 +82,169 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         private set
     val shotMicFiles = mutableMapOf<String, File>()
 
+    private fun createTtsInstance(enginePkg: String): TextToSpeech {
+        return if (enginePkg.isNotBlank()) {
+            TextToSpeech(context, this, enginePkg)
+        } else {
+            TextToSpeech(context, this)
+        }
+    }
+
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            tts?.language = Locale.getDefault()
             ttsReady = true
+            try {
+                if (selectedVoiceName.isNotBlank()) {
+                    applyVoiceInternal(selectedVoiceName)
+                } else if (selectedLocaleTag.isNotBlank()) {
+                    tts?.language = Locale.forLanguageTag(selectedLocaleTag)
+                } else {
+                    tts?.language = Locale.getDefault()
+                }
+            } catch (_: Exception) {
+                try { tts?.language = Locale.getDefault() } catch (_: Exception) {}
+            }
+        } else {
+            ttsReady = false
         }
+        onTtsReadyCallback?.invoke()
+    }
+
+    fun getInstalledEngines(): List<TtsEngineInfo> {
+        val list = mutableListOf(TtsEngineInfo("", "System Default Engine"))
+        return try {
+            val engs = tts?.engines.orEmpty()
+            val seen = mutableSetOf<String>()
+            engs.forEach { info ->
+                if (info.name.isNotBlank() && seen.add(info.name)) {
+                    list.add(TtsEngineInfo(info.name, info.label.ifBlank { info.name }))
+                }
+            }
+            list
+        } catch (_: Exception) {
+            list
+        }
+    }
+
+    fun switchEngine(enginePkg: String) {
+        val pkg = enginePkg.trim()
+        currentEnginePkg = pkg
+        ttsReady = false
+        prefs.edit().putString("engine_pkg", pkg).apply()
+        try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
+        tts = try {
+            createTtsInstance(pkg)
+        } catch (_: Exception) {
+            currentEnginePkg = ""
+            prefs.edit().putString("engine_pkg", "").apply()
+            createTtsInstance("")
+        }
+    }
+
+    fun getAvailableVoices(): List<TtsVoiceInfo> {
+        if (!ttsReady) return emptyList()
+        return try {
+            val rawVoices = tts?.voices.orEmpty()
+            rawVoices.mapNotNull { v ->
+                val loc = v.locale ?: return@mapNotNull null
+                val tag = loc.toLanguageTag()
+                val langLabel = buildString {
+                    append(loc.displayLanguage.ifBlank { tag })
+                    if (loc.displayCountry.isNotBlank()) append(" (${loc.displayCountry})")
+                }
+                val qLabel = when {
+                    v.quality >= Voice.QUALITY_VERY_HIGH -> "HD+"
+                    v.quality >= Voice.QUALITY_HIGH -> "HD"
+                    v.quality <= Voice.QUALITY_LOW -> "Lite"
+                    else -> "Std"
+                }
+                val netLabel = if (v.isNetworkConnectionRequired) "Online" else "Offline"
+                val shortCode = v.name
+                    .removePrefix("$tag-")
+                    .removePrefix(tag.lowercase() + "-")
+                    .replace('_', ' ')
+                    .replace('-', ' ')
+                    .trim()
+                    .ifBlank { v.name }
+                TtsVoiceInfo(
+                    name = v.name,
+                    localeTag = tag,
+                    languageLabel = langLabel,
+                    displayLabel = "$langLabel · $shortCode [$qLabel · $netLabel]",
+                    isNetwork = v.isNetworkConnectionRequired,
+                    quality = v.quality
+                )
+            }.sortedWith(
+                compareBy<TtsVoiceInfo>(
+                    { !(it.localeTag.startsWith("hi", true) || it.localeTag.equals("en-IN", true)) },
+                    { it.languageLabel.lowercase() },
+                    { it.isNetwork },
+                    { -it.quality },
+                    { it.name.lowercase() }
+                )
+            )
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun getAvailableLocales(): List<Pair<String, String>> {
+        val voices = getAvailableVoices()
+        val seen = linkedMapOf<String, String>()
+        voices.forEach { v -> if (!seen.containsKey(v.localeTag)) seen[v.localeTag] = v.languageLabel }
+        return listOf("" to "All Languages") + seen.entries.map { it.key to it.value }
+    }
+
+    private fun applyVoiceInternal(voiceName: String): Boolean {
+        val eng = tts ?: return false
+        val target = eng.voices?.firstOrNull { it.name == voiceName } ?: return false
+        return try {
+            eng.voice = target
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun setVoiceByName(voiceName: String): Boolean {
+        selectedVoiceName = voiceName
+        prefs.edit().putString("voice_name", voiceName).apply()
+        if (voiceName.isBlank()) {
+            if (selectedLocaleTag.isNotBlank()) {
+                try { tts?.language = Locale.forLanguageTag(selectedLocaleTag) } catch (_: Exception) {}
+            }
+            return true
+        }
+        return applyVoiceInternal(voiceName)
+    }
+
+    fun setLanguageFilter(localeTag: String) {
+        selectedLocaleTag = localeTag
+        prefs.edit().putString("locale_tag", localeTag).apply()
+        if (localeTag.isNotBlank() && selectedVoiceName.isBlank()) {
+            try { tts?.language = Locale.forLanguageTag(localeTag) } catch (_: Exception) {}
+        }
+    }
+
+    fun saveTtsTuning(pitch: Float, rate: Float) {
+        ttsPitch = pitch.coerceIn(0.6f, 1.8f)
+        ttsRate = rate.coerceIn(0.5f, 1.8f)
+        prefs.edit().putFloat("pitch", ttsPitch).putFloat("rate", ttsRate).apply()
+    }
+
+    fun openAndroidTtsSettings(): Boolean {
+        return try {
+            val intent = Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun getCurrentEngineLabel(): String {
+        if (currentEnginePkg.isBlank()) return tts?.defaultEngine ?: "System Default"
+        return getInstalledEngines().firstOrNull { it.packageName == currentEnginePkg }?.label ?: currentEnginePkg
     }
 
     fun startBgm(bgmSpec: JSONObject?, ambSpec: JSONObject?) {
@@ -296,11 +482,24 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         }
     }
 
-    fun speak(text: String, pitch: Float = 1.0f, rate: Float = 1.0f) {
-        if (!ttsEnabled || !ttsReady || text.isBlank()) return
-        tts?.setPitch(pitch.coerceIn(0.6f, 1.8f))
-        tts?.setSpeechRate(rate.coerceIn(0.6f, 1.6f))
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "km_${System.currentTimeMillis()}")
+    fun speak(
+        text: String,
+        pitch: Float = ttsPitch,
+        rate: Float = ttsRate,
+        voiceNameOverride: String? = null,
+        force: Boolean = false
+    ) {
+        if ((!ttsEnabled && !force) || !ttsReady || text.isBlank()) return
+        val eng = tts ?: return
+        val chosenVoice = if (!voiceNameOverride.isNullOrBlank()) voiceNameOverride else selectedVoiceName
+        if (chosenVoice.isNotBlank()) {
+            applyVoiceInternal(chosenVoice)
+        } else if (selectedLocaleTag.isNotBlank()) {
+            try { eng.language = Locale.forLanguageTag(selectedLocaleTag) } catch (_: Exception) {}
+        }
+        eng.setPitch(pitch.coerceIn(0.6f, 1.8f))
+        eng.setSpeechRate(rate.coerceIn(0.5f, 1.8f))
+        eng.speak(text, TextToSpeech.QUEUE_FLUSH, null, "km_${System.currentTimeMillis()}")
     }
 
     fun stopTts() {
