@@ -32,7 +32,7 @@ Detailed, engine-accurate prompts so **any LLM** (ChatGPT, Claude, Gemini, local
 Both editions install side-by-side on Android 7.0–15+ (`minSdk 24`, `targetSdk 35`):
 
 1. **Pure Native Kotlin + Jetpack Compose (`com.kathamotion.studio.nativeapp` — ZERO WebView)** — [`android-native/`](android-native/README.md)
-   - **Direct APK Download:** [KathaMotion-Native-v3.1.0.apk](https://github.com/simplisticrahul/kathamotion-studio/raw/main/releases/KathaMotion-Native-v3.1.0.apk)
+   - **Direct APK Download:** [KathaMotion-Native-v3.1.1.apk](https://github.com/simplisticrahul/kathamotion-studio/raw/main/releases/KathaMotion-Native-v3.1.1.apk)
    - Pure native Compose UI with dedicated **`Anim` tab** (112 categorized studio animations across 13 categories with exact durations merging 48/72 prebuilt + 24 Extra Prebuilt + 22 Poses + drag-and-drop per-character sequential queue), Android `Canvas` graphic-novel renderer (`CharacterRenderer.kt` / `CharacterLimbs.kt`) with directional shadows, cloth sway, dust puffs, lens flare/wet reflections/lightning FX, `AudioTrack` PCM synth, multi-engine `TextToSpeech` with voice search/favorites/pitch/rate & real lip-sync, offline **AAC-LC + H.264 MP4** export with burn-in subtitles, `Shorts 9:16` preset & `FileProvider` sharing, diamond beat/SFX timeline markers, and 2-finger pinch-zoom/pan
 2. **Full-Parity WebView Wrapper (`com.kathamotion.studio`)** — [`android/`](android/README.md)
    - **Direct APK Download (3.5 MB):** [KathaMotion-Studio-v1.0.0.apk](https://github.com/simplisticrahul/kathamotion-studio/raw/main/releases/KathaMotion-Studio-v1.0.0.apk)

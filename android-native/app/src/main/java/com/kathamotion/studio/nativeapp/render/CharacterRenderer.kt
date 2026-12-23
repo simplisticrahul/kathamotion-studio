@@ -41,11 +41,12 @@ object CharacterRenderer {
         fillBase: Int, fillShadow: Int, rimCol: Int?, ink: Int, lw: Float, openTop: Boolean,
         seamMode: String = if (openTop) "leg" else "closed",
         socketBridgeColor: Int? = null,
-        socketBridgeSide: Float = 0f
+        socketBridgeSide: Float = 0f,
+        flipGrad: Boolean = false
     ) = CharacterLimbs.drawSeamlessTwoBoneLimb(
         canvas, uTop, uMid, uBot, uLen, jOverlap, jAngRad,
         lTop, lMid, lBot, lLen, fillBase, fillShadow, rimCol, ink, lw,
-        openTop, seamMode, socketBridgeColor, socketBridgeSide
+        openTop, seamMode, socketBridgeColor, socketBridgeSide, flipGrad
     )
 
     private fun drawHand(
@@ -658,20 +659,32 @@ object CharacterRenderer {
         val armAnchorX = shW * 0.74f
         val armAnchorY = -88f
 
-        fun drawArm(ox: Float, oy: Float, shA: Float, elA: Float, boneName: String, isBackLimb: Boolean, thumbDir: Float) {
+        fun drawArm(
+            ox: Float,
+            oy: Float,
+            shA: Float,
+            elA: Float,
+            boneName: String,
+            isBackLimb: Boolean,
+            thumbDir: Float,
+            armScaleY: Float = 1f,
+            isBackViewArm: Boolean = false
+        ) {
             val baseGarment = if (outfit == "saree") shadeColor(primary, -16) else primary
             val slv = if (isBackLimb) shadeColor(baseGarment, -18) else baseGarment
             val slvSh = shadeColor(slv, -12)
-            // Match torso's left-to-right gradient (+10 left -> -22 right) so shoulder blends invisibly
-            val bridgeBase = if (isSide) baseGarment else if (ox < 0f) shadeColor(baseGarment, 6) else shadeColor(baseGarment, -16)
+            // Match torso's left-to-right gradient (+10 left -> -22 right) so shoulder blends cleanly
+            val bridgeBase = if (isSide) baseGarment else if (ox < 0f) shadeColor(baseGarment, 6) else shadeColor(baseGarment, -14)
+            val flipGrad = !isSide && ox < 0f
             val isShortSleeve = outfit == "dress" || outfit == "saree" || outfit == "lehenga" || outfit == "tank_top" || outfit == "polo_tee"
-            val armSeam = if (isBackLimb) "closed" else if (isSide) "arm_side" else if (ox < 0f) "arm_left" else "arm_right"
-            val sleeveSeam = if (isBackLimb) "closed" else if (isSide) "sleeve_side" else if (ox < 0f) "sleeve_left" else "sleeve_right"
-            val bareSeam = if (isBackLimb) "leg" else if (isSide) "leg" else if (ox < 0f) "bare_left" else "bare_right"
+            val armSeam = if (isBackLimb || isBackViewArm) "closed" else if (isSide) "arm_side" else if (ox < 0f) "arm_left" else "arm_right"
+            val sleeveSeam = if (isBackLimb || isBackViewArm) "closed" else if (isSide) "sleeve_side" else if (ox < 0f) "sleeve_left" else "sleeve_right"
+            val bareSeam = if (isBackLimb || isBackViewArm) "leg" else if (isSide) "leg" else if (ox < 0f) "bare_left" else "bare_right"
             val bridgeSide = if (isSide) 0.35f else if (ox < 0f) 1f else -1f
             canvas.save()
             canvas.translate(ox, oy)
             canvas.rotate((shA * 180.0 / PI).toFloat())
+            if (armScaleY != 1f) canvas.scale(1f, armScaleY)
             if (isShortSleeve) {
                 val skinBase = if (isBackLimb) skinSh else skin
                 val slvLen = if (outfit == "saree") 25f else if (outfit == "tank_top") 0f else 29f
@@ -681,8 +694,9 @@ object CharacterRenderer {
                     5.1f * armScale, 4.8f * armScale, 3.8f * armScale, 41f,
                     skinBase, skinDeep, if (isBackLimb) null else rimCol, ink, 1.8f, true,
                     seamMode = if (slvLen > 0f) bareSeam else armSeam,
-                    socketBridgeColor = if (slvLen == 0f && !isBackLimb) skinBase else null,
-                    socketBridgeSide = bridgeSide
+                    socketBridgeColor = if (slvLen == 0f && !isBackLimb && !isBackViewArm) skinBase else null,
+                    socketBridgeSide = bridgeSide,
+                    flipGrad = flipGrad
                 )
                 if (slvLen > 0f) {
                     drawSeamlessTwoBoneLimb(
@@ -691,8 +705,9 @@ object CharacterRenderer {
                         0f, 0f, 0f, 0f,
                         if (isBackLimb) slv else bridgeBase, slvSh, if (isBackLimb) null else rimCol, ink, 1.9f, true,
                         seamMode = sleeveSeam,
-                        socketBridgeColor = if (!isBackLimb) bridgeBase else null,
-                        socketBridgeSide = bridgeSide
+                        socketBridgeColor = if (!isBackLimb && !isBackViewArm) bridgeBase else null,
+                        socketBridgeSide = bridgeSide,
+                        flipGrad = flipGrad
                     )
                 }
                 if (outfit == "saree" && !isSil) {
@@ -717,11 +732,12 @@ object CharacterRenderer {
                     5.5f * armScale, 5.3f * armScale, 4.1f * armScale, 42f,
                     if (isBackLimb) slv else bridgeBase, slvSh, if (isBackLimb) null else rimCol, ink, 1.95f, true,
                     seamMode = armSeam,
-                    socketBridgeColor = if (!isBackLimb) bridgeBase else null,
-                    socketBridgeSide = bridgeSide
+                    socketBridgeColor = if (!isBackLimb && !isBackViewArm) bridgeBase else null,
+                    socketBridgeSide = bridgeSide,
+                    flipGrad = flipGrad
                 )
-                // Subtle natural underarm cloth crease (only on near/visible arm, never cutting across shoulder)
-                if (!isBackLimb && !isSil) {
+                // Subtle natural underarm cloth crease (only on near/visible front/3-4/side arm)
+                if (!isBackLimb && !isBackViewArm && !isSil) {
                     val foldSide = if (isSide) 1f else if (ox < 0f) 1f else -1f
                     val ap = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         style = Paint.Style.STROKE; color = alphaColor(slvSh, 0.52f); strokeWidth = 1.25f; strokeCap = Paint.Cap.ROUND
@@ -748,10 +764,37 @@ object CharacterRenderer {
             canvas.restore()
         }
 
-        // Far arm behind torso (3/4 & side)
+        // Far arm behind torso (3/4, side) AND BOTH back-view arms (drawn behind torso so shoulders stay seamless!)
         if (isSide) {
             drawArm(2.0f, -84.5f, rawShL, rawElL, "handL", true, -1f)
-        } else if (!isFront && !isBack) {
+        } else if (isBack) {
+            val backArmX = shW * 0.84f
+            val backArmY = -88.5f
+            val bShL = when {
+                isFrontBackWalk -> 0.11f + max(0f, -walkStride) * 0.05f
+                rawShL < -0.25f -> abs(rawShL).coerceIn(0.25f, 2.75f)
+                else -> 0.11f + (rawShL * 0.12f).coerceIn(-0.02f, 0.05f)
+            }
+            val bShR = when {
+                isFrontBackWalk -> -(0.11f + max(0f, walkStride) * 0.05f)
+                rawShR < -0.25f -> -abs(rawShR).coerceIn(0.25f, 2.75f)
+                else -> -(0.11f + (rawShR * 0.12f).coerceIn(-0.02f, 0.05f))
+            }
+            val bElL = when {
+                isFrontBackWalk -> 0.035f
+                rawShL < -0.25f -> abs(rawElL).coerceIn(0f, 1.8f)
+                else -> 0.03f + (abs(rawElL) * 0.08f).coerceIn(0f, 0.06f)
+            }
+            val bElR = when {
+                isFrontBackWalk -> -0.035f
+                rawShR < -0.25f -> -abs(rawElR).coerceIn(0f, 1.8f)
+                else -> -(0.03f + (abs(rawElR) * 0.08f).coerceIn(0f, 0.06f))
+            }
+            val scYL = if (isFrontBackWalk) (1f - walkStride * 0.065f) else 1f
+            val scYR = if (isFrontBackWalk) (1f + walkStride * 0.065f) else 1f
+            drawArm(-backArmX, backArmY, bShL, bElL, "handL", false, 1f, armScaleY = scYL, isBackViewArm = true)
+            drawArm(backArmX, backArmY, bShR, bElR, "handR", false, -1f, armScaleY = scYR, isBackViewArm = true)
+        } else if (!isFront) {
             val farSh = if (isWalking || hasMotionLegCycle) (-walkStride * 0.30f - 0.12f)
                 else if (rawShL < -0.15f) rawShL
                 else -max(0.14f, abs(rawShL) * 0.60f + 0.10f)
@@ -878,6 +921,8 @@ object CharacterRenderer {
         val clothSway = sin(localT * (2.2f + windAmt * 0.5f)) * (2.8f + windAmt * 3.0f) + (if (isStepping) walkStride * 3.5f else 0f)
         if (!isBack && !isSil) {
             drawOutfitDetails(canvas, outfit, shW, waistW, hipW, hemW, hemY, primary, secondary, accent, skin, skinSh, ink, isFront, clothSway)
+        } else if (isBack && !isSil) {
+            drawBackOutfitDetails(canvas, outfit, shW, waistW, hemW, hemY, primary, accent, skinSh, ink, clothSway)
         }
 
         // Character physical condition overlays
@@ -931,15 +976,7 @@ object CharacterRenderer {
             }
         }
 
-        // Back view: render both rounded seamless arms before head/hair so long hair drapes over shoulders naturally
-        if (isBack) {
-            val bShL = if (rawShL < -0.15f) rawShL else max(0.08f, abs(rawShL) * 0.48f)
-            val bShR = if (rawShR < -0.15f) rawShR else -max(0.08f, abs(rawShR) * 0.48f)
-            val bElL = if (isStepping) (-0.06f + max(0f, walkStride) * 0.08f) else (-0.05f + (rawElL * 0.12f).coerceIn(-0.10f, 0.06f))
-            val bElR = if (isStepping) (0.06f - max(0f, -walkStride) * 0.08f) else (0.05f - (rawElR * 0.12f).coerceIn(-0.10f, 0.06f))
-            drawArm(-armAnchorX, armAnchorY, bShL, bElL, "handL", false, 1f)
-            drawArm(armAnchorX, armAnchorY, bShR, bElR, "handR", false, -1f)
-        }
+        // (Back-view arms are now rendered cleanly behind the torso silhouette above.)
 
         // =====================================================================
         // 3. ANATOMICAL NECK & VIEW-AWARE HEAD + EXPRESSIVE FACE + HAIR
@@ -1204,6 +1241,66 @@ object CharacterRenderer {
                     textSize = 26f * baseScale; textAlign = Paint.Align.CENTER; color = Color.parseColor("#FACC15"); isFakeBoldText = true
                 }
                 canvas.drawText(sym, cx + 28f * baseScale, cy - 300f * baseScale + sin(localT * 6f) * 6f * baseScale, vp)
+            }
+        }
+    }
+
+    private fun drawBackOutfitDetails(
+        canvas: Canvas, outfit: String, shW: Float, waistW: Float, hemW: Float, hemY: Float,
+        primary: Int, accent: Int, skinSh: Int, ink: Int, clothSway: Float
+    ) {
+        val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; color = alphaColor(ink, 0.42f); strokeWidth = 1.35f; strokeCap = Paint.Cap.ROUND
+        }
+        when (outfit) {
+            "saree", "lehenga" -> {
+                val sw = clothSway * 0.35f
+                // Curved back choli neckline
+                fp.color = skinSh
+                val nk = Path().apply { moveTo(-11f, -98f); quadTo(0f, -81f, 11f, -98f); close() }
+                canvas.drawPath(nk, fp); canvas.drawPath(nk, sp)
+                // Zari blouse hem piping + subtle back waist band
+                fp.color = accent
+                val band = Path().apply {
+                    moveTo(-waistW - 1f, -50f); quadTo(0f, -46f, waistW + 1f, -50f)
+                    lineTo(waistW + 1f, -46f); quadTo(0f, -42f, -waistW - 1f, -46f); close()
+                }
+                canvas.drawPath(band, fp)
+                // Subtle back skirt folds
+                val foldP = Paint(sp).apply { color = alphaColor(shadeColor(primary, -34), 0.46f); strokeWidth = 1.2f }
+                floatArrayOf(-12f, -4f, 4f, 12f).forEach { fx ->
+                    canvas.drawPath(Path().apply { moveTo(fx, -40f); quadTo(fx * 1.15f + sw * 0.4f, hemY * 0.4f, fx * 1.35f + sw, hemY - 12f) }, foldP)
+                }
+                // Gold zari bottom hem border
+                fp.color = accent
+                canvas.drawPath(Path().apply {
+                    moveTo(-hemW + 1f, hemY - 12f); quadTo(sw * 0.5f, hemY - 4f, hemW - 1f, hemY - 12f)
+                    lineTo(hemW, hemY - 1f); quadTo(sw * 0.5f, hemY + 7f, -hemW, hemY - 1f); close()
+                }, fp)
+            }
+            "salwar_suit", "kurta", "sherwani", "nehru_jacket" -> {
+                val zp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = alphaColor(accent, 0.72f); strokeWidth = 2.0f }
+                canvas.drawPath(Path().apply { moveTo(-shW * 0.65f, -84f); quadTo(0f, -79f, shW * 0.65f, -84f) }, sp)
+                canvas.drawPath(Path().apply { moveTo(-hemW + 2f, hemY - 7f); quadTo(0f, hemY, hemW - 2f, hemY - 7f) }, zp)
+            }
+            "hoodie" -> {
+                // Draped back hood resting over upper back
+                fp.color = shadeColor(primary, -16)
+                val hd = Path().apply {
+                    moveTo(-shW * 0.48f, -99f); quadTo(0f, -104f, shW * 0.48f, -99f)
+                    cubicTo(shW * 0.44f, -74f, 16f, -66f, 0f, -66f)
+                    cubicTo(-16f, -66f, -shW * 0.44f, -74f, -shW * 0.48f, -99f); close()
+                }
+                canvas.drawPath(hd, fp); canvas.drawPath(hd, sp)
+            }
+            else -> {
+                // Crisp back shoulder yoke + subtle center seam for shirts/jackets/suits
+                val yoke = Path().apply {
+                    moveTo(-shW * 0.76f, -82f); quadTo(0f, -76f, shW * 0.76f, -82f)
+                    moveTo(0f, -76f); lineTo(0f, hemY - 4f)
+                }
+                canvas.drawPath(yoke, sp)
             }
         }
     }

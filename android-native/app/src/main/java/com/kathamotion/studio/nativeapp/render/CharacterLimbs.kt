@@ -52,8 +52,8 @@ internal object CharacterLimbs {
     fun alphaColor(c: Int, a: Float): Int =
         Color.argb((a.coerceIn(0f, 1f) * 255).toInt(), Color.red(c), Color.green(c), Color.blue(c))
 
-    fun makeLimbGrad(halfW: Float, base: Int, shadow: Int): Shader = LinearGradient(
-        -halfW, 0f, halfW, 0f,
+    fun makeLimbGrad(halfW: Float, base: Int, shadow: Int, flipGrad: Boolean = false): Shader = LinearGradient(
+        if (flipGrad) halfW else -halfW, 0f, if (flipGrad) -halfW else halfW, 0f,
         intArrayOf(shadow, base, shadeColor(base, 14)),
         floatArrayOf(0f, 0.55f, 1f),
         Shader.TileMode.CLAMP
@@ -157,7 +157,8 @@ internal object CharacterLimbs {
         fillBase: Int, fillShadow: Int, rimCol: Int?, ink: Int, lw: Float, openTop: Boolean,
         seamMode: String = if (openTop) "leg" else "closed",
         socketBridgeColor: Int? = null,
-        socketBridgeSide: Float = 0f
+        socketBridgeSide: Float = 0f,
+        flipGrad: Boolean = false
     ) {
         val p = pool()
         val jY = uLen - jOverlap
@@ -196,7 +197,7 @@ internal object CharacterLimbs {
             canvas.drawOval(p.rect, fp)
         }
         fp.color = Color.WHITE
-        fp.shader = makeLimbGrad(uTop, fillBase, fillShadow)
+        fp.shader = makeLimbGrad(uTop, fillBase, fillShadow, flipGrad)
         canvas.drawPath(traceTaperedLimb(uTop, uMid, uBot, uLen, p.path), fp)
         if (lLen > 0f) canvas.drawCircle(0f, jY, jRad * 1.01f, fp)
         fp.shader = null
@@ -215,7 +216,7 @@ internal object CharacterLimbs {
             canvas.rotate(jDeg)
             fp.alpha = 255
             fp.color = Color.WHITE
-            fp.shader = makeLimbGrad(lTop, fillBase, fillShadow)
+            fp.shader = makeLimbGrad(lTop, fillBase, fillShadow, flipGrad)
             canvas.drawPath(traceTaperedLimb(lTop, lMid, lBot, lLen, p.path), fp)
             fp.shader = null
             if (rimCol != null) {
