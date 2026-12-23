@@ -628,8 +628,10 @@ fun RigInspectorTab(vm: StudioViewModel) {
                 if (motObj != null) {
                     InspectorCard("Pro Limb Joints ($motId)", initialExpanded = false) {
                         listOf("shoulderL", "elbowL", "shoulderR", "elbowR", "hipL", "kneeL", "hipR", "kneeR", "torsoLean", "headTilt").forEach { j ->
-                            val cur = motObj.optDouble(j, 0.0).toFloat()
-                            KmSlider(j, cur, -2.5f..2.5f, String.format(Locale.US, "%.2f", cur)) {
+                            val isKnee = j == "kneeL" || j == "kneeR"
+                            val range = if (isKnee) 0f..2.25f else -2.5f..2.5f
+                            val cur = motObj.optDouble(j, 0.0).toFloat().coerceIn(range)
+                            KmSlider(j, cur, range, String.format(Locale.US, "%.2f", cur)) {
                                 vm.mutateProject { _ -> motObj.put(j, it.toDouble()) }
                             }
                         }

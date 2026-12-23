@@ -656,12 +656,12 @@ object CharacterRenderer {
         val isKneeling = posture == "kneel"
         val wantsWalk = walkMode == "toward" || walkMode == "away" || walkMode == "inplace" || moveDist > 0.015f || scaleDist > 0.05f
         val isWalking = inst.optBoolean("autoWalk", true) && wantsWalk && !isSitting && !isKneeling
-        val isFrontBackWalk = isWalking && (isFront || isBack)
-        val walkSpeed = inst.optDouble("walkSpeed", if (isFrontBackWalk) 6.8 else 7.2).toFloat()
         val freq = max(0.5f, mot.optDouble("freq", 2.8).toFloat())
         val ampLegL = mot.optDouble("ampLegL", 0.0).toFloat()
         val ampLegR = mot.optDouble("ampLegR", 0.0).toFloat()
         val hasMotionLegCycle = abs(ampLegL) > 0.08f
+        val isFrontBackWalk = (isWalking || hasMotionLegCycle) && (isFront || isBack) && !isSitting && !isKneeling
+        val walkSpeed = inst.optDouble("walkSpeed", if (isFrontBackWalk) 6.8 else 7.2).toFloat()
         val walkPhase = if (hasMotionLegCycle) localT * freq else localT * walkSpeed
         val isStepping = (isWalking || hasMotionLegCycle) && !isSitting && !isKneeling
         val walkStride = if (isStepping) sin(walkPhase) else 0f
@@ -769,22 +769,88 @@ object CharacterRenderer {
         // 1. ARTICULATED LEGS + SHOES / BOOTS / HEELS (FULL WALK + RUN CYCLE!)
         // =====================================================================
         val legOff = if (isSide) 3f else if (isFront || isBack) 12f else 7f
-        val legSwingL = if (hasMotionLegCycle) sin(walkPhase) * ampLegL else walkStride * 0.42f
-        val legSwingR = if (hasMotionLegCycle) -sin(walkPhase) * (if (abs(ampLegR) > 0.01f) ampLegR else ampLegL) else -walkStride * 0.42f
-        val hipLA = mot.optDouble("hipL", 0.0).toFloat() + (if (isStepping) (if (isFrontBackWalk) 0f else -legSwingL) else 0f)
-        val kneeLA = mot.optDouble("kneeL", 0.0).toFloat() + (if (isStepping && !isFrontBackWalk) 0.08f + max(0f, legSwingL) * 0.92f else 0f)
-        val hipRA = mot.optDouble("hipR", 0.0).toFloat() + (if (isStepping) (if (isFrontBackWalk) 0f else -legSwingR) else 0f)
-        val kneeRA = mot.optDouble("kneeR", 0.0).toFloat() + (if (isStepping && !isFrontBackWalk) 0.08f + max(0f, legSwingR) * 0.92f else 0f)
-        val stepLiftL = frontStepL * 14f
-        val stepLiftR = frontStepR * 14f
+        val strideAmp = if (hasMotionLegCycle) min(0.54f, abs(ampLegL)) else if (isWalking) 0.40f else 0f
+        val legSwingL = if (isStepping && !isFrontBackWalk) sin(walkPhase) * strideAmp else 0f
+        val legSwingR = if (isStepping && !isFrontBackWalk) -sin(walkPhase) * (if (hasMotionLegCycle && abs(ampLegR) > 0.01f) min(0.54f, abs(ampLegR)) else strideAmp) else 0f
+        // Swing-phase knee bend: bends naturally BACKWARD (+rad) while thigh swings forward under body (cos > 0),
+        // and straightens smoothly for heel strike & planted stance!
+        val kneeBendL = if (isStepping && !isFrontBackWalk) (0.06f + max(0f, cos(walkPhase)) * (strideAmp * 1.15f) + max(0f, -sin(walkPhase) - 0.35f) * 0.24f) else 0f
+        val kneeBendR = if (isStepping && !isFrontBackWalk) (0.06f + max(0f, -cos(walkPhase)) * (strideAmp * 1.15f) + max(0f, sin(walkPhase) - 0.35f) * 0.24f) else 0f
+        var hipLA = mot.optDouble("hipL", 0.0).toFloat() - legSwingL
+        var kneeLA = mot.optDouble("kneeL", 0.0).toFloat() + kneeBendL
+        var hipRA = mot.optDouble("hipR", 0.0).toFloat() - legSwingR
+        var kneeRA = mot.optDouble("kneeR", 0.0).toFloat() + kneeBendR
+        var thighScL = 1.0f
+        var thighScR = 1.0f
+        var calfScL = 1.0f
+        var calfScR = 1.0f
+        var stepLiftL = frontStepL * 14f
+        var stepLiftR = frontStepR * 14f
+        var shoeScL = 1.0f
+        var shoeScR = 1.0f
+        var backL = !isFront && !isBack
+        var backR = false
 
-        fun drawLeg(ox: Float, hipA: Float, kneeA: Float, isBackLimb: Boolean, frontLift: Float) {
+        if (isFrontBackWalk) {
+            hipLA = 0f; kneeLA = 0f
+            hipRA = 0f; kneeRA = 0f
+            thighScL = 1.0f - frontStepL * 0.22f; calfScL = 1.0f - frontStepL * 0.14f
+            thighScR = 1.0f - frontStepR * 0.22f; calfScR = 1.0f - frontStepR * 0.14f
+            shoeScL = 1.0f + (frontStepL - frontStepR) * 0.12f
+            shoeScR = 1.0f + (frontStepR - frontStepL) * 0.12f
+            backL = frontStepR > 0.18f
+            backR = frontStepL > 0.18f
+        } else if (isSitting || posture == "sit") {
+            if (isFront || isBack) {
+                hipLA = 0.06f; kneeLA = 0f; thighScL = 0.48f
+                hipRA = -0.06f; kneeRA = 0f; thighScR = 0.48f
+            } else {
+                hipLA = -1.32f; kneeLA = 1.34f
+                hipRA = -1.24f; kneeRA = 1.28f
+            }
+        } else if (isKneeling || posture == "kneel") {
+            if (isFront || isBack) {
+                hipLA = 0.06f; kneeLA = 0f; thighScL = 0.56f
+                hipRA = -0.06f; kneeRA = 0f; thighScR = 0.56f
+            } else {
+                hipLA = -0.08f; kneeLA = 1.52f
+                hipRA = -1.22f; kneeRA = 1.26f
+            }
+        } else if (posture == "lean" && !isFront && !isBack) {
+            hipLA = -0.22f; kneeLA = 0.34f
+            hipRA = 0.10f; kneeRA = 0.04f
+        }
+        if (!isFront && !isBack) {
+            when (spPose) {
+                "curled_fetal" -> { hipLA = -2.05f; kneeLA = 2.28f; hipRA = -1.92f; kneeRA = 2.18f }
+                "sleeping_bed" -> { hipLA = -0.24f; kneeLA = 0.42f; hipRA = -0.10f; kneeRA = 0.18f }
+                "lying_floor" -> { hipLA = -0.18f; kneeLA = 0.34f; hipRA = 0.12f; kneeRA = 0.08f }
+                "falling_air" -> {
+                    val fl = sin(localT * 5.2f) * 0.25f
+                    hipLA = -0.58f + fl; kneeLA = 0.85f; hipRA = 0.28f - fl; kneeRA = 0.42f
+                }
+                "crawling_floor" -> { hipLA = -1.15f; kneeLA = 1.65f; hipRA = -0.55f; kneeRA = 1.15f }
+                "lounging_recline" -> { hipLA = -0.52f; kneeLA = 0.86f; hipRA = -0.14f; kneeRA = 0.18f }
+            }
+            // Hard anatomical knee clamp: knees ONLY bend backward (+rad), NEVER opposite/hyperextended!
+            kneeLA = kneeLA.coerceIn(0f, 2.30f)
+            kneeRA = kneeRA.coerceIn(0f, 2.30f)
+        } else {
+            // In front/back view, keep legs straight vertically so knees never splay sideways
+            kneeLA = 0f
+            kneeRA = 0f
+            if (hasMotionLegCycle && !isFrontBackWalk && !isSitting && !isKneeling) {
+                hipLA = 0f; hipRA = 0f
+            }
+        }
+
+        fun drawLeg(ox: Float, hipA: Float, kneeA: Float, isBackLimb: Boolean, thighSc: Float, calfSc: Float, frontLift: Float, shoeSc: Float) {
             val col = if (isBackLimb) secondarySh else secondary
             val colSh = shadeColor(col, -18)
-            val tLen = max(32f, 56f - frontLift * 0.55f)
-            val cLen = max(32f, 55f - frontLift * 0.45f)
+            val tLen = max(24f, 56f * thighSc - frontLift * 0.40f)
+            val cLen = max(28f, 55f * calfSc - frontLift * 0.30f)
             canvas.save()
-            canvas.translate(ox, -112f + hipShiftY + bob - frontLift * 0.35f)
+            canvas.translate(ox, -112f + hipShiftY + bob - frontLift * 0.28f)
             canvas.rotate((hipA * 180.0 / PI).toFloat())
             drawSeamlessTwoBoneLimb(
                 canvas,
@@ -795,21 +861,22 @@ object CharacterRenderer {
             canvas.translate(0f, tLen - 3f)
             canvas.rotate((kneeA * 180.0 / PI).toFloat())
             canvas.translate(0f, cLen - 2f)
-            canvas.rotate((-(hipA + kneeA) * 0.82f * 180.0 / PI).toFloat())
-            if (frontLift > 0.5f) {
-                val ps = 1f + (frontLift / 14f) * (if (isFront) 0.16f else -0.10f)
-                canvas.scale(ps, ps)
-            }
+            val ankleCounter = if (isFrontBackWalk) -(hipA + kneeA) * 0.25f else -(hipA + kneeA) * 0.82f
+            canvas.rotate((ankleCounter * 180.0 / PI).toFloat())
+            if (shoeSc != 1.0f) canvas.scale(shoeSc, shoeSc)
             drawShoe(canvas, shoeCol, ink, isBackLimb, view, footwear, skin)
             canvas.restore()
         }
 
-        if (!isFront && !isBack) {
-            drawLeg(legOff, hipLA, kneeLA, true, 0f)
-            drawLeg(-legOff * 0.65f, hipRA, kneeRA, false, 0f)
+        if (isFrontBackWalk && frontStepL > frontStepR) {
+            drawLeg(legOff, hipRA, kneeRA, backR, thighScR, calfScR, stepLiftR, shoeScR)
+            drawLeg(-legOff, hipLA, kneeLA, backL, thighScL, calfScL, stepLiftL, shoeScL)
+        } else if (!isFront && !isBack) {
+            drawLeg(legOff, hipLA, kneeLA, true, thighScL * 0.96f, calfScL * 0.96f, 0f, 0.94f)
+            drawLeg(-legOff * 0.65f, hipRA, kneeRA, false, thighScR, calfScR, 0f, 1.0f)
         } else {
-            drawLeg(-legOff, hipLA, kneeLA, false, stepLiftL)
-            drawLeg(legOff, hipRA, kneeRA, false, stepLiftR)
+            drawLeg(-legOff, hipLA, kneeLA, backL, thighScL, calfScL, stepLiftL, shoeScL)
+            drawLeg(legOff, hipRA, kneeRA, backR, thighScR, calfScR, stepLiftR, shoeScR)
         }
 
         // Seamless pelvis bridge
@@ -1126,27 +1193,89 @@ object CharacterRenderer {
         // =====================================================================
         canvas.save()
         canvas.translate(0f, -98f)
-        val neckW = if (isMotionComic) (if (isFem) 9.6f else if (build == "broad") 15.2f else 13.4f) else (if (isFem) 7.4f else 9.2f)
+        val neckW = if (isMotionComic) (if (isFem) 7.4f else if (build == "broad") 10.8f else 9.0f) else (if (isFem) 6.6f else if (build == "broad") 9.8f else 8.2f)
+        val neckBaseW = neckW * (if (isSide) 1.05f else 1.18f)
+        val neckTopShift = if (isSide) 2.2f else 0f
+        val neckBotY = if (outfit in setOf("saree", "lehenga", "dress", "tank_top", "salwar_suit")) 3.5f else 0.8f
+        val neckTopY = -30f
+
         val neckPath = Path().apply {
-            moveTo(-neckW, 4f); quadTo(-neckW * 0.86f, -12f, -neckW * 0.82f, -24f)
-            lineTo(neckW * 0.82f, -24f); quadTo(neckW * 0.86f, -12f, neckW, 4f)
-            quadTo(0f, 10f, -neckW, 4f); close()
+            if (isSide) {
+                // Natural gentle forward cervical tilt in side profile
+                moveTo(-neckBaseW * 0.92f, neckBotY)
+                cubicTo(-neckW * 0.92f, -10f, -neckW * 0.80f + neckTopShift * 0.5f, -20f, -neckW * 0.72f + neckTopShift, neckTopY)
+                lineTo(neckW * 0.82f + neckTopShift, neckTopY)
+                cubicTo(neckW * 0.78f + neckTopShift * 0.6f, -18f, neckW * 0.84f, -9f, neckBaseW * 0.86f, neckBotY)
+                quadTo(0f, neckBotY + 2.2f, -neckBaseW * 0.92f, neckBotY)
+            } else {
+                // Graceful concave hourglass neck flaring smoothly into trapezius/collar
+                moveTo(-neckBaseW, neckBotY)
+                cubicTo(-neckW * 0.90f, -7f, -neckW * 0.80f, -17f, -neckW * 0.82f, neckTopY)
+                lineTo(neckW * 0.82f, neckTopY)
+                cubicTo(neckW * 0.80f, -17f, neckW * 0.90f, -7f, neckBaseW, neckBotY)
+                quadTo(0f, neckBotY + 2.0f, -neckBaseW, neckBotY)
+            }
+            close()
         }
-        fillP.shader = LinearGradient(0f, -24f, 0f, 6f, skinSh, skin, Shader.TileMode.CLAMP)
+        val neckSideStroke = Path().apply {
+            if (isSide) {
+                moveTo(-neckBaseW * 0.92f, neckBotY)
+                cubicTo(-neckW * 0.92f, -10f, -neckW * 0.80f + neckTopShift * 0.5f, -20f, -neckW * 0.72f + neckTopShift, neckTopY)
+                moveTo(neckW * 0.82f + neckTopShift, neckTopY)
+                cubicTo(neckW * 0.78f + neckTopShift * 0.6f, -18f, neckW * 0.84f, -9f, neckBaseW * 0.86f, neckBotY)
+            } else {
+                moveTo(-neckBaseW, neckBotY)
+                cubicTo(-neckW * 0.90f, -7f, -neckW * 0.80f, -17f, -neckW * 0.82f, neckTopY)
+                moveTo(neckW * 0.82f, neckTopY)
+                cubicTo(neckW * 0.80f, -17f, neckW * 0.90f, -7f, neckBaseW, neckBotY)
+            }
+        }
+        fillP.shader = LinearGradient(
+            -neckW, -16f, neckW, 2f,
+            intArrayOf(if (isBack) skinSh else shadeColor(skin, 4), if (isBack) shadeColor(skinSh, -8) else skin, shadeColor(skin, -14)),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP
+        )
         canvas.drawPath(neckPath, fillP); fillP.shader = null
-        canvas.drawPath(neckPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = skinLine; strokeWidth = 1.4f })
+        if (!isLineless) {
+            canvas.drawPath(neckSideStroke, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; color = skinLine; strokeWidth = 1.3f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+            })
+        }
         if (!isBack && !isSil) {
-            // Chin cast shadow + tendons
-            fillP.color = alphaColor(shadeColor(skin, -38), 0.48f)
-            val chS = Path().apply { moveTo(-neckW * 0.88f, -22f); quadTo(0f, -5f, neckW * 0.88f, -22f); close() }
+            // Soft curved cast shadow directly beneath the jaw/chin (clipped cleanly to neck)
+            canvas.save()
+            canvas.clipPath(neckPath)
+            fillP.color = alphaColor(shadeColor(skin, -40), 0.30f)
+            val chS = Path().apply {
+                if (isSide) {
+                    moveTo(-neckW * 0.85f + neckTopShift, neckTopY)
+                    quadTo(neckW * 0.25f + neckTopShift, -11.5f, neckW * 1.1f + neckTopShift, -21f)
+                    lineTo(neckW * 1.2f + neckTopShift, neckTopY)
+                } else {
+                    moveTo(-neckW * 1.05f, neckTopY)
+                    quadTo(if (isFront) 0f else 1.2f, -10.5f, neckW * 1.05f, neckTopY)
+                }
+                close()
+            }
             canvas.drawPath(chS, fillP)
-            val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = alphaColor(ink, 0.55f); strokeWidth = 1.3f }
-            canvas.drawLine(-neckW * 0.55f, -14f, -neckW * 0.22f, 3f, tp)
-            canvas.drawLine(neckW * 0.55f, -14f, neckW * 0.22f, 3f, tp)
+            canvas.restore()
+
+            // Delicate collarbone / tendon contour whisper (never harsh dark sticks)
+            if (!isSide) {
+                val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE; color = alphaColor(shadeColor(skin, -36), 0.22f); strokeWidth = 1.05f; strokeCap = Paint.Cap.ROUND
+                }
+                canvas.drawPath(Path().apply {
+                    moveTo(-neckW * 0.52f, -16f); quadTo(-neckW * 0.30f, -8f, -neckW * 0.16f, -2.5f)
+                    moveTo(neckW * 0.52f, -16f); quadTo(neckW * 0.30f, -8f, neckW * 0.16f, -2.5f)
+                }, tp)
+            }
         }
 
-        // Head pivot
-        canvas.translate(0f, (if (isMotionComic) -42f else -50f) + (1f - headScale) * 14f)
+        // Head pivot (raised cleanly so sculpted neck stays visible above collar in all views)
+        val headPivotY = if (isMotionComic) (if (isFem) -50f else -49f) else -52f
+        canvas.translate(if (isSide) 1.5f else 0f, headPivotY + (1f - headScale) * 12f)
         canvas.scale(headScaleX, headScaleY)
         canvas.rotate((mot.optDouble("headTilt", 0.0) * 180.0 / PI).toFloat())
 
