@@ -9,8 +9,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +53,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
@@ -235,8 +239,8 @@ private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
             KmButton("Vault", { vm.activeModal = StudioModal.VAULT })
             KmButton("Storyboard", { vm.activeModal = StudioModal.STORYBOARD })
             KmButton("Script → Shots", { vm.activeModal = StudioModal.SCRIPT_GEN }, teal = true)
-            KmButton("Undo", { vm.undo() })
-            KmButton("Redo", { vm.redo() })
+            KmButton(if (vm.historyCount > 0) "Undo ${vm.historyCount}" else "Undo", { vm.undo() })
+            KmButton(if (vm.redoCount > 0) "Redo ${vm.redoCount}" else "Redo", { vm.redo() })
             KmButton(aspect, { vm.toggleAspect() })
             KmButton("Voiceover", onPickVoiceover)
             Box {
@@ -357,19 +361,62 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                     )
                 }
-                Box(modifier = Modifier.weight(1f).height(30.dp), contentAlignment = Alignment.Center) {
-                    if (shotsArr != null && shotCount > 1 && total > 0.1f) {
-                        Canvas(modifier = Modifier.fillMaxWidth().height(8.dp).padding(horizontal = 10.dp)) {
+                Box(modifier = Modifier.weight(1f).height(34.dp), contentAlignment = Alignment.Center) {
+                    if (shotsArr != null && total > 0.1f) {
+                        Canvas(modifier = Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 10.dp)) {
+                            val midY = size.height * 0.5f
                             var acc = 0f
-                            for (i in 0 until shotCount - 1) {
-                                acc += shotsArr.optJSONObject(i)?.optDouble("duration", 4.0)?.toFloat() ?: 4f
-                                val x = (acc / total).coerceIn(0f, 1f) * size.width
-                                drawLine(
-                                    color = Color(0xFF94A3B8).copy(alpha = 0.7f),
-                                    start = androidx.compose.ui.geometry.Offset(x, 0f),
-                                    end = androidx.compose.ui.geometry.Offset(x, size.height),
-                                    strokeWidth = 2f
-                                )
+                            val dPath = Path()
+                            for (i in 0 until shotCount) {
+                                val sh = shotsArr.optJSONObject(i) ?: continue
+                                val dur = sh.optDouble("duration", 4.0).toFloat().coerceAtLeast(0.1f)
+                                val isCur = i == vm.activeShotIdx
+                                if (i > 0) {
+                                    val bx = (acc / total).coerceIn(0f, 1f) * size.width
+                                    drawLine(
+                                        color = Color(0xFF94A3B8).copy(alpha = 0.72f),
+                                        start = Offset(bx, midY - 6f),
+                                        end = Offset(bx, midY + 6f),
+                                        strokeWidth = 2f
+                                    )
+                                }
+                                // Amber diamond markers for actor acting beats[]
+                                val cast = sh.optJSONArray("cast")
+                                if (cast != null) {
+                                    for (ci in 0 until cast.length()) {
+                                        val beats = cast.optJSONObject(ci)?.optJSONArray("beats") ?: continue
+                                        for (bi in 0 until beats.length()) {
+                                            val bt = beats.optJSONObject(bi) ?: continue
+                                            val tFrac = bt.optDouble("t", -1.0).toFloat()
+                                            if (tFrac in 0f..1f) {
+                                                val gx = ((acc + tFrac * dur) / total).coerceIn(0f, 1f) * size.width
+                                                val r = if (isCur) 5.2f else 3.8f
+                                                val cy = midY - 10f
+                                                dPath.reset()
+                                                dPath.moveTo(gx, cy - r); dPath.lineTo(gx + r, cy)
+                                                dPath.lineTo(gx, cy + r); dPath.lineTo(gx - r, cy); dPath.close()
+                                                drawPath(dPath, color = Color(0xFFF59E0B).copy(alpha = if (isCur) 0.98f else 0.58f))
+                                            }
+                                        }
+                                    }
+                                }
+                                // Cyan diamond markers for sfx_cues[]
+                                val sfxArr = sh.optJSONArray("sfx_cues")
+                                if (sfxArr != null) {
+                                    for (si in 0 until sfxArr.length()) {
+                                        val cue = sfxArr.optJSONObject(si) ?: continue
+                                        val ct = if (cue.has("at")) cue.optDouble("at", 0.0).toFloat()
+                                            else cue.optDouble("t", 0.0).toFloat() * dur
+                                        val gx = ((acc + ct.coerceIn(0f, dur)) / total).coerceIn(0f, 1f) * size.width
+                                        val r = if (isCur) 4.8f else 3.5f
+                                        val cy = midY + 10f
+                                        dPath.reset()
+                                        dPath.moveTo(gx, cy - r); dPath.lineTo(gx + r, cy)
+                                        dPath.lineTo(gx, cy + r); dPath.lineTo(gx - r, cy); dPath.close()
+                                        drawPath(dPath, color = Color(0xFF2DD4BF).copy(alpha = if (isCur) 0.98f else 0.58f))
+                                    }
+                                }
+                                acc += dur
                             }
                         }
                     }
@@ -417,51 +464,78 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
 
 @Composable
 private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
-    val _rev = vm.revision
-    val _pt = vm.playTime
+    @Suppress("UNUSED_VARIABLE") val rev = vm.revision
+    val pt = vm.playTime
     Canvas(
         modifier = modifier
-            .pointerInput(vm.activeShotIdx) {
-                detectTapGestures { offset ->
-                    vm.selectActorAtPoint(offset.x / size.width.toFloat(), offset.y / size.height.toFloat())
-                }
-            }
             .pointerInput(vm.activeShotIdx, vm.activeInstIdx, vm.stageTool) {
-                var draggingEnd = false
-                detectDragGestures(
-                    onDragStart = { start ->
-                        draggingEnd = vm.stageTool == "select" && vm.renderer.hitTestEndHandle(
-                            vm.proj, vm.activeShotIdx, vm.activeInstIdx,
-                            start.x / size.width.toFloat(), start.y / size.height.toFloat(),
-                            canvasW = size.width.toFloat(),
-                            canvasH = size.height.toFloat()
-                        )
-                        vm.isDraggingWalkArrow = draggingEnd
-                    },
-                    onDragEnd = {
-                        draggingEnd = false
-                        vm.isDraggingWalkArrow = false
-                        vm.finishDragCommit()
-                    },
-                    onDragCancel = {
-                        draggingEnd = false
-                        vm.isDraggingWalkArrow = false
-                    }
-                ) { change, dragAmount ->
-                    change.consume()
-                    if (vm.stageTool == "select") {
-                        val inst = vm.curInst() ?: return@detectDragGestures
-                        if (draggingEnd) {
-                            val ex = change.position.x / size.width.toFloat()
-                            val ey = (change.position.y / size.height.toFloat()) + 0.06f
-                            vm.dragActorEndTo(ex, ey)
-                        } else {
-                            val nx = inst.optDouble("x", 0.5).toFloat() + dragAmount.x / size.width.toFloat()
-                            val ny = inst.optDouble("y", 0.83).toFloat() + dragAmount.y / size.height.toFloat()
-                            vm.dragActorTo(nx, ny)
+                val slop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var dragged = false
+                    var usedMultiTouch = false
+                    var totalDist = 0f
+                    var prevPos = down.position
+                    val draggingEnd = vm.stageTool == "select" && vm.renderer.hitTestEndHandle(
+                        vm.proj, vm.activeShotIdx, vm.activeInstIdx,
+                        down.position.x / size.width.toFloat(),
+                        down.position.y / size.height.toFloat(),
+                        canvasW = size.width.toFloat(),
+                        canvasH = size.height.toFloat()
+                    )
+                    vm.isDraggingWalkArrow = draggingEnd
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) break
+
+                        if (pressed.size >= 2) {
+                            if (!usedMultiTouch && vm.isDraggingWalkArrow) {
+                                vm.isDraggingWalkArrow = false
+                            }
+                            usedMultiTouch = true
+                            val zoom = event.calculateZoom()
+                            val pan = event.calculatePan()
+                            if (kotlin.math.abs(zoom - 1f) > 0.004f) vm.zoomCameraBy(zoom)
+                            if (pan != Offset.Zero) vm.panCameraBy(-pan.x * 2.0f, -pan.y * 2.0f)
+                            event.changes.forEach { it.consume() }
+                        } else if (!usedMultiTouch) {
+                            val ch = pressed.first()
+                            val delta = ch.position - prevPos
+                            prevPos = ch.position
+                            totalDist += delta.getDistance()
+                            if (dragged || totalDist > slop) {
+                                dragged = true
+                                ch.consume()
+                                if (vm.stageTool == "select") {
+                                    val inst = vm.curInst()
+                                    if (inst != null) {
+                                        if (draggingEnd) {
+                                            val ex = ch.position.x / size.width.toFloat()
+                                            val ey = (ch.position.y / size.height.toFloat()) + 0.06f
+                                            vm.dragActorEndTo(ex, ey)
+                                        } else {
+                                            val nx = inst.optDouble("x", 0.5).toFloat() + delta.x / size.width.toFloat()
+                                            val ny = inst.optDouble("y", 0.83).toFloat() + delta.y / size.height.toFloat()
+                                            vm.dragActorTo(nx, ny)
+                                        }
+                                    }
+                                } else if (vm.stageTool == "pan") {
+                                    vm.panCameraBy(-delta.x * 2.2f, -delta.y * 2.2f)
+                                }
+                            }
                         }
-                    } else if (vm.stageTool == "pan") {
-                        vm.panCameraBy(-dragAmount.x * 2.2f, -dragAmount.y * 2.2f)
+                    }
+
+                    vm.isDraggingWalkArrow = false
+                    if (usedMultiTouch || dragged) {
+                        vm.finishDragCommit()
+                    } else {
+                        vm.selectActorAtPoint(
+                            down.position.x / size.width.toFloat(),
+                            down.position.y / size.height.toFloat()
+                        )
                     }
                 }
             }
@@ -472,7 +546,7 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
             w = size.width.toInt().coerceAtLeast(1),
             h = size.height.toInt().coerceAtLeast(1),
             proj = vm.proj,
-            playTime = _pt,
+            playTime = pt,
             isPlaying = vm.isPlaying,
             activeShotIdx = vm.activeShotIdx,
             selectedInstIdx = vm.activeInstIdx,
@@ -482,7 +556,8 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
             showCaptions = vm.showCaptions,
             fastPreview = vm.fastPreview,
             suppressOverlays = false,
-            freezeSelectedAtStart = vm.isDraggingWalkArrow
+            freezeSelectedAtStart = vm.isDraggingWalkArrow,
+            lipSyncLevel = if (vm.isPlaying) vm.audio.getLiveLipSyncLevel() else null
         )
         val ms = (System.nanoTime() - t0) / 1_000_000f
         if (!vm.isSimpleMode) {
@@ -594,6 +669,7 @@ private fun TimelineBar(vm: StudioViewModel) {
                 val beats = (sh.optJSONArray("cast")?.let { c ->
                     (0 until c.length()).sumOf { c.optJSONObject(it)?.optJSONArray("beats")?.length() ?: 0 }
                 } ?: 0)
+                val sfxCnt = sh.optJSONArray("sfx_cues")?.length() ?: 0
 
                 Column(
                     modifier = Modifier
@@ -607,7 +683,7 @@ private fun TimelineBar(vm: StudioViewModel) {
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("SHOT ${idx + 1}$micBadge${if (beats > 0) " ⚡$beats" else ""}", color = KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                        Text("SHOT ${idx + 1}$micBadge${if (beats > 0) " ◆$beats" else ""}${if (sfxCnt > 0) " ♪$sfxCnt" else ""}", color = if (active) Color(0xFFFDE68A) else KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
                         Text(String.format(Locale.US, "%.1fs", dur), color = KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
                     }
                     if (thumb != null) {

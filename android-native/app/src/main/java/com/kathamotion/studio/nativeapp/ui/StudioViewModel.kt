@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kathamotion.studio.nativeapp.audio.NativeAudioSynth
+import com.kathamotion.studio.nativeapp.audio.OfflineAudioMixer
 import com.kathamotion.studio.nativeapp.audio.TtsEngineInfo
 import com.kathamotion.studio.nativeapp.audio.TtsVoiceInfo
 import com.kathamotion.studio.nativeapp.data.ProjectEngine
@@ -24,11 +25,15 @@ import com.kathamotion.studio.nativeapp.data.SavedProjectItem
 import com.kathamotion.studio.nativeapp.data.VaultItem
 import com.kathamotion.studio.nativeapp.export.NativeVideoExporter
 import com.kathamotion.studio.nativeapp.render.StudioRenderer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -94,6 +99,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var selectedTtsVoice by mutableStateOf(audio.selectedVoiceName)
     var ttsPitch by mutableFloatStateOf(audio.ttsPitch)
     var ttsRate by mutableFloatStateOf(audio.ttsRate)
+    var ttsSearchQuery by mutableStateOf("")
+    var ttsFavoritesOnly by mutableStateOf(false)
+    var favoriteVoices by mutableStateOf(audio.favoriteVoices)
+    var isFittingTts by mutableStateOf(false)
 
     var jsonScope by mutableStateOf("master")
     var jsonText by mutableStateOf("")
@@ -105,11 +114,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     var isExporting by mutableStateOf(false)
     var exportPct by mutableIntStateOf(0)
-    var exportStatus by mutableStateOf("Ready to render native H.264 MP4.")
+    var exportStatus by mutableStateOf("Ready to render native H.264 + AAC MP4.")
     var exportRes by mutableIntStateOf(720)
     var exportFps by mutableIntStateOf(30)
     var exportBitrateMbps by mutableIntStateOf(8)
     var exportFileName by mutableStateOf("kathamotion_video")
+    var exportIncludeAudio by mutableStateOf(true)
+    var exportBurnCaptions by mutableStateOf(true)
+    var lastExportedShareFile by mutableStateOf<File?>(null)
+    var historyCount by mutableIntStateOf(0)
+    var redoCount by mutableIntStateOf(0)
     @Volatile private var cancelExportFlag = false
 
     var toastMsg by mutableStateOf<String?>(null)
@@ -221,6 +235,106 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun toggleFavoriteVoice(voiceName: String) {
+        if (voiceName.isBlank()) return
+        val added = audio.toggleFavoriteVoice(voiceName)
+        favoriteVoices = audio.favoriteVoices
+        showToast(if (added) "Added to favorite voices" else "Removed from favorites")
+    }
+
+    private fun resolveActorVoiceForShot(shot: JSONObject): Triple<String?, Float, Float> {
+        val sp = shot.optString("speaker")
+        var actorVoice: String? = null
+        var actorPitch = ttsPitch
+        var actorRate = ttsRate
+        val actorsObj = proj.optJSONObject("actors")
+        if (actorsObj != null && sp.isNotBlank()) {
+            for (k in actorsObj.keys()) {
+                val rig = actorsObj.optJSONObject(k) ?: continue
+                if (k.equals(sp, ignoreCase = true) || rig.optString("name").equals(sp, ignoreCase = true)) {
+                    rig.optString("tts_voice").takeIf { it.isNotBlank() }?.let { actorVoice = it }
+                    if (rig.has("voice_pitch")) actorPitch = rig.optDouble("voice_pitch", ttsPitch.toDouble()).toFloat()
+                    if (rig.has("voice_rate")) actorRate = rig.optDouble("voice_rate", ttsRate.toDouble()).toFloat()
+                    break
+                }
+            }
+        }
+        return Triple(actorVoice, actorPitch, actorRate)
+    }
+
+    fun fitShotDurationToTts(shotIdx: Int) {
+        if (!audio.ttsReady) { showToast("TTS engine not ready yet"); return }
+        if (isFittingTts) return
+        val shots = proj.optJSONArray("shots") ?: return
+        if (shotIdx !in 0 until shots.length()) return
+        val sh = shots.optJSONObject(shotIdx) ?: return
+        val txt = sh.optString("tts_text").ifBlank { sh.optString("caption") }.trim()
+        if (txt.isEmpty()) { showToast("No dialogue text in Shot ${shotIdx + 1}"); return }
+        val (voice, pitch, rate) = resolveActorVoiceForShot(sh)
+        isFittingTts = true
+        showToast("Measuring TTS duration…")
+        viewModelScope.launch {
+            val durSec = withContext(Dispatchers.Default) {
+                val tmp = File(ctx.cacheDir, "fit_tts_${System.currentTimeMillis()}.wav")
+                val ok = audio.synthesizeLineToFile(txt, pitch, rate, voice, tmp, 12_000L)
+                val pcm = if (ok && tmp.exists()) OfflineAudioMixer.readWavToMonoFloat(tmp) else null
+                try { tmp.delete() } catch (_: Exception) {}
+                if (pcm != null && pcm.isNotEmpty()) {
+                    val raw = pcm.size.toDouble() / OfflineAudioMixer.SAMPLE_RATE.toDouble()
+                    ceil((raw + 0.50) * 10.0) / 10.0
+                } else null
+            }
+            isFittingTts = false
+            if (durSec != null) {
+                val clamped = durSec.coerceIn(1.5, 25.0)
+                mutateProject { _ -> sh.put("duration", clamped) }
+                showToast("Shot ${shotIdx + 1} fitted to ${String.format("%.1f", clamped)}s")
+            } else {
+                showToast("Could not synthesize shot TTS")
+            }
+        }
+    }
+
+    fun fitAllShotDurationsToTts() {
+        if (!audio.ttsReady) { showToast("TTS engine not ready yet"); return }
+        if (isFittingTts) return
+        val shots = proj.optJSONArray("shots") ?: return
+        if (shots.length() == 0) return
+        isFittingTts = true
+        showToast("Fitting all ${shots.length()} shots to TTS…")
+        viewModelScope.launch {
+            val results = withContext(Dispatchers.Default) {
+                val out = mutableListOf<Pair<Int, Double>>()
+                for (i in 0 until shots.length()) {
+                    val sh = shots.optJSONObject(i) ?: continue
+                    val sp = sh.optString("speaker")
+                    val txt = sh.optString("tts_text").ifBlank { sh.optString("caption") }.trim()
+                    if (txt.isEmpty() || sp.equals("NONE", ignoreCase = true)) continue
+                    val (voice, pitch, rate) = resolveActorVoiceForShot(sh)
+                    val tmp = File(ctx.cacheDir, "fit_all_${i}_${System.currentTimeMillis()}.wav")
+                    val ok = audio.synthesizeLineToFile(txt, pitch, rate, voice, tmp, 12_000L)
+                    val pcm = if (ok && tmp.exists()) OfflineAudioMixer.readWavToMonoFloat(tmp) else null
+                    try { tmp.delete() } catch (_: Exception) {}
+                    if (pcm != null && pcm.isNotEmpty()) {
+                        val raw = pcm.size.toDouble() / OfflineAudioMixer.SAMPLE_RATE.toDouble()
+                        out.add(i to (ceil((raw + 0.50) * 10.0) / 10.0).coerceIn(1.5, 25.0))
+                    }
+                }
+                out
+            }
+            isFittingTts = false
+            if (results.isNotEmpty()) {
+                mutateProject { p ->
+                    val arr = p.optJSONArray("shots") ?: return@mutateProject
+                    results.forEach { (i, d) -> arr.optJSONObject(i)?.put("duration", d) }
+                }
+                showToast("Fitted ${results.size} shots to spoken TTS length!")
+            } else {
+                showToast("No spoken TTS lines could be measured")
+            }
+        }
+    }
+
     fun showToast(msg: String) {
         toastMsg = msg
         toastJob?.cancel()
@@ -270,12 +384,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun syncHistoryCounts() {
+        historyCount = max(0, historyStack.size - 1)
+        redoCount = redoStack.size
+    }
+
     private fun pushHistorySnapshot() {
         val snap = proj.toString()
         if (historyStack.lastOrNull() == snap) return
         historyStack.addLast(snap)
         while (historyStack.size > 30) historyStack.removeFirst()
         redoStack.clear()
+        syncHistoryCounts()
     }
 
     fun undo() {
@@ -286,6 +406,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         renderer.invalidateBgCache()
         revision++
         syncJsonFromScope()
+        syncHistoryCounts()
         scheduleAutosave()
         refreshAllThumbnails()
         showToast("Undone")
@@ -300,6 +421,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         renderer.invalidateBgCache()
         revision++
         syncJsonFromScope()
+        syncHistoryCounts()
         scheduleAutosave()
         refreshAllThumbnails()
         showToast("Redone")
@@ -959,29 +1081,57 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         isExporting = true
         cancelExportFlag = false
         exportPct = 0
-        exportStatus = "Initializing native H.264 encoder..."
+        exportStatus = if (exportIncludeAudio) "Mixing BGM, SFX & TTS audio..." else "Initializing native H.264 encoder..."
         val snap = ProjectEngine.cloneJson(proj)
         viewModelScope.launch {
             val res = NativeVideoExporter.exportMp4(
                 context = ctx,
                 proj = snap,
                 renderer = renderer,
+                audioSynth = if (exportIncludeAudio) audio else null,
                 resHeight = exportRes,
                 fps = exportFps,
                 bitrateBps = exportBitrateMbps * 1_000_000,
                 fileNameSlug = exportFileName,
+                includeAudio = exportIncludeAudio,
+                burnCaptions = exportBurnCaptions,
                 onProgress = { pct, msg -> exportPct = pct; exportStatus = msg },
                 isCancelled = { cancelExportFlag }
             )
             isExporting = false
-            res.onSuccess { path ->
-                exportStatus = "Done! Saved to $path"
-                showToast("MP4 exported to $path")
+            res.onSuccess { out ->
+                lastExportedShareFile = out.shareFile
+                exportStatus = "Done! ${out.savedPath} (${out.note})"
+                showToast("Exported ${out.savedPath}")
             }.onFailure { err ->
                 exportStatus = if (cancelExportFlag) "Export cancelled." else "Export error: ${err.message}"
                 showToast(exportStatus)
             }
         }
+    }
+
+    fun shareLastExport() {
+        val f = lastExportedShareFile
+        if (f == null || !f.exists()) {
+            showToast("Render an MP4 first to share it")
+            return
+        }
+        if (!NativeVideoExporter.shareFile(ctx, f, "video/mp4")) {
+            showToast("Unable to open Android share sheet")
+        }
+    }
+
+    fun applyShorts916Preset() {
+        mutateProject { p ->
+            val meta = p.optJSONObject("meta") ?: JSONObject().also { p.put("meta", it) }
+            meta.put("aspect", "9:16")
+        }
+        exportRes = 1080
+        exportFps = 30
+        exportBitrateMbps = 12
+        renderer.invalidateBgCache()
+        refreshAllThumbnails()
+        showToast("Preset: 9:16 Shorts (1080×1920 @ 30fps)")
     }
 
     fun cancelExport() { cancelExportFlag = true }
@@ -1063,6 +1213,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         cam.put("x1", x0.coerceIn(-480.0, 480.0))
         cam.put("y0", y0.coerceIn(-300.0, 300.0))
         cam.put("y1", y0.coerceIn(-300.0, 300.0))
+        revision++
+    }
+
+    fun zoomCameraBy(factor: Float) {
+        if (!factor.isFinite() || factor <= 0f) return
+        val cam = curShot()?.optJSONObject("camera") ?: return
+        val nextZ = (cam.optDouble("zoom0", 1.0) * factor.toDouble()).coerceIn(0.6, 2.6)
+        cam.put("zoom0", nextZ)
+        cam.put("zoom1", nextZ)
         revision++
     }
 

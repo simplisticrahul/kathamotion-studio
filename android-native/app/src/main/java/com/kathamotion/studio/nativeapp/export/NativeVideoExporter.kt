@@ -2,17 +2,22 @@ package com.kathamotion.studio.nativeapp.export
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import com.kathamotion.studio.nativeapp.audio.NativeAudioSynth
+import com.kathamotion.studio.nativeapp.audio.OfflineAudioMixer
 import com.kathamotion.studio.nativeapp.data.ProjectEngine
 import com.kathamotion.studio.nativeapp.render.StudioRenderer
 import kotlinx.coroutines.Dispatchers
@@ -20,44 +25,98 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Deterministic, frame-by-frame native H.264 MP4 exporter using MediaCodec + MediaMuxer!
- * Produces silky-smooth MP4 files with zero dropped frames regardless of device speed.
+ * Deterministic, frame-by-frame native H.264 + AAC-LC MP4 exporter using MediaCodec + MediaMuxer.
+ * Synthesizes TTS dialogue, mixes BGM/ambience/SFX/mic/voiceover with auto-ducking, drives real
+ * lip-sync envelopes during frame rendering, and clamps monotonic presentationTimeUs on remux.
  */
 object NativeVideoExporter {
+
+    data class ExportMp4Result(
+        val savedPath: String,
+        val shareFile: File,
+        val audioIncluded: Boolean,
+        val note: String
+    )
 
     suspend fun exportMp4(
         context: Context,
         proj: JSONObject,
         renderer: StudioRenderer,
+        audioSynth: NativeAudioSynth?,
         resHeight: Int,
         fps: Int,
         bitrateBps: Int,
         fileNameSlug: String,
+        includeAudio: Boolean = true,
+        burnCaptions: Boolean = true,
         onProgress: (pct: Int, status: String) -> Unit,
         isCancelled: () -> Boolean
-    ): Result<String> = withContext(Dispatchers.Default) {
+    ): Result<ExportMp4Result> = withContext(Dispatchers.Default) {
         val isVert = proj.optJSONObject("meta")?.optString("aspect") == "9:16"
         val rawW = if (isVert) resHeight else (resHeight * 16f / 9f).roundToInt()
         val rawH = if (isVert) (resHeight * 16f / 9f).roundToInt() else resHeight
-        // H.264 encoders require even dimensions (multiple of 2; 16 is safest across chips)
         val width = max(320, (rawW / 16) * 16)
         val height = max(320, (rawH / 16) * 16)
         val totalSec = ProjectEngine.getTotalDuration(proj)
         val totalFrames = max(1, ceil(totalSec * fps).toInt())
 
-        val tempFile = File(context.cacheDir, "km_export_${System.currentTimeMillis()}.mp4")
+        val stamp = System.currentTimeMillis()
+        val tempVideo = File(context.cacheDir, "km_vid_$stamp.mp4")
+        val tempAudio = File(context.cacheDir, "km_aud_$stamp.m4a")
+        val exportsDir = File(context.cacheDir, "exports").apply { if (!exists()) mkdirs() }
+        val safeSlug = fileNameSlug.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "kathamotion_video" }
+        val finalTemp = File(exportsDir, "$safeSlug.mp4")
+
         var encoder: MediaCodec? = null
         var muxer: MediaMuxer? = null
         var muxerStarted = false
         var trackIndex = -1
+        var audioReady = false
+        var audioNote = "Video only"
+        var lipSyncMap: Map<String, FloatArray> = emptyMap()
 
         try {
+            // STEP 1: Offline audio + TTS mix (also extracts frame-exact lip-sync envelopes!)
+            if (includeAudio && audioSynth != null) {
+                withContext(Dispatchers.Main) { onProgress(2, "Mixing BGM, SFX & TTS dialogue...") }
+                val mixed = try {
+                    OfflineAudioMixer.renderFullProjectMix(
+                        context = context,
+                        proj = proj,
+                        audio = audioSynth,
+                        totalSec = totalSec,
+                        includeTts = audioSynth.ttsEnabled,
+                        onStatus = { msg ->
+                            if (msg.isNotBlank()) {
+                                android.os.Handler(android.os.Looper.getMainLooper()).post { onProgress(4, msg) }
+                            }
+                        },
+                        isCancelled = isCancelled
+                    )
+                } catch (_: Exception) { null }
+                if (isCancelled()) return@withContext Result.failure(Exception("Cancelled"))
+                if (mixed != null) {
+                    lipSyncMap = mixed.lipSyncByShotId
+                    audioNote = mixed.notes
+                    withContext(Dispatchers.Main) { onProgress(12, "Encoding AAC-LC audio track...") }
+                    audioReady = OfflineAudioMixer.encodePcmToAacMp4(
+                        pcm = mixed.pcm16Mono,
+                        outFile = tempAudio,
+                        sampleRate = OfflineAudioMixer.SAMPLE_RATE,
+                        bitrate = 96_000
+                    )
+                    if (!audioReady) audioNote = "Video only (AAC encode fallback)"
+                }
+            }
+
+            // STEP 2: Frame-exact H.264 video encode
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                 setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
@@ -69,7 +128,7 @@ object NativeVideoExporter {
             val surface = encoder.createInputSurface()
             encoder.start()
 
-            muxer = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = MediaMuxer(tempVideo.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             val bufferInfo = MediaCodec.BufferInfo()
 
             fun drain(endOfStream: Boolean) {
@@ -107,9 +166,20 @@ object NativeVideoExporter {
             }
 
             val shotsCount = proj.optJSONArray("shots")?.length() ?: 0
+            val basePct = if (includeAudio) 15 else 0
+            val vidSpan = if (includeAudio) 75 else 95
+
             for (frameIdx in 0 until totalFrames) {
                 if (isCancelled()) return@withContext Result.failure(Exception("Cancelled"))
                 val t = frameIdx.toFloat() / fps.toFloat()
+                val timing = ProjectEngine.getShotAtTime(proj, t)
+                val lipLevel = timing?.let { tm ->
+                    val env = lipSyncMap[tm.shot.optString("id", "shot_${tm.index}")]
+                    if (env != null && env.isNotEmpty()) {
+                        val ei = (tm.localT * 30f).toInt().coerceIn(0, env.size - 1)
+                        env[ei]
+                    } else null
+                }
                 val canvas = surface.lockCanvas(null)
                 try {
                     renderer.renderFrame(
@@ -124,9 +194,10 @@ object NativeVideoExporter {
                         showGizmos = false,
                         showCamBox = false,
                         showGuides = false,
-                        showCaptions = true,
+                        showCaptions = burnCaptions,
                         fastPreview = false,
-                        suppressOverlays = true
+                        suppressOverlays = true,
+                        lipSyncLevel = lipLevel
                     )
                 } finally {
                     surface.unlockCanvasAndPost(canvas)
@@ -134,8 +205,7 @@ object NativeVideoExporter {
                 drain(false)
 
                 if (frameIdx % 4 == 0 || frameIdx == totalFrames - 1) {
-                    val pct = min(99, ((frameIdx + 1) * 100) / totalFrames)
-                    val timing = ProjectEngine.getShotAtTime(proj, t)
+                    val pct = min(92, basePct + ((frameIdx + 1) * vidSpan) / totalFrames)
                     val shotNum = (timing?.index ?: 0) + 1
                     withContext(Dispatchers.Main) {
                         onProgress(pct, "Encoding Shot $shotNum/$shotsCount · Frame ${frameIdx + 1}/$totalFrames")
@@ -145,30 +215,134 @@ object NativeVideoExporter {
 
             drain(true)
             surface.release()
-
             try { encoder.stop() } catch (_: Exception) {}
             try { encoder.release() } catch (_: Exception) {}
             encoder = null
-            if (muxerStarted) {
-                try { muxer.stop() } catch (_: Exception) {}
-            }
+            if (muxerStarted) try { muxer.stop() } catch (_: Exception) {}
             try { muxer.release() } catch (_: Exception) {}
             muxer = null
+            muxerStarted = false
 
-            val safeSlug = fileNameSlug.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "kathamotion_video" }
-            val savedPath = saveFileToDownloads(context, tempFile, "$safeSlug.mp4", "video/mp4")
-            withContext(Dispatchers.Main) { onProgress(100, "Saved $savedPath") }
-            Result.success(savedPath)
+            // STEP 3: Remux with explicit monotonic video PTS + AAC audio track
+            withContext(Dispatchers.Main) { onProgress(95, if (audioReady) "Muxing H.264 + AAC audio..." else "Finalizing MP4 timestamps...") }
+            val remuxOk = remuxVideoAndOptionalAudio(
+                videoFile = tempVideo,
+                audioFile = if (audioReady && tempAudio.exists()) tempAudio else null,
+                outFile = finalTemp,
+                fps = fps
+            )
+            if (!remuxOk) {
+                tempVideo.copyTo(finalTemp, overwrite = true)
+            }
+
+            val savedPath = saveFileToDownloads(context, finalTemp, "$safeSlug.mp4", "video/mp4")
+            val finalNote = if (audioReady && remuxOk) "H.264 + AAC · $audioNote" else "H.264 · $audioNote"
+            withContext(Dispatchers.Main) { onProgress(100, "Saved $savedPath ($finalNote)") }
+            Result.success(ExportMp4Result(savedPath, finalTemp, audioReady && remuxOk, finalNote))
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
             try { encoder?.stop() } catch (_: Exception) {}
             try { encoder?.release() } catch (_: Exception) {}
-            if (muxerStarted) {
-                try { muxer?.stop() } catch (_: Exception) {}
-            }
+            if (muxerStarted) try { muxer?.stop() } catch (_: Exception) {}
             try { muxer?.release() } catch (_: Exception) {}
-            try { tempFile.delete() } catch (_: Exception) {}
+            try { tempVideo.delete() } catch (_: Exception) {}
+            try { tempAudio.delete() } catch (_: Exception) {}
+        }
+    }
+
+    private fun remuxVideoAndOptionalAudio(videoFile: File, audioFile: File?, outFile: File, fps: Int): Boolean {
+        val vExt = MediaExtractor()
+        val aExt = if (audioFile != null) MediaExtractor() else null
+        var muxer: MediaMuxer? = null
+        var started = false
+        return try {
+            vExt.setDataSource(videoFile.absolutePath)
+            var vTrack = -1
+            for (i in 0 until vExt.trackCount) {
+                if (vExt.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true) {
+                    vTrack = i; break
+                }
+            }
+            if (vTrack < 0) return false
+            vExt.selectTrack(vTrack)
+
+            var aTrack = -1
+            if (aExt != null && audioFile != null) {
+                aExt.setDataSource(audioFile.absolutePath)
+                for (i in 0 until aExt.trackCount) {
+                    if (aExt.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
+                        aTrack = i; break
+                    }
+                }
+                if (aTrack >= 0) aExt.selectTrack(aTrack)
+            }
+
+            if (outFile.exists()) outFile.delete()
+            muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val mxV = muxer.addTrack(vExt.getTrackFormat(vTrack))
+            val mxA = if (aExt != null && aTrack >= 0) muxer.addTrack(aExt.getTrackFormat(aTrack)) else -1
+            muxer.start()
+            started = true
+
+            val buf = ByteBuffer.allocate(512 * 1024)
+            val info = MediaCodec.BufferInfo()
+            val frameUs = 1_000_000L / max(1, fps)
+            var vIdx = 0L
+            while (true) {
+                buf.clear()
+                val sz = vExt.readSampleData(buf, 0)
+                if (sz < 0) break
+                info.offset = 0
+                info.size = sz
+                // Explicit monotonic presentationTimeUs guarantees exact duration & zero drift!
+                info.presentationTimeUs = vIdx * frameUs
+                info.flags = if ((vExt.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                muxer.writeSampleData(mxV, buf, info)
+                vExt.advance()
+                vIdx++
+            }
+
+            if (aExt != null && mxA >= 0) {
+                var lastPts = -1L
+                while (true) {
+                    buf.clear()
+                    val sz = aExt.readSampleData(buf, 0)
+                    if (sz < 0) break
+                    info.offset = 0
+                    info.size = sz
+                    val rawPts = aExt.sampleTime
+                    info.presentationTimeUs = if (rawPts <= lastPts) lastPts + 1L else rawPts
+                    lastPts = info.presentationTimeUs
+                    info.flags = if ((aExt.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                    muxer.writeSampleData(mxA, buf, info)
+                    aExt.advance()
+                }
+            }
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            try { vExt.release() } catch (_: Exception) {}
+            try { aExt?.release() } catch (_: Exception) {}
+            if (started) try { muxer?.stop() } catch (_: Exception) {}
+            try { muxer?.release() } catch (_: Exception) {}
+        }
+    }
+
+    fun shareFile(context: Context, file: File, mime: String): Boolean {
+        if (!file.exists()) return false
+        return try {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share KathaMotion Video").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 

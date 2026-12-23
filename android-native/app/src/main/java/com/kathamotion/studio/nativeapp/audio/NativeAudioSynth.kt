@@ -9,11 +9,16 @@ import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.content.Intent
+import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.abs
@@ -39,6 +44,7 @@ data class TtsVoiceInfo(
 
 /**
  * 100% Native Android PCM synthesizer (AudioTrack), multi-engine TextToSpeech with full voice picker,
+ * favorites, search, offline WAV synthesis, live range-start lip-sync pulse,
  * per-shot MediaRecorder microphone capture, and external MP3/WAV voiceover player.
  */
 class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListener {
@@ -72,7 +78,15 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         private set
     @Volatile var ttsPitch: Float = prefs.getFloat("pitch", 1.0f).coerceIn(0.6f, 1.8f)
     @Volatile var ttsRate: Float = prefs.getFloat("rate", 1.0f).coerceIn(0.5f, 1.8f)
+    @Volatile var favoriteVoices: Set<String> = prefs.getStringSet("fav_voices", emptySet())?.toSet() ?: emptySet()
+        private set
+    @Volatile var liveTtsPulse: Float = 0f
+        private set
+    @Volatile var liveTtsPulseAtMs: Long = 0L
+        private set
     @Volatile var onTtsReadyCallback: (() -> Unit)? = null
+
+    private val synthLatches = ConcurrentHashMap<String, Pair<CountDownLatch, BooleanArray>>()
 
     private var tts: TextToSpeech? = createTtsInstance(currentEnginePkg)
     private var micRecorder: MediaRecorder? = null
@@ -90,9 +104,70 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         }
     }
 
+    private fun installProgressListener() {
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                if (utteranceId?.startsWith("km_") == true) {
+                    liveTtsPulse = 0.78f
+                    liveTtsPulseAtMs = System.currentTimeMillis()
+                }
+            }
+
+            override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                if (utteranceId?.startsWith("km_") == true) {
+                    val wordLen = max(1, end - start)
+                    liveTtsPulse = (0.48f + min(0.52f, wordLen * 0.08f)).coerceIn(0.45f, 1f)
+                    liveTtsPulseAtMs = System.currentTimeMillis()
+                }
+            }
+
+            override fun onDone(utteranceId: String?) {
+                if (utteranceId != null) {
+                    synthLatches.remove(utteranceId)?.let { (latch, ok) ->
+                        ok[0] = true
+                        latch.countDown()
+                    }
+                    if (utteranceId.startsWith("km_")) liveTtsPulse = 0f
+                }
+            }
+
+            @Deprecated("Deprecated in API 21")
+            override fun onError(utteranceId: String?) {
+                if (utteranceId != null) {
+                    synthLatches.remove(utteranceId)?.let { (latch, ok) ->
+                        ok[0] = false
+                        latch.countDown()
+                    }
+                    if (utteranceId.startsWith("km_")) liveTtsPulse = 0f
+                }
+            }
+
+            override fun onError(utteranceId: String?, errorCode: Int) {
+                if (utteranceId != null) {
+                    synthLatches.remove(utteranceId)?.let { (latch, ok) ->
+                        ok[0] = false
+                        latch.countDown()
+                    }
+                    if (utteranceId.startsWith("km_")) liveTtsPulse = 0f
+                }
+            }
+
+            override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                if (utteranceId != null) {
+                    synthLatches.remove(utteranceId)?.let { (latch, ok) ->
+                        ok[0] = false
+                        latch.countDown()
+                    }
+                    if (utteranceId.startsWith("km_")) liveTtsPulse = 0f
+                }
+            }
+        })
+    }
+
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             ttsReady = true
+            installProgressListener()
             try {
                 if (selectedVoiceName.isNotBlank()) {
                     applyVoiceInternal(selectedVoiceName)
@@ -230,6 +305,65 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         ttsPitch = pitch.coerceIn(0.6f, 1.8f)
         ttsRate = rate.coerceIn(0.5f, 1.8f)
         prefs.edit().putFloat("pitch", ttsPitch).putFloat("rate", ttsRate).apply()
+    }
+
+    fun toggleFavoriteVoice(voiceName: String): Boolean {
+        if (voiceName.isBlank()) return false
+        val next = favoriteVoices.toMutableSet()
+        val added = if (voiceName in next) { next.remove(voiceName); false } else { next.add(voiceName); true }
+        favoriteVoices = next
+        prefs.edit().putStringSet("fav_voices", next).apply()
+        return added
+    }
+
+    fun getLiveLipSyncLevel(): Float? {
+        if (!isTtsSpeaking()) return null
+        val elapsedMs = (System.currentTimeMillis() - liveTtsPulseAtMs).coerceAtLeast(0L)
+        val decay = exp(-elapsedMs / 240.0).toFloat()
+        return (liveTtsPulse * decay + 0.14f).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Synthesizes a single dialogue line to a WAV file synchronously (call from a background dispatcher!).
+     * Used for baking real TTS audio into MP4 export AND "Fit Shot Duration to TTS".
+     */
+    fun synthesizeLineToFile(
+        text: String,
+        pitch: Float = ttsPitch,
+        rate: Float = ttsRate,
+        voiceNameOverride: String? = null,
+        outFile: File,
+        timeoutMs: Long = 12_000L
+    ): Boolean {
+        if (!ttsReady || text.isBlank()) return false
+        val eng = tts ?: return false
+        val chosenVoice = if (!voiceNameOverride.isNullOrBlank()) voiceNameOverride else selectedVoiceName
+        if (chosenVoice.isNotBlank()) {
+            applyVoiceInternal(chosenVoice)
+        } else if (selectedLocaleTag.isNotBlank()) {
+            try { eng.language = Locale.forLanguageTag(selectedLocaleTag) } catch (_: Exception) {}
+        }
+        eng.setPitch(pitch.coerceIn(0.6f, 1.8f))
+        eng.setSpeechRate(rate.coerceIn(0.5f, 1.8f))
+
+        val uid = "kmsynth_${System.nanoTime()}"
+        val latch = CountDownLatch(1)
+        val okFlag = booleanArrayOf(false)
+        synthLatches[uid] = latch to okFlag
+        return try {
+            val params = Bundle()
+            val res = eng.synthesizeToFile(text, params, outFile, uid)
+            if (res != TextToSpeech.SUCCESS) {
+                synthLatches.remove(uid)
+                return false
+            }
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+            synthLatches.remove(uid)
+            okFlag[0] && outFile.exists() && outFile.length() > 44
+        } catch (_: Exception) {
+            synthLatches.remove(uid)
+            false
+        }
     }
 
     fun openAndroidTtsSettings(): Boolean {

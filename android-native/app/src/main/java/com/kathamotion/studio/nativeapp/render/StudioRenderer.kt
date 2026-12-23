@@ -38,6 +38,9 @@ class StudioRenderer {
     private var grainBmp: Bitmap? = null
     private var grainShader: BitmapShader? = null
     private val grainMatrix = Matrix()
+    private val fxPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val fxPath = Path()
+    private val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private fun ensureGrainShader(): BitmapShader {
         grainShader?.let { return it }
@@ -218,7 +221,8 @@ class StudioRenderer {
         showCaptions: Boolean,
         fastPreview: Boolean,
         suppressOverlays: Boolean,
-        freezeSelectedAtStart: Boolean = false
+        freezeSelectedAtStart: Boolean = false,
+        lipSyncLevel: Float? = null
     ) {
         val timing = ProjectEngine.getShotAtTime(proj, playTime) ?: return
         val shot = timing.shot
@@ -305,12 +309,39 @@ class StudioRenderer {
         val wind = shot.optDouble("wind", 0.6).toFloat()
 
         sortedCast.forEach { (origIdx, inst) ->
+            val isSel = !isPlaying && !suppressOverlays && showGizmos && timing.index == activeShotIdx && origIdx == selectedInstIdx
+            val isFrozen = freezeSelectedAtStart && timing.index == activeShotIdx && origIdx == selectedInstIdx
+            drawWalkDustPuffs(canvas, wf, hf, sx, sy, inst, localT, prog, isFrozen)
             drawActorInstance(
                 canvas, wf, hf, sx, sy, proj, shot, inst,
                 localT, prog, rimColor, rimSide, wind,
-                isSelected = !isPlaying && !suppressOverlays && showGizmos && timing.index == activeShotIdx && origIdx == selectedInstIdx,
-                freezeAtStart = freezeSelectedAtStart && timing.index == activeShotIdx && origIdx == selectedInstIdx
+                isSelected = isSel,
+                freezeAtStart = isFrozen,
+                lipSyncLevel = lipSyncLevel
             )
+            // Translucent END ghost silhouette when dragging the walk arrow handle
+            if (isFrozen) {
+                val a = getWalkArrowAnchor(inst)
+                if (a[4] > 0.5f) {
+                    val ghostInst = JSONObject(inst.toString()).apply {
+                        put("x", a[2].toDouble())
+                        put("y", a[3].toDouble())
+                        put("x1", a[2].toDouble())
+                        put("y1", a[3].toDouble())
+                        put("walk_mode", "auto")
+                        put("autoWalk", false)
+                    }
+                    val gLayer = canvas.saveLayerAlpha(null, 95)
+                    drawActorInstance(
+                        canvas, wf, hf, sx, sy, proj, shot, ghostInst,
+                        localT, 1f, rimColor, rimSide, wind,
+                        isSelected = false,
+                        freezeAtStart = true,
+                        lipSyncLevel = 0f
+                    )
+                    canvas.restoreToCount(gLayer)
+                }
+            }
         }
 
         // Foreground parallax layers + preset
@@ -636,6 +667,42 @@ class StudioRenderer {
         }
     }
 
+    private fun drawWalkDustPuffs(
+        canvas: Canvas,
+        wf: Float,
+        hf: Float,
+        sx: Float,
+        sy: Float,
+        inst: JSONObject,
+        localT: Float,
+        prog: Float,
+        isFrozen: Boolean
+    ) {
+        if (isFrozen) return
+        val x0 = inst.optDouble("x", 0.5).toFloat()
+        val x1 = inst.optDouble("x1", x0.toDouble()).toFloat()
+        val y0 = inst.optDouble("y", 0.83).toFloat()
+        val y1 = inst.optDouble("y1", y0.toDouble()).toFloat()
+        val dist = kotlin.math.hypot((x1 - x0).toDouble(), (y1 - y0).toDouble()).toFloat()
+        val walkMode = inst.optString("walk_mode", "auto")
+        val autoWalk = inst.optBoolean("autoWalk", true)
+        if (!autoWalk || (dist < 0.02f && walkMode != "toward" && walkMode != "away")) return
+        val cx = (x0 + (x1 - x0) * prog) * wf
+        val cy = (y0 + (y1 - y0) * prog) * hf
+        val dir = if (x1 >= x0) -1f else 1f
+        val sc = min(sx, sy) * 1.9f
+        fxPaint.shader = null
+        fxPaint.style = Paint.Style.FILL
+        for (i in 0..3) {
+            val age = ((localT * 3.8f + i * 0.25f) % 1f)
+            val px = cx + dir * (10f + age * 42f + i * 6f) * sc
+            val py = cy - (2f + age * 14f) * sc
+            val rad = (4f + age * 10f) * sc
+            fxPaint.color = Color.argb(((1f - age) * 78f).toInt(), 214, 206, 188)
+            canvas.drawCircle(px, py, rad, fxPaint)
+        }
+    }
+
     private fun drawActorInstance(
         canvas: Canvas,
         wf: Float,
@@ -651,7 +718,8 @@ class StudioRenderer {
         rimSide: String,
         wind: Float,
         isSelected: Boolean,
-        freezeAtStart: Boolean = false
+        freezeAtStart: Boolean = false,
+        lipSyncLevel: Float? = null
     ) {
         CharacterRenderer.drawActor(
             canvas = canvas,
@@ -671,7 +739,8 @@ class StudioRenderer {
             drawVectorItem = { c, el ->
                 drawPrimitive(c, el, proj, localT, prog, 1f, 1f)
             },
-            freezeAtStart = freezeAtStart
+            freezeAtStart = freezeAtStart,
+            lipSyncLevel = lipSyncLevel
         )
 
         // Speech / Thought / Shout Bubble
@@ -854,12 +923,14 @@ class StudioRenderer {
                     grainMatrix.setScale(grainScale, grainScale)
                     grainMatrix.postTranslate(jx, jy)
                     shader.setLocalMatrix(grainMatrix)
-                    val gp = Paint().apply {
-                        this.shader = shader
-                        isFilterBitmap = false
-                        alpha = (180 * density.coerceIn(0.4f, 1.35f)).toInt().coerceIn(80, 220)
-                    }
-                    canvas.drawRect(0f, 0f, wf, hf, gp)
+                    fxPaint.style = Paint.Style.FILL
+                    fxPaint.shader = shader
+                    fxPaint.isFilterBitmap = false
+                    fxPaint.alpha = (180 * density.coerceIn(0.4f, 1.35f)).toInt().coerceIn(80, 220)
+                    canvas.drawRect(0f, 0f, wf, hf, fxPaint)
+                    fxPaint.shader = null
+                    fxPaint.isFilterBitmap = true
+                    fxPaint.alpha = 255
                 }
                 "speed_lines" -> {
                     p.style = Paint.Style.STROKE; p.color = Color.argb(70, 255, 255, 255); p.strokeWidth = 2f
@@ -873,14 +944,68 @@ class StudioRenderer {
                         )
                     }
                 }
+                "lens_flare" -> {
+                    val sx = wf * (0.72f + sin(localT * 0.35f) * 0.04f)
+                    val sy = hf * 0.22f
+                    fxPaint.style = Paint.Style.FILL
+                    fxPaint.alpha = 255
+                    fxPaint.shader = RadialGradient(sx, sy, wf * 0.22f, Color.argb(85, 254, 243, 199), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+                    canvas.drawCircle(sx, sy, wf * 0.22f, fxPaint)
+                    fxPaint.shader = null
+                    // Anamorphic streak + subtle bokeh ghosts along diagonal axis
+                    fxPaint.color = Color.argb(46, 253, 224, 71)
+                    canvas.drawOval(RectF(sx - wf * 0.26f, sy - hf * 0.012f, sx + wf * 0.26f, sy + hf * 0.012f), fxPaint)
+                    val dx = wf * 0.5f - sx; val dy = hf * 0.5f - sy
+                    listOf(0.55f to 22f, 1.05f to 34f, 1.45f to 16f).forEachIndexed { gi, (t, r) ->
+                        fxPaint.color = if (gi % 2 == 0) Color.argb(38, 125, 211, 252) else Color.argb(34, 251, 191, 36)
+                        canvas.drawCircle(sx + dx * t, sy + dy * t, r * min(wf, hf) / 720f, fxPaint)
+                    }
+                }
+                "wet_reflections" -> {
+                    val floorTop = hf * 0.78f
+                    fxPaint.style = Paint.Style.FILL
+                    fxPaint.alpha = 255
+                    fxPaint.shader = LinearGradient(0f, floorTop, 0f, hf, Color.argb(18, 148, 224, 255), Color.argb(92, 14, 116, 144), Shader.TileMode.CLAMP)
+                    canvas.drawRect(0f, floorTop, wf, hf, fxPaint)
+                    fxPaint.shader = null
+                    // Shimmering puddle ripple bands
+                    fxPaint.style = Paint.Style.STROKE; fxPaint.strokeWidth = 1.6f
+                    for (ri in 0..8) {
+                        val ry = floorTop + (ri / 8f) * (hf - floorTop)
+                        val rx = ((ri * 197f + sin(localT * 1.9f + ri) * 28f) % wf)
+                        fxPaint.color = Color.argb(48, 186, 230, 253)
+                        canvas.drawLine(rx - 44f, ry, rx + 44f, ry, fxPaint)
+                    }
+                }
+                "lightning" -> {
+                    val cycle = (localT % 3.6f)
+                    if (cycle < 0.24f) {
+                        val flash = if (cycle < 0.08f) 1f else if (cycle < 0.14f) 0.35f else 0.72f * (1f - (cycle - 0.14f) / 0.10f)
+                        fxPaint.style = Paint.Style.FILL; fxPaint.shader = null
+                        fxPaint.color = Color.argb((flash * 145).toInt(), 224, 242, 254)
+                        canvas.drawRect(0f, 0f, wf, hf, fxPaint)
+                        // Jagged bolt silhouette
+                        fxPath.reset()
+                        val bx0 = wf * (0.28f + ((localT / 3.6f).toInt() % 3) * 0.22f)
+                        fxPath.moveTo(bx0, 0f)
+                        fxPath.lineTo(bx0 - wf * 0.03f, hf * 0.18f)
+                        fxPath.lineTo(bx0 + wf * 0.025f, hf * 0.28f)
+                        fxPath.lineTo(bx0 - wf * 0.045f, hf * 0.48f)
+                        fxPath.lineTo(bx0 + wf * 0.015f, hf * 0.62f)
+                        fxPaint.style = Paint.Style.STROKE
+                        fxPaint.color = Color.argb((flash * 240).toInt(), 255, 255, 255)
+                        fxPaint.strokeWidth = 4.2f
+                        canvas.drawPath(fxPath, fxPaint)
+                    }
+                }
             }
         }
         val bloom = shot.optDouble("bloom", 0.0).toFloat().coerceIn(0f, 1f)
         if (bloom > 0.08f) {
-            val bp = Paint().apply {
-                shader = RadialGradient(wf * 0.5f, hf * 0.35f, max(wf, hf) * 0.65f, Color.argb((bloom * 48).toInt(), 255, 247, 237), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-            }
-            canvas.drawRect(0f, 0f, wf, hf, bp)
+            fxPaint.style = Paint.Style.FILL; fxPaint.alpha = 255
+            fxPaint.shader = RadialGradient(wf * 0.5f, hf * 0.35f, max(wf, hf) * 0.65f, Color.argb((bloom * 48).toInt(), 255, 247, 237), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, wf, hf, fxPaint)
+            fxPaint.shader = null
         }
     }
 

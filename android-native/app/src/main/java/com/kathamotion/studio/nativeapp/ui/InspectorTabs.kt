@@ -371,7 +371,7 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
             KmSlider("Wind", shot.optDouble("wind", 0.6).toFloat(), 0f..2.5f, String.format(Locale.US, "%.1f", shot.optDouble("wind", 0.6))) {
                 vm.mutateProject { _ -> shot.put("wind", it.toDouble()) }
             }
-            val fxList = listOf("letterbox", "rain", "fog", "heat_haze", "dust_motes", "sunbeams", "fireflies", "petals", "snow", "film_grain", "speed_lines")
+            val fxList = listOf("letterbox", "rain", "fog", "heat_haze", "dust_motes", "sunbeams", "fireflies", "petals", "snow", "film_grain", "speed_lines", "lens_flare", "wet_reflections", "lightning")
             val activeFx = mutableSetOf<String>()
             shot.optJSONArray("fx")?.let { arr -> for (i in 0 until arr.length()) activeFx.add(arr.optString(i)) }
             Text("Active FX", color = KmColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
@@ -615,6 +615,14 @@ fun RigInspectorTab(vm: StudioViewModel) {
                         vm.mutateProject { _ -> rig.put("tts_voice", match?.name ?: "") }
                         if (match != null) vm.testTtsVoice("Hello, I am ${rig.optString("name", "your character")}.", match.name)
                     })
+                    val aPitch = rig.optDouble("voice_pitch", vm.ttsPitch.toDouble()).toFloat()
+                    val aRate = rig.optDouble("voice_rate", vm.ttsRate.toDouble()).toFloat()
+                    KmSlider("Actor Pitch", aPitch, 0.6f..1.8f, String.format(Locale.US, "%.2fx", aPitch)) {
+                        vm.mutateProject { _ -> rig.put("voice_pitch", it.toDouble()) }
+                    }
+                    KmSlider("Actor Speed", aRate, 0.5f..1.8f, String.format(Locale.US, "%.2fx", aRate)) {
+                        vm.mutateProject { _ -> rig.put("voice_rate", it.toDouble()) }
+                    }
                 }
 
                 InspectorCard("12 Morph Sliders", initialExpanded = false, trailing = {
@@ -742,25 +750,49 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
                 if (match != null) vm.selectTtsEngine(match.packageName)
             })
 
-            // 2. Language / Locale filter
+            // 2. Language filter + Favorites filter
             val localeLabels = vm.ttsLocales.map { it.second }.ifEmpty { listOf("All Languages") }
             val curLocaleLabel = vm.ttsLocales.firstOrNull { it.first == vm.selectedTtsLocale }?.second ?: "All Languages"
-            KmDropdown("Language Filter", localeLabels, curLocaleLabel, { picked ->
-                val match = vm.ttsLocales.firstOrNull { it.second == picked }
-                vm.selectTtsLocale(match?.first ?: "")
-            })
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {
+                KmDropdown("Language Filter", localeLabels, curLocaleLabel, { picked ->
+                    val match = vm.ttsLocales.firstOrNull { it.second == picked }
+                    vm.selectTtsLocale(match?.first ?: "")
+                }, Modifier.weight(1f))
+                KmButton(if (vm.ttsFavoritesOnly) "★ Fav" else "☆ Fav", { vm.ttsFavoritesOnly = !vm.ttsFavoritesOnly }, active = vm.ttsFavoritesOnly)
+            }
 
-            // 3. Full Voice Picker (filtered by language)
-            val filteredVoices = if (vm.selectedTtsLocale.isBlank()) vm.ttsVoices
-                else vm.ttsVoices.filter { it.localeTag.equals(vm.selectedTtsLocale, ignoreCase = true) }
-            val voiceLabels = listOf("Engine Default") + filteredVoices.map { it.displayLabel }
-            val curVoiceLabel = filteredVoices.firstOrNull { it.name == vm.selectedTtsVoice }?.displayLabel ?: "Engine Default"
-            KmDropdown("Voice (${filteredVoices.size} available)", voiceLabels, curVoiceLabel, { picked ->
-                val match = filteredVoices.firstOrNull { it.displayLabel == picked }
-                vm.selectTtsVoice(match?.name ?: "")
-            })
+            // 3. Voice search filter
+            KmTextField("Search Voices (e.g. hi, en-IN, HD, offline)", vm.ttsSearchQuery, { vm.ttsSearchQuery = it })
 
-            // 4. Pitch & Speech Rate tuning
+            // 4. Full Voice Picker (filtered by language + search + favorites)
+            val q = vm.ttsSearchQuery.trim().lowercase()
+            val filteredVoices = vm.ttsVoices.filter { v ->
+                val locOk = vm.selectedTtsLocale.isBlank() || v.localeTag.equals(vm.selectedTtsLocale, ignoreCase = true)
+                val favOk = !vm.ttsFavoritesOnly || v.name in vm.favoriteVoices
+                val qOk = q.isEmpty() || v.displayLabel.lowercase().contains(q) || v.name.lowercase().contains(q) || v.localeTag.lowercase().contains(q)
+                locOk && favOk && qOk
+            }
+            val voiceLabels = listOf("Engine Default") + filteredVoices.map { v ->
+                if (v.name in vm.favoriteVoices) "★ ${v.displayLabel}" else v.displayLabel
+            }
+            val curVoiceObj = filteredVoices.firstOrNull { it.name == vm.selectedTtsVoice }
+            val curVoiceLabel = curVoiceObj?.let { v ->
+                if (v.name in vm.favoriteVoices) "★ ${v.displayLabel}" else v.displayLabel
+            } ?: "Engine Default"
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {
+                KmDropdown("Voice (${filteredVoices.size} available)", voiceLabels, curVoiceLabel, { picked ->
+                    val clean = picked.removePrefix("★ ")
+                    val match = filteredVoices.firstOrNull { it.displayLabel == clean }
+                    vm.selectTtsVoice(match?.name ?: "")
+                }, Modifier.weight(1f))
+                val isFav = vm.selectedTtsVoice.isNotBlank() && vm.selectedTtsVoice in vm.favoriteVoices
+                KmButton(if (isFav) "★" else "☆", {
+                    if (vm.selectedTtsVoice.isNotBlank()) vm.toggleFavoriteVoice(vm.selectedTtsVoice)
+                    else vm.showToast("Pick a specific voice first to star it")
+                }, active = isFav)
+            }
+
+            // 5. Pitch & Speech Rate tuning
             KmSlider("Pitch", vm.ttsPitch, 0.6f..1.8f, String.format(Locale.US, "%.2fx", vm.ttsPitch)) {
                 vm.updateTtsTuning(it, vm.ttsRate)
             }
@@ -768,11 +800,16 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
                 vm.updateTtsTuning(vm.ttsPitch, it)
             }
 
-            // 5. Quick actions: Test Voice, Stop, Android TTS Settings (install more engines/voices)
+            // 6. Quick actions: Test Voice, Stop, Android TTS Settings
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 KmButton("🔊 Test Voice", { vm.testTtsVoice(shot.optString("tts_text").ifBlank { shot.optString("caption") }) }, teal = true, modifier = Modifier.weight(1f))
                 KmButton("Stop", { vm.audio.stopTts() })
                 KmButton("⚙ System", { vm.openTtsSettings() })
+            }
+            // 7. Auto Fit Shot Duration to spoken TTS length
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                KmButton(if (vm.isFittingTts) "Measuring…" else "Fit Shot to TTS", { vm.fitShotDurationToTts(vm.activeShotIdx) }, modifier = Modifier.weight(1f))
+                KmButton("Fit All Shots", { vm.fitAllShotDurationsToTts() }, modifier = Modifier.weight(1f))
             }
         }
 
@@ -893,14 +930,15 @@ fun ExportInspectorTab(vm: StudioViewModel, onPickWatermark: () -> Unit) {
         InspectorCard("1-Click Quality Presets") {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 KmButton("Draft 720p", { vm.setExportPreset(720, 30, 5, "Fast Draft 720p") }, active = vm.exportRes == 720 && vm.exportFps == 30, modifier = Modifier.weight(1f))
-                KmButton("YouTube 1080p", { vm.setExportPreset(1080, 30, 12, "YouTube 1080p") }, active = vm.exportRes == 1080 && vm.exportFps == 30, modifier = Modifier.weight(1f))
-                KmButton("Cinema 60fps", { vm.setExportPreset(1080, 60, 18, "Silky 60fps Cinema") }, active = vm.exportFps == 60, modifier = Modifier.weight(1f))
+                KmButton("YT 1080p", { vm.setExportPreset(1080, 30, 12, "YouTube 1080p") }, active = vm.exportRes == 1080 && vm.exportFps == 30 && vm.proj.optJSONObject("meta")?.optString("aspect") != "9:16", modifier = Modifier.weight(1f))
+                KmButton("Shorts 9:16", { vm.applyShorts916Preset() }, active = vm.proj.optJSONObject("meta")?.optString("aspect") == "9:16" && vm.exportRes == 1080, modifier = Modifier.weight(1f))
+                KmButton("60fps", { vm.setExportPreset(1080, 60, 18, "Silky 60fps Cinema") }, active = vm.exportFps == 60, modifier = Modifier.weight(1f))
             }
         }
 
-        InspectorCard("Native H.264 MP4 Encoder", trailing = {
+        InspectorCard("Native H.264 + AAC MP4 Encoder", trailing = {
             Surface(shape = RoundedCornerShape(99.dp), color = Color(0x2822C55E), border = BorderStroke(1.dp, KmColors.Ok)) {
-                Text("MediaCodec HW", color = Color(0xFF86EFAC), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                Text("A/V MediaCodec", color = Color(0xFF86EFAC), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
             }
         }) {
             KmTextField("File Name", vm.exportFileName, { vm.exportFileName = it })
@@ -908,6 +946,14 @@ fun ExportInspectorTab(vm: StudioViewModel, onPickWatermark: () -> Unit) {
                 KmDropdown("Resolution", listOf("480p", "720p", "1080p"), "${vm.exportRes}p", { vm.exportRes = it.removeSuffix("p").toIntOrNull() ?: 720 }, Modifier.weight(1f))
                 KmDropdown("FPS", listOf("24", "30", "60"), "${vm.exportFps}", { vm.exportFps = it.toIntOrNull() ?: 30 }, Modifier.weight(1f))
                 KmDropdown("Bitrate", listOf("5 Mbps", "8 Mbps", "12 Mbps", "18 Mbps"), "${vm.exportBitrateMbps} Mbps", { vm.exportBitrateMbps = it.substringBefore(" ").toIntOrNull() ?: 8 }, Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Bake Audio (BGM + SFX + TTS / Mic)", color = KmColors.Text, fontSize = 10.5.sp)
+                Switch(checked = vm.exportIncludeAudio, onCheckedChange = { vm.exportIncludeAudio = it }, colors = SwitchDefaults.colors(checkedTrackColor = KmColors.Ok))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Burn-In Subtitles / Karaoke", color = KmColors.Text, fontSize = 10.5.sp)
+                Switch(checked = vm.exportBurnCaptions, onCheckedChange = { vm.exportBurnCaptions = it }, colors = SwitchDefaults.colors(checkedTrackColor = KmColors.Accent))
             }
             if (vm.isExporting) {
                 LinearProgressIndicator(
@@ -918,17 +964,22 @@ fun ExportInspectorTab(vm: StudioViewModel, onPickWatermark: () -> Unit) {
                 )
                 KmButton("Cancel Render", { vm.cancelExport() }, danger = true, modifier = Modifier.fillMaxWidth())
             } else {
-                Button(
-                    onClick = { vm.startNativeMp4Export() },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = KmColors.Accent, contentColor = KmColors.Bg),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text("Render Native MP4 (Frame-Exact)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(
+                        onClick = { vm.startNativeMp4Export() },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = KmColors.Accent, contentColor = KmColors.Bg),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("Render Native MP4", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                    if (vm.lastExportedShareFile != null) {
+                        KmButton("📤 Share", { vm.shareLastExport() }, teal = true)
+                    }
                 }
             }
             Text(vm.exportStatus, color = KmColors.Muted, fontSize = 10.5.sp)
-            Text("Saves directly to Downloads/KathaMotion/ using deterministic MediaCodec H.264 rendering (zero dropped frames).", color = Color(0xFF64748B), fontSize = 9.5.sp)
+            Text("Saves directly to Downloads/KathaMotion/ with exact monotonic frame timestamps, auto-ducked AAC audio & real TTS lip-sync.", color = Color(0xFF64748B), fontSize = 9.5.sp)
         }
 
         InspectorCard("Channel Logo / Watermark") {
