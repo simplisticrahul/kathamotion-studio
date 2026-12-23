@@ -333,34 +333,77 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
             )
         }
 
-        // Transport Bar
-        Row(
+        // Timeline Scrubber + Transport Dock (2 rows so the slider is always full-width and visible!)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(KmColors.Panel)
                 .border(0.5.dp, KmColors.Border)
                 .padding(horizontal = 8.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            KmButton(if (vm.isPlaying) "Pause" else "Play", { vm.togglePlay() }, primary = true)
-            KmButton("Prev", { vm.prevShot() })
-            KmButton("Next", { vm.nextShot() })
-            Surface(color = KmColors.Panel2, shape = RoundedCornerShape(5.dp), border = BorderStroke(1.dp, KmColors.Border)) {
-                Text(
-                    "${fmtTime(vm.playTime)} / ${fmtTime(total)}",
-                    color = Color(0xFFCBD5E1), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp)
-                )
+            val shotsArr = vm.proj.optJSONArray("shots")
+            val shotCount = shotsArr?.length() ?: 0
+            // Row 1: Always-visible full-width interactive timeline slider with shot boundary ticks
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(color = KmColors.Panel2, shape = RoundedCornerShape(5.dp), border = BorderStroke(1.dp, KmColors.Border)) {
+                    Text(
+                        fmtTime(vm.playTime),
+                        color = Color(0xFFFDE68A), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+                Box(modifier = Modifier.weight(1f).height(30.dp), contentAlignment = Alignment.Center) {
+                    if (shotsArr != null && shotCount > 1 && total > 0.1f) {
+                        Canvas(modifier = Modifier.fillMaxWidth().height(8.dp).padding(horizontal = 10.dp)) {
+                            var acc = 0f
+                            for (i in 0 until shotCount - 1) {
+                                acc += shotsArr.optJSONObject(i)?.optDouble("duration", 4.0)?.toFloat() ?: 4f
+                                val x = (acc / total).coerceIn(0f, 1f) * size.width
+                                drawLine(
+                                    color = Color(0xFF94A3B8).copy(alpha = 0.7f),
+                                    start = androidx.compose.ui.geometry.Offset(x, 0f),
+                                    end = androidx.compose.ui.geometry.Offset(x, size.height),
+                                    strokeWidth = 2f
+                                )
+                            }
+                        }
+                    }
+                    Slider(
+                        value = vm.playTime.coerceIn(0f, total.coerceAtLeast(0.5f)),
+                        onValueChange = { vm.seekTo(it) },
+                        valueRange = 0f..total.coerceAtLeast(0.5f),
+                        modifier = Modifier.fillMaxWidth().height(28.dp),
+                        colors = SliderDefaults.colors(
+                            thumbColor = KmColors.Accent,
+                            activeTrackColor = KmColors.Accent,
+                            inactiveTrackColor = Color(0xFF334155)
+                        )
+                    )
+                }
+                Surface(color = KmColors.Panel2, shape = RoundedCornerShape(5.dp), border = BorderStroke(1.dp, KmColors.Border)) {
+                    Text(
+                        "${fmtTime(total)} · S${vm.activeShotIdx + 1}/$shotCount",
+                        color = Color(0xFFCBD5E1), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
             }
-            Slider(
-                value = vm.playTime.coerceIn(0f, total),
-                onValueChange = { vm.seekTo(it) },
-                valueRange = 0f..total.coerceAtLeast(0.5f),
-                modifier = Modifier.weight(1f).height(24.dp),
-                colors = SliderDefaults.colors(thumbColor = KmColors.Accent, activeTrackColor = KmColors.Accent, inactiveTrackColor = KmColors.Border)
-            )
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Row 2: Compact scrollable transport & monitor toggles
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                KmButton(if (vm.isPlaying) "Pause" else "Play", { vm.togglePlay() }, primary = true)
+                KmButton("Prev", { vm.prevShot() })
+                KmButton("Next", { vm.nextShot() })
                 KmButton("BGM", { vm.bgmOn = !vm.bgmOn; vm.syncAudioSettings() }, active = vm.bgmOn)
                 KmButton("SFX", { vm.sfxOn = !vm.sfxOn; vm.syncAudioSettings() }, active = vm.sfxOn)
                 KmButton("TTS", { vm.ttsOn = !vm.ttsOn; vm.syncAudioSettings() }, active = vm.ttsOn)

@@ -887,24 +887,54 @@ object CharacterRenderer {
         }
 
         // =====================================================================
-        // 2. TORSO, WAIST, BACK HAIR & ARMS
+        // 2. TORSO, WAIST, BACK HAIR & ARMS (PROFESSIONAL ACTING KINEMATICS)
         // =====================================================================
-        canvas.save()
-        canvas.translate(0f, -112f + hipShiftY + bob)
+        val animCurve = mot.optString("curve", if (isStepping) "bounce" else "smooth")
+        fun animWave(p: Float, curve: String): Float = when (curve) {
+            "snap" -> kotlin.math.tanh((sin(p) * 2.15f).toDouble()).toFloat()
+            "bounce" -> (sin(p) * 0.82f + sin(p * 2f - 0.55f) * 0.18f)
+            "breath" -> (sin(p) * 0.78f + sin(p * 0.5f + 0.9f) * 0.22f)
+            else -> (sin(p) * 0.88f + sin(p * 2f) * 0.12f)
+        }
+        val breathPhase = localT * 1.95f + actorSeed * 0.07f
+        val breath = sin(breathPhase) * 0.78f + sin(breathPhase * 0.5f + 0.9f) * 0.22f
+        val breathBob = if (isStepping) 0f else breath * 1.35f
+        val phaseOffsetR = mot.optDouble("phaseOffsetR", if (hasMotionLegCycle) PI else 0.45).toFloat()
+        val elbowLag = mot.optDouble("elbowLag", 0.62).toFloat()
         val ampTorso = mot.optDouble("ampTorso", 0.0).toFloat()
-        val torsoLeanDeg = ((mot.optDouble("torsoLean", 0.0) + sin(localT * freq) * ampTorso) * 180.0 / PI).toFloat()
+        val ampHead = mot.optDouble("ampHead", 0.0).toFloat()
+        val torsoWave = animWave(walkPhase + 0.22f, animCurve)
+        val torsoOsc = torsoWave * ampTorso + breath * 0.014f + (if (isStepping) cos(walkPhase * 2f) * 0.018f else 0f)
+        val liveHeadTilt = mot.optDouble("headTilt", 0.0).toFloat() +
+            animWave(walkPhase - 0.35f, animCurve) * ampHead -
+            torsoOsc * 0.32f +
+            breath * 0.016f +
+            (if (talking) (sin(localT * 4.6f + actorSeed) * 0.032f + sin(localT * 2.2f + actorSeed) * 0.020f) else 0f)
+
+        canvas.save()
+        canvas.translate(0f, -112f + hipShiftY + bob + breathBob)
+        val torsoLeanDeg = ((mot.optDouble("torsoLean", 0.0).toFloat() + torsoOsc) * 180.0 / PI).toFloat()
         canvas.rotate(torsoLeanDeg)
 
         val atts = rig.optJSONArray("attachments")
-        val ampArmL = mot.optDouble("ampArmL", 0.04).toFloat()
-        val ampArmR = mot.optDouble("ampArmR", 0.06).toFloat()
-        val ampElbowL = mot.optDouble("ampElbowL", 0.0).toFloat()
-        val ampElbowR = mot.optDouble("ampElbowR", 0.0).toFloat()
-        val walkArmSwing = if (isStepping && !hasMotionLegCycle) walkStride * 0.34f else 0f
-        val rawShL = mot.optDouble("shoulderL", 0.18).toFloat() + sin(walkPhase) * ampArmL - walkArmSwing
-        val rawElL = mot.optDouble("elbowL", -0.24).toFloat() + sin(walkPhase) * ampElbowL - abs(walkArmSwing) * 0.25f
-        val rawShR = mot.optDouble("shoulderR", 0.22).toFloat() + sin(walkPhase + (if (hasMotionLegCycle) PI.toFloat() else 0.4f)) * ampArmR + walkArmSwing
-        val rawElR = mot.optDouble("elbowR", -0.42).toFloat() + sin(walkPhase) * ampElbowR - abs(walkArmSwing) * 0.25f
+        val ampArmL = mot.optDouble("ampArmL", 0.025).toFloat()
+        val ampArmR = mot.optDouble("ampArmR", 0.03).toFloat()
+        val ampElbowL = mot.optDouble("ampElbowL", ampArmL * 0.55).toFloat()
+        val ampElbowR = mot.optDouble("ampElbowR", ampArmR * 0.55).toFloat()
+        val walkArmSwing = if (isStepping && !hasMotionLegCycle) walkStride * 0.36f else 0f
+        val speakGest = if (talking && !isStepping && abs(ampArmR) < 0.14f) {
+            (sin(localT * 4.1f + actorSeed) * 0.085f + sin(localT * 1.85f + actorSeed * 0.3f) * 0.048f)
+        } else 0f
+        val armWaveL = animWave(walkPhase, animCurve)
+        val elWaveL = animWave(walkPhase - elbowLag, animCurve)
+        val armWaveR = animWave(walkPhase + phaseOffsetR, animCurve)
+        val elWaveR = animWave(walkPhase + phaseOffsetR - elbowLag, animCurve)
+        // Subtle organic shoulder breathing lift even on calm poses
+        val shBreath = if (isStepping) 0f else breath * 0.018f
+        val rawShL = mot.optDouble("shoulderL", 0.18).toFloat() + armWaveL * ampArmL - walkArmSwing + shBreath
+        val rawElL = mot.optDouble("elbowL", -0.24).toFloat() + elWaveL * ampElbowL - abs(walkArmSwing) * 0.28f - breath * 0.015f
+        val rawShR = mot.optDouble("shoulderR", 0.22).toFloat() + armWaveR * ampArmR + walkArmSwing - speakGest * 0.7f - shBreath
+        val rawElR = mot.optDouble("elbowR", -0.42).toFloat() + elWaveR * ampElbowR - abs(walkArmSwing) * 0.28f - speakGest * 1.15f + breath * 0.015f
 
         val armAnchorX = shW * 0.74f
         val armAnchorY = -88f
@@ -1012,9 +1042,9 @@ object CharacterRenderer {
         }
 
         // Back hair volume behind torso (sleek_straight, hooded, long_flowing, ponytail, braids, afro, etc.)
-        val sway = sin(localT * (2.4f + windAmt * 0.45f)) * (3.2f + windAmt * 2.8f) + windAmt * 2.0f
+        val sway = sin(localT * (2.4f + windAmt * 0.45f)) * (3.2f + windAmt * 2.8f) + windAmt * 2.0f + (if (isStepping) walkStride * 2.8f else 0f)
         if (!isBack && hStyle != "custom") {
-            drawBackHair(canvas, hStyle, view, hairCol, hairHi, primarySh, accent, ink, sway, headScaleX, headScaleY, mot.optDouble("headTilt", 0.0).toFloat())
+            drawBackHair(canvas, hStyle, view, hairCol, hairHi, primarySh, accent, ink, sway, headScaleX, headScaleY, liveHeadTilt)
         }
 
         // Sculpted anatomical torso silhouette
@@ -1061,6 +1091,8 @@ object CharacterRenderer {
             close()
         }
 
+        fillP.alpha = 255
+        fillP.color = Color.WHITE
         fillP.shader = LinearGradient(-shW, -96f, shW, hemY, shadeColor(primary, 10), primarySh, Shader.TileMode.CLAMP)
         canvas.drawPath(torsoPath, fillP)
         fillP.shader = null
@@ -1072,6 +1104,7 @@ object CharacterRenderer {
             val gSign = if (rimSide == "left") 1f else -1f
             fillP.color = alphaColor(shadeColor(primary, -28), 0.42f)
             canvas.drawRect(if (gSign > 0f) shW * 0.08f else -shW * 1.2f, -106f, if (gSign > 0f) shW * 1.2f else 0f, hemY + 12f, fillP)
+            fillP.alpha = 255
             val foldP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = alphaColor(ink, 0.65f); strokeWidth = 1.55f }
             val fpPath = Path().apply {
                 moveTo(-shW * 0.78f, -82f); quadTo(-shW * 0.35f, -72f, -shW * 0.18f, -56f)
@@ -1230,6 +1263,8 @@ object CharacterRenderer {
                 cubicTo(neckW * 0.80f, -17f, neckW * 0.90f, -7f, neckBaseW, neckBotY)
             }
         }
+        fillP.alpha = 255
+        fillP.color = Color.WHITE
         fillP.shader = LinearGradient(
             -neckW, -16f, neckW, 2f,
             intArrayOf(if (isBack) skinSh else shadeColor(skin, 4), if (isBack) shadeColor(skinSh, -8) else skin, shadeColor(skin, -14)),
@@ -1259,6 +1294,7 @@ object CharacterRenderer {
                 close()
             }
             canvas.drawPath(chS, fillP)
+            fillP.alpha = 255
             canvas.restore()
 
             // Delicate collarbone / tendon contour whisper (never harsh dark sticks)
@@ -1277,7 +1313,7 @@ object CharacterRenderer {
         val headPivotY = if (isMotionComic) (if (isFem) -50f else -49f) else -52f
         canvas.translate(if (isSide) 1.5f else 0f, headPivotY + (1f - headScale) * 12f)
         canvas.scale(headScaleX, headScaleY)
-        canvas.rotate((mot.optDouble("headTilt", 0.0) * 180.0 / PI).toFloat())
+        canvas.rotate((liveHeadTilt * 180.0 / PI).toFloat())
 
         if (customBackHair != null && customBackHair.length() > 0) {
             for (i in 0 until customBackHair.length()) customBackHair.optJSONObject(i)?.let { drawVectorItem(canvas, it) }
@@ -1768,9 +1804,10 @@ object CharacterRenderer {
 
         if (hStyle == "bald") return
 
+        fillP.alpha = 255
+        fillP.color = if (hStyle == "hooded") primary else Color.WHITE
         val hairGrad = LinearGradient(0f, -46f, 0f, 36f, intArrayOf(shadeColor(hairCol, 22), hairCol, shadeColor(hairCol, -26)), floatArrayOf(0f, 0.48f, 1f), Shader.TileMode.CLAMP)
         fillP.shader = if (hStyle == "hooded") null else hairGrad
-        fillP.color = if (hStyle == "hooded") primary else hairCol
 
         when (hStyle) {
             "hooded" -> {

@@ -2,10 +2,12 @@ package com.kathamotion.studio.nativeapp.render
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -33,6 +35,27 @@ class StudioRenderer {
     private var bgCacheRev: Int = 0
     private var prevFrameBmp: Bitmap? = null
     private var lastShotId: String? = null
+    private var grainBmp: Bitmap? = null
+    private var grainShader: BitmapShader? = null
+    private val grainMatrix = Matrix()
+
+    private fun ensureGrainShader(): BitmapShader {
+        grainShader?.let { return it }
+        val size = 128
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(size * size)
+        val rng = Random(4207)
+        for (i in pixels.indices) {
+            // Subtle neutral monochrome 35mm speckle (zero harsh slabs or colored blotches)
+            val v = rng.nextInt(-18, 19)
+            val alpha = if (abs(v) < 4) 0 else min(16, (abs(v) * 0.85f).toInt())
+            val lum = if (v >= 0) 255 else 0
+            pixels[i] = Color.argb(alpha, lum, lum, lum)
+        }
+        bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+        grainBmp = bmp
+        return BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).also { grainShader = it }
+    }
 
     fun invalidateBgCache() {
         bgCacheRev++
@@ -42,6 +65,7 @@ class StudioRenderer {
     fun clearCaches() {
         bgCacheBmp?.recycle(); bgCacheBmp = null; bgCacheKey = ""
         prevFrameBmp?.recycle(); prevFrameBmp = null
+        grainBmp?.recycle(); grainBmp = null; grainShader = null
         imageCache.values.forEach { it.recycle() }
         imageCache.clear()
     }
@@ -816,10 +840,21 @@ class StudioRenderer {
                     canvas.drawPath(path, p)
                 }
                 "film_grain" -> {
-                    p.color = Color.argb(22, 255, 255, 255)
-                    val seed = (localT * 12f).toInt()
-                    val r = Random(seed)
-                    for (i in 0..24) canvas.drawRect(r.nextFloat() * wf, r.nextFloat() * hf, r.nextFloat() * wf + 2f, r.nextFloat() * hf + 2f, p)
+                    val shader = ensureGrainShader()
+                    val frameIdx = (localT * 12f).toInt()
+                    val jx = ((frameIdx * 53) % 128).toFloat()
+                    val jy = ((frameIdx * 97) % 128).toFloat()
+                    val grainScale = (min(wf, hf) / 360f).coerceIn(1f, 2.5f)
+                    grainMatrix.reset()
+                    grainMatrix.setScale(grainScale, grainScale)
+                    grainMatrix.postTranslate(jx, jy)
+                    shader.setLocalMatrix(grainMatrix)
+                    val gp = Paint().apply {
+                        this.shader = shader
+                        isFilterBitmap = false
+                        alpha = (180 * density.coerceIn(0.4f, 1.35f)).toInt().coerceIn(80, 220)
+                    }
+                    canvas.drawRect(0f, 0f, wf, hf, gp)
                 }
                 "speed_lines" -> {
                     p.style = Paint.Style.STROKE; p.color = Color.argb(70, 255, 255, 255); p.strokeWidth = 2f
@@ -837,8 +872,10 @@ class StudioRenderer {
         }
         val bloom = shot.optDouble("bloom", 0.0).toFloat().coerceIn(0f, 1f)
         if (bloom > 0.08f) {
-            p.shader = RadialGradient(wf * 0.5f, hf * 0.35f, max(wf, hf) * 0.65f, Color.argb((bloom * 48).toInt(), 255, 247, 237), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, 0f, wf, hf, p)
+            val bp = Paint().apply {
+                shader = RadialGradient(wf * 0.5f, hf * 0.35f, max(wf, hf) * 0.65f, Color.argb((bloom * 48).toInt(), 255, 247, 237), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            }
+            canvas.drawRect(0f, 0f, wf, hf, bp)
         }
     }
 
