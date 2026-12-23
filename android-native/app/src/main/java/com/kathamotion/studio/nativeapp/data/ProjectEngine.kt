@@ -55,6 +55,11 @@ object ProjectEngine {
         return JSONObject(raw)
     }
 
+    fun loadStudioAnimations(context: Context): JSONObject {
+        val raw = context.assets.open("studio_animations.json").bufferedReader().use { it.readText() }
+        return JSONObject(raw)
+    }
+
     fun cloneJson(obj: JSONObject): JSONObject = JSONObject(obj.toString())
 
     fun cleanRawJson(raw: String): String {

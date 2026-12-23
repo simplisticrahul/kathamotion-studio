@@ -469,7 +469,9 @@ fun RigInspectorTab(vm: StudioViewModel) {
             val rig = vm.proj.optJSONObject("actors")?.optJSONObject(inst.optString("actor"))
 
             // WALKING, 72 ACTIONS, 22 POSES, CHOREOGRAPHY & PAIR STAGING!
-            InspectorCard("Walking, 72 Actions & Choreography") {
+            InspectorCard("Walking & Choreography", trailing = {
+                KmButton("Anim Tab (112+) →", { vm.activeTab = InspectorTab.ANIM }, teal = true)
+            }) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     KmButton("← Left", { vm.walkInDirection("left") }, teal = inst.optDouble("x1", inst.optDouble("x", 0.5)) < inst.optDouble("x", 0.5) - 0.02, modifier = Modifier.weight(1f))
                     KmButton("Right →", { vm.walkInDirection("right") }, teal = inst.optDouble("x1", inst.optDouble("x", 0.5)) > inst.optDouble("x", 0.5) + 0.02, modifier = Modifier.weight(1f))

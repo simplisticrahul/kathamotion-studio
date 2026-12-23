@@ -33,12 +33,13 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
 enum class InspectorTab(val label: String) {
-    SCENE("Scene"), RIG("Rig"), AUDIO("Audio"), JSON("AI / JSON"), EXPORT("Export")
+    SCENE("Scene"), RIG("Rig"), ANIM("Anim"), AUDIO("Audio"), JSON("JSON"), EXPORT("Export")
 }
 
 enum class StudioModal {
@@ -53,6 +54,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     val promptsData: JSONObject = ProjectEngine.loadPrompts(ctx)
     val librariesData: JSONObject = ProjectEngine.loadLibraries(ctx)
+    val studioAnimationsData: JSONObject = ProjectEngine.loadStudioAnimations(ctx)
 
     var proj by mutableStateOf(ProjectEngine.loadAutosave(ctx) ?: ProjectEngine.loadDemo(ctx))
         private set
@@ -103,6 +105,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var ttsFavoritesOnly by mutableStateOf(false)
     var favoriteVoices by mutableStateOf(audio.favoriteVoices)
     var isFittingTts by mutableStateOf(false)
+
+    // Dedicated Animations & FX Sequencer Tab state
+    var animSearchQuery by mutableStateOf("")
+    var animCategory by mutableStateOf("All")
+    var animQueueMode by mutableStateOf(true) // true = chain sequentially (+ Queue), false = Replace base
+    var animDefaultHoldSec by mutableFloatStateOf(1.6f)
+    var animDefaultEase by mutableStateOf("ease_in_out")
 
     var jsonScope by mutableStateOf("master")
     var jsonText by mutableStateOf("")
@@ -1515,6 +1524,312 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             if (preset.has("autoWalk")) inst.put("autoWalk", preset.optBoolean("autoWalk", true))
         }
         showToast("Pose: ${poseKey.replace('_', ' ')}")
+    }
+
+    // PER-CHARACTER SEQUENTIAL ANIMATION QUEUE (backed by inst["beats"])
+    private fun roundTwo(v: Double): Double = kotlin.math.round(v * 20.0) / 20.0
+
+    fun recomputeBeatTimeline(beats: JSONArray) {
+        var cursor = 0.0
+        for (i in 0 until beats.length()) {
+            val b = beats.optJSONObject(i) ?: continue
+            val hold = b.optDouble("hold", 1.6).coerceIn(0.3, 25.0)
+            b.put("hold", roundTwo(hold))
+            b.put("at", roundTwo(cursor))
+            cursor += hold
+        }
+    }
+
+    fun animQueueTotalSec(inst: JSONObject?): Float {
+        val beats = inst?.optJSONArray("beats") ?: return 0f
+        if (beats.length() == 0) return 0f
+        var sum = 0f
+        for (i in 0 until beats.length()) {
+            val b = beats.optJSONObject(i) ?: continue
+            sum += b.optDouble("hold", 1.6).toFloat().coerceIn(0.3f, 25f)
+        }
+        return sum
+    }
+
+    fun applyStudioAnimation(item: JSONObject) {
+        val id = item.optString("id")
+        val label = item.optString("name", id)
+        val motObj = item.optJSONObject("motion") ?: return
+        val inst = curInst() ?: return
+        mutateProject { p ->
+            val motions = p.optJSONObject("motions") ?: JSONObject().also { p.put("motions", it) }
+            motions.put(id, ProjectEngine.cloneJson(motObj))
+            inst.put("motion", id)
+            motObj.optString("hand_pose").takeIf { it.isNotBlank() }?.let { inst.put("hand_pose", it) }
+            if (motObj.has("posture")) inst.put("posture", motObj.optString("posture"))
+            if (motObj.has("special_pose")) inst.put("special_pose", motObj.optString("special_pose"))
+            else inst.remove("special_pose")
+            if (motObj.has("walk_mode")) inst.put("walk_mode", motObj.optString("walk_mode"))
+            if (motObj.has("view")) inst.put("view", motObj.optString("view"))
+            if (motObj.has("talking")) inst.put("talking", motObj.optBoolean("talking", false))
+            if (motObj.has("vfx")) inst.put("vfx", motObj.optString("vfx"))
+            if (motObj.has("tears")) inst.put("tears", motObj.optBoolean("tears", false))
+            if (motObj.has("sweat")) inst.put("sweat", motObj.optBoolean("sweat", false))
+            if (motObj.optBoolean("flip_facing", false)) {
+                inst.put("facing", if (inst.optInt("facing", 1) >= 0) -1 else 1)
+            }
+            motObj.optString("hand_prop").takeIf { it.isNotBlank() }?.let { inst.put("hand_prop_override", it) }
+            if (motObj.optString("walk_mode") == "auto" || id.startsWith("walk") || id == "run_fast") {
+                inst.put("autoWalk", true)
+                val x0 = inst.optDouble("x", 0.35)
+                val x1 = inst.optDouble("x1", x0)
+                if (kotlin.math.abs(x1 - x0) < 0.02 && motObj.optString("walk_mode") != "inplace") {
+                    val dir = if (inst.optInt("facing", 1) >= 0) 1.0 else -1.0
+                    inst.put("x1", (x0 + dir * 0.32).coerceIn(0.08, 0.92))
+                }
+            }
+        }
+        showToast("Applied: $label")
+    }
+
+    fun enqueueStudioAnimation(
+        item: JSONObject,
+        ease: String = animDefaultEase
+    ) {
+        val id = item.optString("id")
+        val label = item.optString("name", id)
+        val defaultHold = item.optDouble("duration", animDefaultHoldSec.toDouble()).toFloat().coerceIn(0.3f, 20.0f)
+        val motObj = item.optJSONObject("motion") ?: return
+        val inst = curInst() ?: return
+        var qIndex = 1
+        var totalDur = 0f
+        mutateProject { p ->
+            val motions = p.optJSONObject("motions") ?: JSONObject().also { p.put("motions", it) }
+            motions.put(id, ProjectEngine.cloneJson(motObj))
+            val beats = inst.optJSONArray("beats") ?: JSONArray().also { inst.put("beats", it) }
+            val step = JSONObject().apply {
+                put("motion", id)
+                put("label", label)
+                put("category", item.optString("category"))
+                put("icon", item.optString("icon", "🎬"))
+                put("hold", roundTwo(defaultHold.toDouble()))
+                put("dur", roundTwo(min(0.45, defaultHold * 0.25).coerceAtLeast(0.10)))
+                put("ease", ease)
+                put("expression", motObj.optString("expression").ifBlank { inst.optString("expression", "neutral") })
+                motObj.optString("hand_pose").takeIf { it.isNotBlank() }?.let { put("hand_pose", it) }
+                motObj.optString("posture").takeIf { it.isNotBlank() }?.let { put("posture", it) }
+                if (motObj.has("special_pose")) put("special_pose", motObj.optString("special_pose"))
+                motObj.optString("walk_mode").takeIf { it.isNotBlank() }?.let { put("walk_mode", it) }
+                motObj.optString("view").takeIf { it.isNotBlank() }?.let { put("view", it) }
+                if (motObj.has("talking")) put("talking", motObj.optBoolean("talking", false))
+                motObj.optString("vfx").takeIf { it.isNotBlank() }?.let { put("vfx", it) }
+                motObj.optString("color_tint").takeIf { it.isNotBlank() }?.let { put("color_tint", it) }
+                motObj.optString("hand_prop").takeIf { it.isNotBlank() }?.let { put("hand_prop", it) }
+                if (motObj.optBoolean("tears", false)) put("tears", true)
+                if (motObj.optBoolean("sweat", false)) put("sweat", true)
+                if (motObj.optBoolean("flip_facing", false)) put("flip_facing", true)
+            }
+            beats.put(step)
+            recomputeBeatTimeline(beats)
+            qIndex = beats.length()
+            if (qIndex == 1) inst.put("motion", id)
+            if (motObj.optString("walk_mode") == "auto") {
+                inst.put("autoWalk", true)
+                val x0 = inst.optDouble("x", 0.35)
+                val x1 = inst.optDouble("x1", x0)
+                if (kotlin.math.abs(x1 - x0) < 0.02) {
+                    val dir = if (inst.optInt("facing", 1) >= 0) 1.0 else -1.0
+                    inst.put("x1", (x0 + dir * 0.32).coerceIn(0.08, 0.92))
+                }
+            }
+            totalDur = animQueueTotalSec(inst)
+        }
+        val shotDur = curShot()?.optDouble("duration", 4.0)?.toFloat() ?: 4f
+        val hint = if (totalDur > shotDur + 0.1f) " (tap Fit: ${String.format(Locale.US, "%.1fs", totalDur)})" else ""
+        showToast("Queued #$qIndex: $label (${defaultHold.toInt()}s)$hint")
+    }
+
+    fun enqueuePrebuiltAnimation(
+        actionKey: String,
+        holdSec: Float = animDefaultHoldSec,
+        ease: String = animDefaultEase
+    ) {
+        val preset = librariesData.optJSONObject("PREBUILT_ANIMATIONS")?.optJSONObject(actionKey) ?: return
+        val inst = curInst() ?: return
+        var qIndex = 1
+        var totalDur = 0f
+        mutateProject { p ->
+            val motions = p.optJSONObject("motions") ?: JSONObject().also { p.put("motions", it) }
+            motions.put(actionKey, ProjectEngine.cloneJson(preset))
+            val beats = inst.optJSONArray("beats") ?: JSONArray().also { inst.put("beats", it) }
+            // Normalize legacy beats without hold so sequential timing is always clean
+            for (i in 0 until beats.length()) {
+                val eb = beats.optJSONObject(i) ?: continue
+                if (!eb.has("hold")) {
+                    val nextAt = beats.optJSONObject(i + 1)?.optDouble("at", -1.0) ?: -1.0
+                    val curAt = eb.optDouble("at", 0.0)
+                    val inferred = if (nextAt > curAt) (nextAt - curAt) else animDefaultHoldSec.toDouble()
+                    eb.put("hold", roundTwo(inferred.coerceIn(0.4, 8.0)))
+                }
+            }
+            val step = JSONObject().apply {
+                put("motion", actionKey)
+                put("expression", inst.optString("expression", "neutral"))
+                put("hold", roundTwo(holdSec.toDouble().coerceIn(0.3, 12.0)))
+                put("dur", roundTwo(min(0.45, holdSec * 0.35)))
+                put("ease", ease)
+                put("label", actionKey.replace('_', ' '))
+                preset.optString("hand_pose").takeIf { it.isNotBlank() }?.let { put("hand_pose", it) }
+                preset.optString("posture").takeIf { it.isNotBlank() }?.let { put("posture", it) }
+                preset.optString("walk_mode").takeIf { it.isNotBlank() }?.let { put("walk_mode", it) }
+                if (preset.optBoolean("talking", false)) put("talking", true)
+            }
+            beats.put(step)
+            recomputeBeatTimeline(beats)
+            qIndex = beats.length()
+            if (qIndex == 1) {
+                inst.put("motion", actionKey)
+            }
+            if (actionKey in setOf("walk", "run", "jog", "sneak_tiptoe", "march_stride", "limp_walk")) {
+                inst.put("autoWalk", true)
+                val x0 = inst.optDouble("x", 0.35)
+                val x1 = inst.optDouble("x1", x0)
+                if (kotlin.math.abs(x1 - x0) < 0.02 && inst.optString("walk_mode") != "toward" && inst.optString("walk_mode") != "away") {
+                    val dir = if (inst.optInt("facing", 1) >= 0) 1.0 else -1.0
+                    inst.put("x1", (x0 + dir * 0.32).coerceIn(0.08, 0.92))
+                }
+            }
+            totalDur = animQueueTotalSec(inst)
+        }
+        val shotDur = curShot()?.optDouble("duration", 4.0)?.toFloat() ?: 4f
+        val hint = if (totalDur > shotDur + 0.1f) " (tap Fit Shot: ${String.format(Locale.US, "%.1fs", totalDur)})" else ""
+        showToast("Queued #$qIndex: ${actionKey.replace('_', ' ')}$hint")
+    }
+
+    fun enqueuePosePreset(
+        poseKey: String,
+        holdSec: Float = animDefaultHoldSec,
+        ease: String = animDefaultEase
+    ) {
+        val preset = librariesData.optJSONObject("POSE_PRESETS")?.optJSONObject(poseKey) ?: return
+        val inst = curInst() ?: return
+        var qIndex = 1
+        mutateProject { p ->
+            val motObj = preset.optJSONObject("motion")
+            if (motObj != null) {
+                val motions = p.optJSONObject("motions") ?: JSONObject().also { p.put("motions", it) }
+                motions.put(poseKey, ProjectEngine.cloneJson(motObj))
+            }
+            val beats = inst.optJSONArray("beats") ?: JSONArray().also { inst.put("beats", it) }
+            val step = JSONObject().apply {
+                put("motion", poseKey)
+                put("expression", inst.optString("expression", "neutral"))
+                put("hold", roundTwo(holdSec.toDouble().coerceIn(0.3, 12.0)))
+                put("dur", roundTwo(min(0.45, holdSec * 0.35)))
+                put("ease", ease)
+                put("label", "Pose: ${poseKey.replace('_', ' ')}")
+                preset.optString("view").takeIf { it.isNotBlank() }?.let { put("view", it) }
+                preset.optString("posture").takeIf { it.isNotBlank() }?.let { put("posture", it) }
+                preset.optString("hand_pose").takeIf { it.isNotBlank() }?.let { put("hand_pose", it) }
+                preset.optString("walk_mode").takeIf { it.isNotBlank() }?.let { put("walk_mode", it) }
+            }
+            beats.put(step)
+            recomputeBeatTimeline(beats)
+            qIndex = beats.length()
+            if (qIndex == 1 && motObj != null) inst.put("motion", poseKey)
+        }
+        showToast("Queued #$qIndex Pose: ${poseKey.replace('_', ' ')}")
+    }
+
+    fun moveAnimBeat(fromIdx: Int, toIdx: Int) {
+        val inst = curInst() ?: return
+        val beats = inst.optJSONArray("beats") ?: return
+        if (fromIdx !in 0 until beats.length() || toIdx !in 0 until beats.length() || fromIdx == toIdx) return
+        mutateProject { _ ->
+            val items = MutableList(beats.length()) { beats.getJSONObject(it) }
+            val moved = items.removeAt(fromIdx)
+            items.add(toIdx, moved)
+            val next = JSONArray()
+            items.forEach { next.put(it) }
+            recomputeBeatTimeline(next)
+            inst.put("beats", next)
+            val firstMot = next.optJSONObject(0)?.optString("motion").orEmpty()
+            if (firstMot.isNotBlank()) inst.put("motion", firstMot)
+        }
+    }
+
+    fun duplicateAnimBeat(idx: Int) {
+        val inst = curInst() ?: return
+        val beats = inst.optJSONArray("beats") ?: return
+        if (idx !in 0 until beats.length()) return
+        mutateProject { _ ->
+            val items = MutableList(beats.length()) { beats.getJSONObject(it) }
+            items.add(idx + 1, ProjectEngine.cloneJson(items[idx]))
+            val next = JSONArray()
+            items.forEach { next.put(it) }
+            recomputeBeatTimeline(next)
+            inst.put("beats", next)
+        }
+        showToast("Duplicated step #${idx + 1}")
+    }
+
+    fun removeAnimBeat(idx: Int) {
+        val inst = curInst() ?: return
+        val beats = inst.optJSONArray("beats") ?: return
+        if (idx !in 0 until beats.length()) return
+        mutateProject { _ ->
+            val next = JSONArray()
+            for (i in 0 until beats.length()) if (i != idx) next.put(beats.getJSONObject(i))
+            recomputeBeatTimeline(next)
+            inst.put("beats", next)
+        }
+    }
+
+    fun updateAnimBeat(
+        idx: Int,
+        holdSec: Float? = null,
+        blendDur: Float? = null,
+        ease: String? = null,
+        talking: Boolean? = null,
+        view: String? = null
+    ) {
+        val inst = curInst() ?: return
+        val beats = inst.optJSONArray("beats") ?: return
+        if (idx !in 0 until beats.length()) return
+        mutateProject { _ ->
+            val b = beats.getJSONObject(idx)
+            holdSec?.let { b.put("hold", roundTwo(it.toDouble().coerceIn(0.3, 25.0))) }
+            blendDur?.let { b.put("dur", roundTwo(it.toDouble().coerceIn(0.05, 1.5))) }
+            ease?.let { b.put("ease", it) }
+            talking?.let { b.put("talking", it) }
+            view?.let { if (it.isBlank()) b.remove("view") else b.put("view", it) }
+            recomputeBeatTimeline(beats)
+        }
+    }
+
+    fun clearAnimQueue() {
+        val inst = curInst() ?: return
+        mutateProject { _ -> inst.put("beats", JSONArray()) }
+        showToast("Cleared animation queue")
+    }
+
+    fun fitShotDurationToQueue() {
+        val shot = curShot() ?: return
+        val inst = curInst() ?: return
+        val total = animQueueTotalSec(inst)
+        if (total < 0.3f) { showToast("Add at least 1 animation to the queue"); return }
+        val clamped = total.coerceIn(1.0f, 60.0f)
+        mutateProject { _ -> shot.put("duration", roundTwo(clamped.toDouble())) }
+        showToast("Shot fit to ${String.format(Locale.US, "%.1fs", clamped)}")
+    }
+
+    fun previewAnimQueueFromStart() {
+        val start = ProjectEngine.getShotStartTime(proj, activeShotIdx)
+        seekTo(start)
+        if (!isPlaying) togglePlay()
+    }
+
+    fun seekToAnimBeat(idx: Int) {
+        val inst = curInst() ?: return
+        val b = inst.optJSONArray("beats")?.optJSONObject(idx) ?: return
+        val start = ProjectEngine.getShotStartTime(proj, activeShotIdx)
+        val at = b.optDouble("at", 0.0).toFloat()
+        seekTo(start + at + 0.02f)
     }
 
     fun applyArchetype(archKey: String) {

@@ -380,16 +380,20 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                                         strokeWidth = 2f
                                     )
                                 }
-                                // Amber diamond markers for actor acting beats[]
+                                // Amber diamond markers for actor acting beats[] / animation queue
                                 val cast = sh.optJSONArray("cast")
                                 if (cast != null) {
                                     for (ci in 0 until cast.length()) {
                                         val beats = cast.optJSONObject(ci)?.optJSONArray("beats") ?: continue
                                         for (bi in 0 until beats.length()) {
                                             val bt = beats.optJSONObject(bi) ?: continue
-                                            val tFrac = bt.optDouble("t", -1.0).toFloat()
-                                            if (tFrac in 0f..1f) {
-                                                val gx = ((acc + tFrac * dur) / total).coerceIn(0f, 1f) * size.width
+                                            val beatSec = when {
+                                                bt.has("at") -> bt.optDouble("at", -1.0).toFloat()
+                                                bt.has("t") -> bt.optDouble("t", -1.0).toFloat() * dur
+                                                else -> -1f
+                                            }
+                                            if (beatSec in 0f..dur) {
+                                                val gx = ((acc + beatSec) / total).coerceIn(0f, 1f) * size.width
                                                 val r = if (isCur) 5.2f else 3.8f
                                                 val cy = midY - 10f
                                                 dPath.reset()
@@ -600,9 +604,9 @@ private fun InspectorPane(
                     Text(
                         tab.label,
                         color = if (active) KmColors.Accent else KmColors.Muted,
-                        fontSize = 10.5.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(vertical = 8.dp),
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp),
                         maxLines = 1
                     )
                     Box(Modifier.fillMaxWidth().height(2.dp).background(if (active) KmColors.Accent else Color.Transparent))
@@ -613,6 +617,7 @@ private fun InspectorPane(
             when (vm.activeTab) {
                 InspectorTab.SCENE -> SceneInspectorTab(vm, onPickBgImage)
                 InspectorTab.RIG -> RigInspectorTab(vm)
+                InspectorTab.ANIM -> AnimationInspectorTab(vm)
                 InspectorTab.AUDIO -> AudioInspectorTab(vm, onPickVoiceover, onRequestMic)
                 InspectorTab.JSON -> JsonInspectorTab(vm, onPickJson)
                 InspectorTab.EXPORT -> ExportInspectorTab(vm, onPickWatermark)

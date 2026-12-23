@@ -139,20 +139,49 @@ object CharacterRenderer {
         var activeEase = "ease_in_out"
         var beatTears = inst.optBoolean("tears", false)
         var beatSweat = inst.optBoolean("sweat", false)
+        var beatHandProp: String? = null
+        var beatSpPose: String? = null
+        var beatColorTint = ""
+        var beatFlipFacing = false
 
         val beats = inst.optJSONArray("beats")
         val hasBeats = beats != null && beats.length() > 0
-        if (beats != null) {
-            for (i in 0 until beats.length()) {
-                val b = beats.optJSONObject(i) ?: continue
+        if (beats != null && beats.length() > 0) {
+            val sortedBeats = ArrayList<JSONObject>(beats.length())
+            for (i in 0 until beats.length()) beats.optJSONObject(i)?.let { sortedBeats.add(it) }
+            sortedBeats.sortBy { it.optDouble("at", 0.0) }
+            for (b in sortedBeats) {
                 val at = b.optDouble("at", 0.0).toFloat()
                 if (localT >= at) {
                     prevM = curM; prevE = curE
-                    b.optString("motion").takeIf { it.isNotBlank() }?.let { curM = getMot(it) }
+                    val nextMotId = b.optString("motion")
+                    val motChanged = nextMotId.isNotBlank()
+                    if (motChanged) {
+                        curM = getMot(nextMotId)
+                        if (!b.has("posture")) posture = curM.optString("posture", "stand")
+                        if (!b.has("hand_pose")) handPose = curM.optString("hand_pose", "open")
+                        if (!b.has("walk_mode")) {
+                            val wm = curM.optString("walk_mode")
+                            if (wm.isNotBlank()) walkMode = wm
+                        }
+                        if (!b.has("special_pose")) {
+                            beatSpPose = if (curM.has("special_pose")) curM.optString("special_pose") else ""
+                        }
+                        if (curM.optBoolean("tears", false)) beatTears = true
+                        if (curM.optBoolean("sweat", false)) beatSweat = true
+                        curM.optString("color_tint").takeIf { it.isNotBlank() }?.let { beatColorTint = it }
+                        if (curM.optBoolean("flip_facing", false)) beatFlipFacing = true
+                        curM.optString("vfx").takeIf { it.isNotBlank() }?.let { curVfx = it }
+                        curM.optString("expression").takeIf { it.isNotBlank() && !b.has("expression") }?.let { curE = getEx(it) }
+                    }
+                    if (b.has("special_pose")) beatSpPose = b.optString("special_pose")
+                    b.optString("color_tint").takeIf { it.isNotBlank() }?.let { beatColorTint = it }
+                    if (b.optBoolean("flip_facing", false)) beatFlipFacing = true
                     b.optString("expression").takeIf { it.isNotBlank() }?.let { curE = getEx(it) }
                     b.optString("view").takeIf { it.isNotBlank() }?.let { view = it }
                     if (b.has("talking")) talking = b.optBoolean("talking", talking)
                     b.optString("hand_pose").takeIf { it.isNotBlank() }?.let { handPose = it }
+                    if (b.has("hand_prop")) beatHandProp = b.optString("hand_prop")
                     b.optString("vfx").takeIf { it.isNotBlank() }?.let { curVfx = it }
                     if (b.has("look_at")) lookAt = b.optString("look_at")
                     b.optString("posture").takeIf { it.isNotBlank() }?.let { posture = it }
@@ -202,7 +231,7 @@ object CharacterRenderer {
         val hatStyle = rig.optString("hat")
         val mustacheKind = rig.optString("mustacheStyle").ifBlank { rig.optString("mustache") }
         val eyewearKind = rig.optString("eyewear")
-        val handPropKind = inst.optString("hand_prop_override").ifBlank { rig.optString("hand_prop") }
+        val handPropKind = beatHandProp ?: inst.optString("hand_prop_override").ifBlank { rig.optString("hand_prop") }
         val condition = inst.optString("condition")
         val customHair = rig.optJSONArray("customHair")
         val hasCustomHair = customHair != null && customHair.length() > 0
@@ -348,6 +377,7 @@ object CharacterRenderer {
         val walkRoll = if (isFrontBackWalk) cos(walkPhase) * 0.032f else 0f
 
         var facing = if (inst.optInt("facing", 1) < 0) -1f else 1f
+        if (beatFlipFacing) facing = -facing
         if (isWalking && inst.optBoolean("autoFace", true) && abs(endX - startX) > 0.02f && !isFront && !isBack) {
             facing = if (endX >= startX) 1f else -1f
         }
@@ -393,7 +423,7 @@ object CharacterRenderer {
         val shiver = mot.optDouble("shiver", 0.0).toFloat()
         val shiv = if (shiver > 0f) sin(localT * 42f) * shiver * 0.8f else 0f
 
-        val spPose = inst.optString("special_pose")
+        val spPose = beatSpPose ?: inst.optString("special_pose")
         val hipShiftY = when {
             spPose == "curled_fetal" -> 64f
             spPose == "crawling_floor" -> 76f
@@ -431,7 +461,7 @@ object CharacterRenderer {
             "lounging_recline" -> canvas.rotate(-22f)
             "peeking_corner" -> canvas.rotate(12f)
         }
-        val bodyRot = inst.optDouble("body_rot", 0.0).toFloat()
+        val bodyRot = inst.optDouble("body_rot", 0.0).toFloat() + mot.optDouble("body_rot", 0.0).toFloat()
         if (bodyRot != 0f) canvas.rotate(bodyRot)
 
         // Deterministic blink seed per actor
@@ -1137,6 +1167,21 @@ object CharacterRenderer {
         }
 
         canvas.restore() // torso
+
+        // Pulsing color aura / tint overlay (e.g. "Angry body animation with color")
+        if (beatColorTint.isNotBlank() && !isSil) {
+            val tintCol = ProjectEngine.parseColorSafe(beatColorTint, Color.parseColor("#EF4444"))
+            val pulse = 0.24f + 0.14f * abs(sin(localT * 7.5f))
+            val aura = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    0f, -150f, 130f,
+                    intArrayOf(alphaColor(tintCol, pulse), alphaColor(tintCol, pulse * 0.45f), Color.TRANSPARENT),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawCircle(0f, -150f, 135f, aura)
+        }
 
         // Selection gizmo
         if (isSelected) {
