@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,8 +31,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -126,6 +129,10 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
     val studioIconById: Map<String, Pair<String, String>> = remember(studioItems) {
         studioItems.associate { it.optString("id") to (it.optString("icon", "🎬") to it.optString("category", "")) }
     }
+    val studioById: Map<String, JSONObject> = remember(studioItems) {
+        studioItems.associateBy { it.optString("id") }
+    }
+    val haptics = LocalHapticFeedback.current
 
     val shotStart = ProjectEngine.getShotStartTime(vm.proj, vm.activeShotIdx)
     val shotDur = shot.optDouble("duration", 4.0).toFloat().coerceAtLeast(0.5f)
@@ -135,6 +142,37 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
     var draggingIdx by remember { mutableIntStateOf(-1) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var avgRowHeightPx by remember { mutableFloatStateOf(128f) }
+    var comboName by remember { mutableStateOf("") }
+
+    fun triggerPrefixedKey(key: String) {
+        when {
+            key.startsWith("sa:") -> {
+                val item = studioById[key.removePrefix("sa:")] ?: return
+                if (vm.animQueueMode) vm.enqueueStudioAnimation(item) else vm.applyStudioAnimation(item)
+            }
+            key.startsWith("pb:") -> {
+                val ak = key.removePrefix("pb:")
+                if (vm.animQueueMode) vm.enqueuePrebuiltAnimation(ak) else vm.applyPrebuiltAction(ak)
+            }
+            key.startsWith("pp:") -> {
+                val pk = key.removePrefix("pp:")
+                if (vm.animQueueMode) vm.enqueuePosePreset(pk) else vm.applyPosePreset(pk)
+            }
+        }
+    }
+
+    fun labelForPrefixedKey(key: String): String = when {
+        key.startsWith("sa:") -> {
+            val it = studioById[key.removePrefix("sa:")]
+            "${it?.optString("icon", "🎬") ?: "🎬"} ${it?.optString("name", key.removePrefix("sa:")) ?: key}"
+        }
+        key.startsWith("pb:") -> {
+            val k = key.removePrefix("pb:")
+            "${EXTRA_PREBUILT_ICONS[k] ?: "🎬"} ${prettyAnimLabel(k)}"
+        }
+        key.startsWith("pp:") -> "🧍 ${prettyAnimLabel(key.removePrefix("pp:"))}"
+        else -> key
+    }
 
     Column(
         modifier = Modifier
@@ -162,8 +200,10 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                         val c = cast.optJSONObject(i) ?: continue
                         val sel = i == vm.activeInstIdx
                         val qCnt = c.optJSONArray("beats")?.length() ?: 0
+                        val lockTag = if (c.optBoolean("locked", false)) " 🔒" else ""
+                        val hideTag = if (c.optBoolean("hidden", false)) " ◌" else ""
                         KmButton(
-                            text = if (qCnt > 0) "${c.optString("actor")} ($qCnt)" else c.optString("actor"),
+                            text = "${c.optString("actor")}$lockTag$hideTag${if (qCnt > 0) " ($qCnt)" else ""}",
                             onClick = { vm.activeInstIdx = i; expandedIdx = -1 },
                             active = sel
                         )
@@ -190,6 +230,69 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                     }
                 }
             ) {
+                // Queue tools: Copy Q / Paste Q / Reverse / Save Combo
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    KmButton("Copy Q", { vm.copyAnimQueue() })
+                    KmButton("Paste Q", { vm.pasteAnimQueue() }, teal = vm.copiedQueueJson != null)
+                    KmButton("⇄ Rev", { vm.reverseAnimQueue() })
+                    KmButton("+ Current", { vm.addBeatNow() })
+                    if (beatCount > 0) {
+                        KmButton("Clear", { vm.clearAnimQueue(); expandedIdx = -1 }, danger = true)
+                    }
+                }
+
+                if (beatCount > 0) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        KmTextField("", comboName, { comboName = it }, modifier = Modifier.weight(1f))
+                        KmButton("★ Save Combo", {
+                            vm.saveCurrentQueueAsCombo(comboName)
+                            comboName = ""
+                        }, active = true)
+                    }
+                }
+
+                if (vm.savedCombos.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("Saved Combos (${vm.savedCombos.size})", color = KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            vm.savedCombos.forEach { cmb ->
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFF1E293B))
+                                        .border(1.dp, KmColors.Border, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 5.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        "${cmb.name} (${cmb.count}·${fmtSecBadge(cmb.totalSec.toDouble())})",
+                                        color = Color(0xFFE2E8F0),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.clickable { vm.applySavedCombo(cmb) }
+                                    )
+                                    Text(
+                                        "×",
+                                        color = Color(0xFFFCA5A5),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clickable { vm.deleteSavedCombo(cmb.id) }.padding(horizontal = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (beatCount == 0) {
                     Box(
                         modifier = Modifier
@@ -226,14 +329,15 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                 val col = categoryColor(cat)
                                 val hold = b.optDouble("hold", 1.6).toFloat().coerceAtLeast(0.3f)
                                 val wFrac = (hold / stripTotal).coerceAtLeast(0.04f)
+                                val isLooping = vm.loopBeatIdx == i
                                 Box(
                                     modifier = Modifier
                                         .weight(wFrac)
                                         .fillMaxHeight()
                                         .padding(1.dp)
                                         .clip(RoundedCornerShape(4.dp))
-                                        .background(col.copy(alpha = 0.28f))
-                                        .border(1.dp, col.copy(alpha = 0.78f), RoundedCornerShape(4.dp))
+                                        .background(col.copy(alpha = if (isLooping) 0.55f else 0.28f))
+                                        .border(if (isLooping) 1.5.dp else 1.dp, if (isLooping) Color.White else col.copy(alpha = 0.78f), RoundedCornerShape(4.dp))
                                         .clickable { vm.seekToAnimBeat(i) },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -270,10 +374,6 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                             fontSize = 9.5.sp,
                             fontFamily = FontFamily.Monospace
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            KmButton("+ Current", { vm.addBeatNow() })
-                            KmButton("Clear", { vm.clearAnimQueue(); expandedIdx = -1 }, danger = true)
-                        }
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -292,6 +392,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                             val isDraggingThis = draggingIdx == i
                             val isActiveNow = localPlayT >= at && localPlayT < (at + hold - 0.01f)
                             val isExpanded = expandedIdx == i
+                            val isLoopingStep = vm.loopBeatIdx == i
 
                             Column(
                                 modifier = Modifier
@@ -313,14 +414,16 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                     .background(
                                         when {
                                             isDraggingThis -> Color(0xFF283548)
+                                            isLoopingStep -> Color(0xFF172554)
                                             isActiveNow -> KmColors.AmberBg
                                             else -> KmColors.InputBg
                                         }
                                     )
                                     .border(
-                                        width = if (isDraggingThis || isActiveNow) 1.5.dp else 1.dp,
+                                        width = if (isDraggingThis || isActiveNow || isLoopingStep) 1.5.dp else 1.dp,
                                         color = when {
                                             isDraggingThis -> KmColors.Accent
+                                            isLoopingStep -> Color(0xFF38BDF8)
                                             isActiveNow -> KmColors.Accent.copy(alpha = 0.85f)
                                             else -> KmColors.Border
                                         },
@@ -332,7 +435,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -343,6 +446,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                                     onDragStart = {
                                                         draggingIdx = i
                                                         dragOffsetY = 0f
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     },
                                                     onDragEnd = {
                                                         draggingIdx = -1
@@ -360,11 +464,13 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                                         if (dragOffsetY > threshold && draggingIdx < beatCount - 1) {
                                                             val nextIdx = draggingIdx + 1
                                                             vm.moveAnimBeat(draggingIdx, nextIdx)
+                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                             draggingIdx = nextIdx
                                                             dragOffsetY -= threshold
                                                         } else if (dragOffsetY < -threshold && draggingIdx > 0) {
                                                             val prevIdx = draggingIdx - 1
                                                             vm.moveAnimBeat(draggingIdx, prevIdx)
+                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                             draggingIdx = prevIdx
                                                             dragOffsetY += threshold
                                                         }
@@ -401,8 +507,9 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                         }
                                     }
 
-                                    KmButton("▲", { vm.moveAnimBeat(i, i - 1) })
-                                    KmButton("▼", { vm.moveAnimBeat(i, i + 1) })
+                                    KmButton("↻", { vm.toggleLoopBeat(i) }, teal = isLoopingStep)
+                                    KmButton("▲", { vm.moveAnimBeat(i, i - 1); haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) })
+                                    KmButton("▼", { vm.moveAnimBeat(i, i + 1); haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) })
                                     KmButton("×", {
                                         vm.removeAnimBeat(i)
                                         if (expandedIdx == i) expandedIdx = -1
@@ -469,6 +576,34 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                 )
             }
         ) {
+            // Favorites & Recent 1-tap strip
+            if (vm.favoriteAnims.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("★ Favorites", color = Color(0xFFFDE68A), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        vm.favoriteAnims.sorted().forEach { favKey ->
+                            KmButton(labelForPrefixedKey(favKey), { triggerPrefixedKey(favKey) }, active = true)
+                        }
+                    }
+                }
+            }
+            if (vm.recentAnims.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Recent", color = KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        vm.recentAnims.forEach { recKey ->
+                            KmButton(labelForPrefixedKey(recKey), { triggerPrefixedKey(recKey) }, teal = true)
+                        }
+                    }
+                }
+            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 KmButton(
                     "+ Queue (Chain)",
@@ -514,6 +649,9 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                     iconFor = { "🧍" },
                     durBadgeFor = { fmtSecBadge(vm.animDefaultHoldSec.toDouble()) },
                     queueMode = vm.animQueueMode,
+                    favPrefix = "pp:",
+                    favorites = vm.favoriteAnims,
+                    onToggleFav = { vm.toggleFavoriteAnim(it) },
                     onReplace = { vm.applyPosePreset(it) },
                     onQueue = { vm.enqueuePosePreset(it) }
                 )
@@ -532,6 +670,9 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                     iconFor = { EXTRA_PREBUILT_ICONS[it] ?: "🎬" },
                     durBadgeFor = { fmtSecBadge(vm.animDefaultHoldSec.toDouble()) },
                     queueMode = vm.animQueueMode,
+                    favPrefix = "pb:",
+                    favorites = vm.favoriteAnims,
+                    onToggleFav = { vm.toggleFavoriteAnim(it) },
                     onReplace = { vm.applyPrebuiltAction(it) },
                     onQueue = { vm.enqueuePrebuiltAnimation(it) }
                 )
@@ -556,6 +697,9 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                         rows.forEach { pair ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 pair.forEach { item ->
+                                    val id = item.optString("id")
+                                    val favKey = "sa:$id"
+                                    val isFav = favKey in vm.favoriteAnims
                                     val cat = item.optString("category")
                                     val col = categoryColor(cat)
                                     val dur = item.optDouble("duration", 2.0)
@@ -566,7 +710,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                             .weight(1f)
                                             .clip(RoundedCornerShape(7.dp))
                                             .background(KmColors.InputBg)
-                                            .border(1.dp, KmColors.Border, RoundedCornerShape(7.dp))
+                                            .border(1.dp, if (isFav) Color(0x88F59E0B) else KmColors.Border, RoundedCornerShape(7.dp))
                                             .clickable {
                                                 if (vm.animQueueMode) vm.enqueueStudioAnimation(item)
                                                 else vm.applyStudioAnimation(item)
@@ -579,7 +723,15 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(item.optString("icon", "🎬"), fontSize = 13.sp)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Text(item.optString("icon", "🎬"), fontSize = 13.sp)
+                                                Text(
+                                                    if (isFav) "★" else "☆",
+                                                    color = if (isFav) Color(0xFFFDE047) else Color(0xFF64748B),
+                                                    fontSize = 12.sp,
+                                                    modifier = Modifier.clickable { vm.toggleFavoriteAnim(favKey) }.padding(horizontal = 2.dp)
+                                                )
+                                            }
                                             Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 if (isNew) {
                                                     Text(
@@ -640,6 +792,9 @@ private fun RenderKeyGrid(
     iconFor: (String) -> String,
     durBadgeFor: (String) -> String,
     queueMode: Boolean,
+    favPrefix: String,
+    favorites: Set<String>,
+    onToggleFav: (String) -> Unit,
     onReplace: (String) -> Unit,
     onQueue: (String) -> Unit
 ) {
@@ -653,18 +808,28 @@ private fun RenderKeyGrid(
         rows.forEach { pair ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 pair.forEach { key ->
+                    val favKey = "$favPrefix$key"
+                    val isFav = favKey in favorites
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(7.dp))
                             .background(KmColors.InputBg)
-                            .border(1.dp, KmColors.Border, RoundedCornerShape(7.dp))
+                            .border(1.dp, if (isFav) Color(0x88F59E0B) else KmColors.Border, RoundedCornerShape(7.dp))
                             .clickable { if (queueMode) onQueue(key) else onReplace(key) }
                             .padding(7.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(iconFor(key), fontSize = 13.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(iconFor(key), fontSize = 13.sp)
+                                Text(
+                                    if (isFav) "★" else "☆",
+                                    color = if (isFav) Color(0xFFFDE047) else Color(0xFF64748B),
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.clickable { onToggleFav(favKey) }.padding(horizontal = 2.dp)
+                                )
+                            }
                             Text(durBadgeFor(key), color = Color(0xFFFDE68A), fontSize = 8.5.sp, fontFamily = FontFamily.Monospace)
                         }
                         Text(

@@ -1,22 +1,23 @@
 # KathaMotion Native — 100% Pure Kotlin + Jetpack Compose Android App
 
-A **zero-WebView**, 100% native Android implementation of **KathaMotion Studio** (`com.kathamotion.studio.nativeapp`, `v2.0.0-native`, Android 7.0–15+, `minSdk 24`, `targetSdk 35`).
+A **zero-WebView**, 100% native Android implementation of **KathaMotion Studio** (`com.kathamotion.studio.nativeapp`, `v3.3.0-native`, `versionCode 13`, Android 7.0–15+, `minSdk 24`, `targetSdk 35`).
 
-## Architecture (5,133 lines of Pure Kotlin)
+## Architecture
 | Module | Responsibility |
 |---|---|
 | `theme/Theme.kt` | Exact KathaMotion dark palette (`#090c12`, `#111622`, `#171f30`, `#f59e0b`, `#38bdf8`) |
-| `data/ProjectEngine.kt` | Exact `demo_project.json`, `prompts.json`, `libraries.json` (44 SFX, 25 BGM, 16 Ambience, 18 Expressions, 22 Poses, 6 Weather, 7 Cinema Looks, 6 Voices), JSON Auto-Fixer, Scoped Merge (`Master`/`Scene`/`Rig`/`Audio`/`Shots`), `+ Merge`, Reference Validator, Script → Shots generator, Undo/Redo, SRT exporter, and file-backed Projects Library & Vault (no 5 MB limit) |
-| `render/StudioRenderer.kt` | Native Android `Canvas`/`Paint` 2D engine with SVG `path` parser (`M/L/H/V/Q/C/Z`), all 12 primitives, static BG bitmap caching, 15 camera shot types, zoom curves, `cam_feel`, parallax, Dutch tilt, articulated rigs (`front`/`three_quarter`/`side`/`back`, morphs, custom hair/backHair/face/outfit/attachments, blinking, lip-sync, acting `beats[]`, rim light), world extras, grades, practical/light events, FX, story inserts, bubbles, comic SFX, title cards, karaoke subtitles, safe guides, gizmos & cast turnaround sheet |
-| `audio/NativeAudioSynth.kt` | Native `AudioTrack` PCM synthesizer (7 BGM instruments + tabla/soft_pulse/heartbeat percussion, filtered-noise ambience, multi-layer SFX), 4-channel mixer + live VU meter, auto-duck, Android `TextToSpeech`, `MediaRecorder` per-shot mic capture & MP3/WAV voiceover player |
-| `export/NativeVideoExporter.kt` | Deterministic frame-by-frame **`MediaCodec` H.264 + `MediaMuxer` MP4 encoder** (zero dropped frames, saves to `Downloads/KathaMotion/`), Storyboard PNG contact sheet & `.SRT` exporter |
-| `ui/StudioScreen.kt` | Adaptive landscape/portrait Compose UI matching the web studio: Topbar (Simple/Pro pill), Stage Toolbar + Floating Actor Quick Bar, draggable Canvas, Transport bar, 5-tab Inspector, Bottom Shot Timeline with real thumbnails & top Toast pill |
-| `ui/InspectorTabs.kt` | Full Scene, Rig (with Pro joint sliders & `beats[]`), Audio (libraries + mixer + mic + TTS), AI/JSON (6-step wizard + scope chips + Auto-Fix), and Export (native MP4) tabs |
-| `ui/Modals.kt` | Projects Library, Unified Vault, Visual Storyboard Grid, Script → Shots, Cast Turnaround Sheet, Master Prompt Builder & Controls Help |
+| `data/ProjectEngine.kt` | `demo_project.json`, `prompts.json`, `libraries.json`, `studio_animations.json` (112 studio + 72 prebuilt + 22 poses = 206 animations), JSON Auto-Fixer, Scoped Merge, Reference Validator, Script → Shots, Undo/Redo, SRT exporter, Projects Library, Vault, and 5-slot manual Restore Checkpoints |
+| `render/StudioRenderer.kt` / `CharacterRenderer.kt` / `CharacterLimbs.kt` | Native Android `Canvas`/`Paint` 2D engine with SVG paths, BG bitmap cache, 15 camera shots, 4-view explicit arm solvers, onion-skin previous-shot ghost, teal/amber smart alignment guides, `9:16` Shorts/Reels/TikTok social safe-zone overlay, hidden-actor skip, atmospheric FX, dust puffs, and karaoke subtitles |
+| `audio/NativeAudioSynth.kt` / `OfflineAudioMixer.kt` | Native `AudioTrack` PCM synth, multi-engine `TextToSpeech` with voice search/favorites/pitch/rate & live lip-sync, mic capture, MP3/WAV voiceover, and offline AAC-LC audio mixer |
+| `export/NativeVideoExporter.kt` | Deterministic frame-by-frame **`MediaCodec` H.264 + AAC-LC `MediaMuxer` MP4 encoder** with burn-in subtitles, `Shorts 9:16` preset, `FileProvider` sharing, Storyboard PNG & `.SRT` |
+| `ui/StudioScreen.kt` | Adaptive Compose UI with `Saved` auto-save dot, `🔍` Quick Search, draggable `S/M/L` split divider, floating actor quick bar (`Copy Pose`/`Paste`/`Z↓`/`Z↑`/`Dup`/`🔒`/`👁`/`Anim →`), transport (`-1f`/`+1f`/`Loop`/`Onion`/`Safe`/`Tracks`/`-0.5s`/`+0.5s`), inline `CAP` editor, `+ Cont` shot button, and expandable Multi-Track Timeline Drawer |
+| `ui/InspectorTabs.kt` | `LocalSliderUndo` drag batching (1 snapshot per drag), Scene continuity (`Light→All`, `Cam Feel→All`, `Match Prev`), Rig lock/hide toggles, Audio, AI/JSON, and Export tabs |
+| `ui/AnimationTab.kt` | Dedicated `Anim` tab with `★` Favorites & Recent strip, Copy/Paste/Reverse queue, Saved Combos, step loop (`↻`), and haptic `⋮⋮` drag reordering |
+| `ui/Modals.kt` | Projects & 5-Slot Checkpoints, Unified Vault, Storyboard Grid, Script → Shots, Cast Turnaround Sheet, Master Prompt Builder, Controls Help & **`QuickSearchModal` command palette** |
 
-## Current Parity Notes (Transparent Status)
-- **Complete & Native:** Full UI shell, Simple/Pro mode, all 5 tabs, 7 modals, all 144 extracted library presets, full JSON brain (Auto-Fix, Scoped Merge, `+ Merge`, Validator), Undo/Redo, SVG-path custom character & scene rendering, camera/FX/subtitles, PCM audio synth, mic/TTS/voiceover, and hardware `MediaCodec` H.264 MP4 export.
-- **Audio muxing & long-tail presets:** Video export encodes crisp H.264 video frames directly (AAC audio muxing into the MP4 container and porting every one of the 46 hardcoded legacy outfit / 37 hairstyle drawings beyond custom SVG shapes are queued for the next phase). The WebView wrapper APK (`releases/KathaMotion-Studio-v1.0.0.apk`) remains available alongside this native app (`com.kathamotion.studio`) so both install side-by-side!
+## Current Status
+- **100% Native & Zero WebView** — side-by-side install with `com.kathamotion.studio` (`releases/KathaMotion-Studio-v1.0.0.apk`).
+- **Verification note:** Verified with `gradle assembleDebug`, `apksigner`, `aapt2`, SHA-256, 0-WebView checks, and headless-Chrome visual previews (not run on a physical Android device or emulator).
 
 ## Build Locally
 ```bash

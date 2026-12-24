@@ -222,7 +222,11 @@ class StudioRenderer {
         fastPreview: Boolean,
         suppressOverlays: Boolean,
         freezeSelectedAtStart: Boolean = false,
-        lipSyncLevel: Float? = null
+        lipSyncLevel: Float? = null,
+        showOnionSkin: Boolean = false,
+        showSafeZones: Boolean = false,
+        snapGuideX: Float? = null,
+        snapGuideY: Float? = null
     ) {
         val timing = ProjectEngine.getShotAtTime(proj, playTime) ?: return
         val shot = timing.shot
@@ -296,11 +300,6 @@ class StudioRenderer {
         canvas.scale(cam.zoom, cam.zoom)
         canvas.translate(-cam.targetX, -cam.targetY)
 
-        val cast = shot.optJSONArray("cast") ?: JSONArray()
-        val sortedCast = (0 until cast.length()).mapNotNull { idx ->
-            cast.optJSONObject(idx)?.let { idx to it }
-        }.sortedBy { it.second.optDouble("z", 0.0) }
-
         val rimColor = ProjectEngine.parseColorSafe(
             shot.optString("rim_color").ifBlank { pal.optString("rimCool", "#7DD3FC") },
             Color.parseColor("#7DD3FC")
@@ -308,7 +307,35 @@ class StudioRenderer {
         val rimSide = shot.optString("rim_side", "right")
         val wind = shot.optDouble("wind", 0.6).toFloat()
 
+        // Previous-shot onion skin ghost for smooth blocking continuity across cuts
+        if (showOnionSkin && !suppressOverlays && timing.index > 0) {
+            val prevShot = proj.optJSONArray("shots")?.optJSONObject(timing.index - 1)
+            val prevCast = prevShot?.optJSONArray("cast")
+            if (prevShot != null && prevCast != null && prevCast.length() > 0) {
+                val prevDur = max(0.5f, prevShot.optDouble("duration", 4.0).toFloat())
+                val oLayer = canvas.saveLayerAlpha(null, 58)
+                for (pi in 0 until prevCast.length()) {
+                    val pInst = prevCast.optJSONObject(pi) ?: continue
+                    if (pInst.optBoolean("hidden", false)) continue
+                    drawActorInstance(
+                        canvas, wf, hf, sx, sy, proj, prevShot, pInst,
+                        prevDur, 1f, rimColor, rimSide, 0f,
+                        isSelected = false,
+                        freezeAtStart = false,
+                        lipSyncLevel = 0f
+                    )
+                }
+                canvas.restoreToCount(oLayer)
+            }
+        }
+
+        val cast = shot.optJSONArray("cast") ?: JSONArray()
+        val sortedCast = (0 until cast.length()).mapNotNull { idx ->
+            cast.optJSONObject(idx)?.let { idx to it }
+        }.sortedBy { it.second.optDouble("z", 0.0) }
+
         sortedCast.forEach { (origIdx, inst) ->
+            if (inst.optBoolean("hidden", false)) return@forEach
             val isSel = !isPlaying && !suppressOverlays && showGizmos && timing.index == activeShotIdx && origIdx == selectedInstIdx
             val isFrozen = freezeSelectedAtStart && timing.index == activeShotIdx && origIdx == selectedInstIdx
             drawWalkDustPuffs(canvas, wf, hf, sx, sy, inst, localT, prog, isFrozen)
@@ -425,8 +452,11 @@ class StudioRenderer {
             }
         }
 
-        // Editor gizmos & safe-zone guides (never baked into thumbnails or MP4 export!)
+        // Editor gizmos, snap alignment lines & safe-zone guides (never baked into thumbnails or MP4 export!)
         if (!suppressOverlays) {
+            if (snapGuideX != null || snapGuideY != null) {
+                drawSnapGuides(canvas, wf, hf, snapGuideX, snapGuideY)
+            }
             if (!isPlaying && timing.index == activeShotIdx) {
                 drawWalkPathArrow(canvas, wf, hf, shot, selectedInstIdx, showGizmos)
             }
@@ -434,6 +464,7 @@ class StudioRenderer {
                 drawCamBoxGizmo(canvas, wf, hf, shot)
             }
             if (showGuides) drawSafeGuides(canvas, wf, hf)
+            if (showSafeZones) drawSocialSafeZones(canvas, wf, hf)
         }
     }
 
@@ -1348,6 +1379,7 @@ class StudioRenderer {
         var bestDist = 0.14f
         for (i in 0 until cast.length()) {
             val c = cast.optJSONObject(i) ?: continue
+            if (c.optBoolean("hidden", false)) continue
             val ax = c.optDouble("x", 0.5).toFloat()
             val ay = c.optDouble("y", 0.83).toFloat() - 0.18f
             val d = kotlin.math.hypot((normX - ax).toDouble(), ((normY - ay) * 0.6).toDouble()).toFloat()
@@ -1498,6 +1530,70 @@ class StudioRenderer {
         canvas.drawLine(0f, hf * 2f / 3f, wf, hf * 2f / 3f, p)
         p.color = Color.argb(120, 245, 158, 11)
         canvas.drawRect(wf * 0.08f, hf * 0.08f, wf * 0.92f, hf * 0.92f, p)
+    }
+
+    private fun drawSnapGuides(canvas: Canvas, wf: Float, hf: Float, snapX: Float?, snapY: Float?) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = max(1.8f, wf / 360f)
+            pathEffect = DashPathEffect(floatArrayOf(10f, 6f), 0f)
+        }
+        if (snapX != null) {
+            val px = snapX * wf
+            p.color = Color.argb(220, 45, 212, 191) // bright teal vertical center/thirds line
+            canvas.drawLine(px, 0f, px, hf, p)
+        }
+        if (snapY != null) {
+            val py = snapY * hf
+            p.color = Color.argb(220, 245, 158, 11) // warm amber horizontal ground-Y snap line
+            canvas.drawLine(0f, py, wf, py, p)
+        }
+    }
+
+    private fun drawSocialSafeZones(canvas: Canvas, wf: Float, hf: Float) {
+        val isVert = hf > wf
+        val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.argb(68, 239, 68, 68)
+        }
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = max(1.5f, wf / 420f)
+            color = Color.argb(185, 248, 113, 113)
+            pathEffect = DashPathEffect(floatArrayOf(9f, 5f), 0f)
+        }
+        val labelP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(215, 254, 202, 202)
+            textSize = max(10f, min(wf, hf) * 0.032f)
+            isFakeBoldText = true
+            textAlign = Paint.Align.CENTER
+        }
+        if (isVert) {
+            // Shorts / Reels / TikTok safe-zone margins
+            val topH = hf * 0.11f
+            val botH = hf * 0.22f
+            val railW = wf * 0.16f
+            val railTop = hf * 0.36f
+            val railBot = hf - botH
+            canvas.drawRect(0f, 0f, wf, topH, shade)
+            canvas.drawRect(0f, hf - botH, wf, hf, shade)
+            canvas.drawRect(wf - railW, railTop, wf, railBot, shade)
+            canvas.drawRect(wf * 0.05f, topH, wf - railW, hf - botH, stroke)
+            canvas.drawText("TOP UI", wf * 0.5f, topH * 0.62f, labelP)
+            canvas.drawText("CAPTION / TITLE ZONE", wf * 0.5f, hf - botH * 0.45f, labelP)
+            canvas.save()
+            canvas.rotate(-90f, wf - railW * 0.5f, (railTop + railBot) * 0.5f)
+            canvas.drawText("LIKE / SHARE", wf - railW * 0.5f, (railTop + railBot) * 0.5f + labelP.textSize * 0.35f, labelP)
+            canvas.restore()
+        } else {
+            // 16:9 YouTube title / end-card / subtitle cover margin
+            val botH = hf * 0.14f
+            val sideM = wf * 0.05f
+            val topM = hf * 0.05f
+            canvas.drawRect(0f, hf - botH, wf, hf, shade)
+            canvas.drawRect(sideM, topM, wf - sideM, hf - botH, stroke)
+            canvas.drawText("CAPTION / PLAYER SCRUBBER ZONE", wf * 0.5f, hf - botH * 0.38f, labelP)
+        }
     }
 
     fun renderCastTurnaround(proj: JSONObject, actorId: String, w: Int = 540, h: Int = 220): Bitmap {

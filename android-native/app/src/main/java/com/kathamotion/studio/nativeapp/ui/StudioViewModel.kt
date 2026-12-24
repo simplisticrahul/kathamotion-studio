@@ -11,6 +11,7 @@ import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -21,6 +22,7 @@ import com.kathamotion.studio.nativeapp.audio.OfflineAudioMixer
 import com.kathamotion.studio.nativeapp.audio.TtsEngineInfo
 import com.kathamotion.studio.nativeapp.audio.TtsVoiceInfo
 import com.kathamotion.studio.nativeapp.data.ProjectEngine
+import com.kathamotion.studio.nativeapp.data.SavedCheckpoint
 import com.kathamotion.studio.nativeapp.data.SavedProjectItem
 import com.kathamotion.studio.nativeapp.data.VaultItem
 import com.kathamotion.studio.nativeapp.export.NativeVideoExporter
@@ -43,12 +45,21 @@ enum class InspectorTab(val label: String) {
 }
 
 enum class StudioModal {
-    NONE, PROJECTS, VAULT, STORYBOARD, SCRIPT_GEN, CAST_SHEET, PROMPT_BUILDER, SHORTCUTS
+    NONE, PROJECTS, VAULT, STORYBOARD, SCRIPT_GEN, CAST_SHEET, PROMPT_BUILDER, SHORTCUTS, QUICK_SEARCH
 }
+
+data class SavedAnimCombo(
+    val id: String,
+    val name: String,
+    val stepsJson: String,
+    val count: Int,
+    val totalSec: Float
+)
 
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
 
     private val ctx: Context = application.applicationContext
+    private val uxPrefs = ctx.getSharedPreferences("km_ux_prefs", Context.MODE_PRIVATE)
     val renderer = StudioRenderer()
     val audio = NativeAudioSynth(ctx)
 
@@ -78,6 +89,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var showCaptions by mutableStateOf(true)
     var fastPreview by mutableStateOf(true)
     var isFullscreen by mutableStateOf(false)
+
+    // v3.3.0 Editing UX Upgrades state
+    var stageSplitWeight by mutableFloatStateOf(uxPrefs.getFloat("stage_split", 0.45f).coerceIn(0.24f, 0.70f))
+    var showOnionSkin by mutableStateOf(false)
+    var showSafeZones by mutableStateOf(false)
+    var showMultiTrack by mutableStateOf(false)
+    var loopShot by mutableStateOf(false)
+    var loopBeatIdx by mutableIntStateOf(-1)
+    var isSaving by mutableStateOf(false)
+    var lastSavedMs by mutableLongStateOf(System.currentTimeMillis())
+    var quickSearchQuery by mutableStateOf("")
+    var snapGuideX by mutableStateOf<Float?>(null)
+    var snapGuideY by mutableStateOf<Float?>(null)
+    var copiedPoseJson by mutableStateOf<String?>(null)
+    var copiedQueueJson by mutableStateOf<String?>(null)
+    var favoriteAnims by mutableStateOf<Set<String>>(loadFavoriteAnims())
+    var recentAnims by mutableStateOf<List<String>>(loadRecentAnims())
+    var savedCombos by mutableStateOf<List<SavedAnimCombo>>(loadSavedCombos())
+    var checkpoints by mutableStateOf(ProjectEngine.loadCheckpoints(ctx))
 
     var bgmOn by mutableStateOf(true)
     var sfxOn by mutableStateOf(true)
@@ -146,6 +176,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private val historyStack = ArrayDeque<String>()
     private val redoStack = ArrayDeque<String>()
+    private var isSliderEditing = false
+    private var sliderDragBaseline: String? = null
     private var playJob: Job? = null
     private var toastJob: Job? = null
     private var autosaveJob: Job? = null
@@ -161,6 +193,52 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         refreshExportSlug()
         refreshAllThumbnails()
         refreshTtsOptions()
+    }
+
+    private fun loadFavoriteAnims(): Set<String> =
+        uxPrefs.getStringSet("fav_anims", emptySet())?.toSet() ?: emptySet()
+
+    private fun loadRecentAnims(): List<String> {
+        val raw = uxPrefs.getString("recent_anims", "").orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.split(",").filter { it.isNotBlank() }.take(8)
+    }
+
+    private fun loadSavedCombos(): List<SavedAnimCombo> {
+        return try {
+            val raw = uxPrefs.getString("saved_combos", "").orEmpty()
+            if (raw.isBlank()) return emptyList()
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                SavedAnimCombo(
+                    id = o.optString("id"),
+                    name = o.optString("name"),
+                    stepsJson = o.optString("steps"),
+                    count = o.optInt("count", 0),
+                    totalSec = o.optDouble("totalSec", 0.0).toFloat()
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun persistSavedCombos(items: List<SavedAnimCombo>) {
+        val arr = JSONArray()
+        items.take(15).forEach {
+            arr.put(JSONObject().apply {
+                put("id", it.id); put("name", it.name); put("steps", it.stepsJson)
+                put("count", it.count); put("totalSec", it.totalSec.toDouble())
+            })
+        }
+        uxPrefs.edit().putString("saved_combos", arr.toString()).apply()
+    }
+
+    fun updateStageSplitWeight(w: Float, persist: Boolean = false) {
+        val clamped = w.coerceIn(0.24f, 0.70f)
+        stageSplitWeight = clamped
+        if (persist) uxPrefs.edit().putFloat("stage_split", clamped).apply()
     }
 
     fun refreshTtsOptions() {
@@ -380,9 +458,34 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun totalDuration(): Float = ProjectEngine.getTotalDuration(proj)
 
+    fun beginSliderEdit() {
+        if (isSliderEditing) return
+        isSliderEditing = true
+        val snap = proj.toString()
+        sliderDragBaseline = snap
+        if (historyStack.lastOrNull() != snap) {
+            historyStack.addLast(snap)
+            while (historyStack.size > 30) historyStack.removeFirst()
+        }
+    }
+
+    fun commitSliderEdit() {
+        if (!isSliderEditing) return
+        val base = sliderDragBaseline
+        isSliderEditing = false
+        sliderDragBaseline = null
+        val cur = proj.toString()
+        if (base != null && cur != base) {
+            pushHistorySnapshot()
+            syncJsonFromScope()
+            scheduleAutosave()
+        }
+    }
+
     fun mutateProject(invalidateBg: Boolean = false, recordHistory: Boolean = true, block: (JSONObject) -> Unit) {
-        if (recordHistory) pushHistorySnapshot()
+        if (recordHistory && !isSliderEditing) pushHistorySnapshot()
         block(proj)
+        if (recordHistory && !isSliderEditing) pushHistorySnapshot()
         if (invalidateBg) renderer.invalidateBgCache()
         revision++
         syncJsonFromScope()
@@ -407,11 +510,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         syncHistoryCounts()
     }
 
-    fun undo() {
-        if (historyStack.size < 2) { showToast("Nothing to undo"); return }
+    fun undo(): Boolean {
+        if (historyStack.size < 2) { showToast("Nothing to undo"); return false }
         redoStack.addLast(historyStack.removeLast())
         proj = JSONObject(historyStack.last())
         activeShotIdx = activeShotIdx.coerceIn(0, max(0, (proj.optJSONArray("shots")?.length() ?: 1) - 1))
+        loopBeatIdx = -1
         renderer.invalidateBgCache()
         revision++
         syncJsonFromScope()
@@ -419,14 +523,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         scheduleAutosave()
         refreshAllThumbnails()
         showToast("Undone")
+        return true
     }
 
-    fun redo() {
-        if (redoStack.isEmpty()) { showToast("Nothing to redo"); return }
+    fun redo(): Boolean {
+        if (redoStack.isEmpty()) { showToast("Nothing to redo"); return false }
         val snap = redoStack.removeLast()
         historyStack.addLast(snap)
         proj = JSONObject(snap)
         activeShotIdx = activeShotIdx.coerceIn(0, max(0, (proj.optJSONArray("shots")?.length() ?: 1) - 1))
+        loopBeatIdx = -1
         renderer.invalidateBgCache()
         revision++
         syncJsonFromScope()
@@ -434,14 +540,56 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         scheduleAutosave()
         refreshAllThumbnails()
         showToast("Redone")
+        return true
     }
 
     private fun scheduleAutosave() {
+        isSaving = true
         autosaveJob?.cancel()
         autosaveJob = viewModelScope.launch {
-            delay(1200)
+            delay(900)
             ProjectEngine.saveAutosave(ctx, proj)
+            isSaving = false
+            lastSavedMs = System.currentTimeMillis()
         }
+    }
+
+    fun saveCheckpoint(label: String? = null) {
+        val clean = label?.trim()?.takeIf { it.isNotBlank() } ?: "Checkpoint ${checkpoints.size + 1}"
+        val item = SavedCheckpoint(
+            id = "cp_${System.currentTimeMillis()}",
+            name = clean,
+            shotsCount = proj.optJSONArray("shots")?.length() ?: 0,
+            savedAt = System.currentTimeMillis(),
+            json = proj.toString()
+        )
+        checkpoints = (listOf(item) + checkpoints).take(5)
+        ProjectEngine.saveCheckpoints(ctx, checkpoints)
+        showToast("Saved checkpoint: $clean")
+    }
+
+    fun restoreCheckpoint(item: SavedCheckpoint) {
+        try {
+            pushHistorySnapshot()
+            proj = JSONObject(item.json)
+            pushHistorySnapshot()
+            activeShotIdx = 0; activeInstIdx = 0; activeLayerIdx = 0; playTime = 0f; loopBeatIdx = -1
+            renderer.invalidateBgCache()
+            revision++
+            syncJsonFromScope()
+            scheduleAutosave()
+            refreshExportSlug()
+            refreshAllThumbnails()
+            activeModal = StudioModal.NONE
+            showToast("Restored \"${item.name}\"")
+        } catch (_: Exception) {
+            showToast("Checkpoint restore failed")
+        }
+    }
+
+    fun deleteCheckpoint(id: String) {
+        checkpoints = checkpoints.filterNot { it.id == id }
+        ProjectEngine.saveCheckpoints(ctx, checkpoints)
     }
 
     fun syncJsonFromScope() {
@@ -469,8 +617,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 JSONObject(ProjectEngine.cleanRawJson(jsonText)) to emptyList()
             }
             proj = ProjectEngine.applyScopedMerge(proj, parsed, jsonScope, appendShots = appendMode)
+            pushHistorySnapshot()
             if (jsonScope == "master" && !appendMode) {
-                activeShotIdx = 0; activeInstIdx = 0; activeLayerIdx = 0; playTime = 0f
+                activeShotIdx = 0; activeInstIdx = 0; activeLayerIdx = 0; playTime = 0f; loopBeatIdx = -1
             }
             renderer.invalidateBgCache()
             revision++
@@ -499,10 +648,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun resetDemo() {
         pushHistorySnapshot()
         proj = ProjectEngine.loadDemo(ctx)
-        activeShotIdx = 0; activeInstIdx = 0; activeLayerIdx = 0; playTime = 0f
+        pushHistorySnapshot()
+        activeShotIdx = 0; activeInstIdx = 0; activeLayerIdx = 0; playTime = 0f; loopBeatIdx = -1
         renderer.invalidateBgCache()
         revision++
         syncJsonFromScope()
+        scheduleAutosave()
         refreshExportSlug()
         refreshAllThumbnails()
         showToast("Demo project restored")
@@ -538,6 +689,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         lastSpokenShotId = null
         syncAudioSettings()
         val timing = ProjectEngine.getShotAtTime(proj, playTime)
+        val lockedShotIdx = activeShotIdx
         val sounds = proj.optJSONObject("sounds")
         val bgmSpec = timing?.shot?.optString("bgm")?.takeIf { it.isNotBlank() && it != "silence" }?.let {
             sounds?.optJSONObject("bgm")?.optJSONObject(it)
@@ -558,13 +710,34 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 val total = totalDuration()
                 playTime += dt
                 vuLevel = audio.vuLevel
-                if (playTime >= total) {
+
+                // Loop single beat step or active shot if enabled
+                val activeBeat = if (loopBeatIdx >= 0) curInst()?.optJSONArray("beats")?.optJSONObject(loopBeatIdx) else null
+                if (activeBeat != null) {
+                    val sStart = ProjectEngine.getShotStartTime(proj, lockedShotIdx)
+                    val bStart = sStart + activeBeat.optDouble("at", 0.0).toFloat()
+                    val bHold = activeBeat.optDouble("hold", 1.6).toFloat().coerceAtLeast(0.3f)
+                    if (playTime >= bStart + bHold || playTime < bStart) {
+                        playTime = bStart
+                        firedCues.clear()
+                        lastSpokenShotId = null
+                    }
+                } else if (loopShot) {
+                    val sStart = ProjectEngine.getShotStartTime(proj, lockedShotIdx)
+                    val sDur = proj.optJSONArray("shots")?.optJSONObject(lockedShotIdx)?.optDouble("duration", 4.0)?.toFloat()?.coerceAtLeast(0.5f) ?: 4f
+                    if (playTime >= sStart + sDur || playTime < sStart) {
+                        playTime = sStart
+                        firedCues.clear()
+                        lastSpokenShotId = null
+                    }
+                } else if (playTime >= total) {
                     playTime = 0f
                     pausePlayback()
                     break
                 }
+
                 val tInfo = ProjectEngine.getShotAtTime(proj, playTime) ?: continue
-                if (activeShotIdx != tInfo.index) activeShotIdx = tInfo.index
+                if (!loopShot && loopBeatIdx < 0 && activeShotIdx != tInfo.index) activeShotIdx = tInfo.index
                 val sh = tInfo.shot
                 val shId = sh.optString("id")
                 val sObj = proj.optJSONObject("sounds")
@@ -635,15 +808,62 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (isPlaying && voFileName != null) audio.playVoiceoverAt(playTime)
     }
 
+    fun stepFrame(dir: Int) {
+        if (isPlaying) pausePlayback()
+        val dt = 1f / exportFps.coerceIn(12, 60).toFloat()
+        seekTo(playTime + dir * dt)
+    }
+
+    fun toggleLoopBeat(idx: Int) {
+        if (loopBeatIdx == idx) {
+            loopBeatIdx = -1
+            showToast("Step loop OFF")
+        } else {
+            loopBeatIdx = idx
+            loopShot = false
+            seekToAnimBeat(idx)
+            if (!isPlaying) startPlayback()
+            showToast("Looping step #${idx + 1}")
+        }
+    }
+
+    fun toggleLoopShot() {
+        loopShot = !loopShot
+        if (loopShot) loopBeatIdx = -1
+        showToast(if (loopShot) "Looping active shot" else "Shot loop OFF")
+    }
+
     fun jumpToShot(idx: Int) {
         val count = proj.optJSONArray("shots")?.length() ?: return
         if (count == 0) return
         activeShotIdx = idx.coerceIn(0, count - 1)
-        activeInstIdx = 0; activeLayerIdx = 0
+        activeInstIdx = 0; activeLayerIdx = 0; loopBeatIdx = -1
         playTime = ProjectEngine.getShotStartTime(proj, activeShotIdx) + 0.05f
         firedCues.clear(); lastSpokenShotId = null
         audio.stopTts(); audio.stopShotMic()
         if (isPlaying && voFileName != null) audio.playVoiceoverAt(playTime)
+    }
+
+    fun jumpToShotAndSelectActor(shotIdx: Int, instIdx: Int) {
+        jumpToShot(shotIdx)
+        val len = curShot()?.optJSONArray("cast")?.length() ?: 0
+        if (len > 0) activeInstIdx = instIdx.coerceIn(0, len - 1)
+    }
+
+    fun nudgeShotDuration(delta: Float) {
+        val s = curShot() ?: return
+        val cur = s.optDouble("duration", 3.0)
+        val next = (kotlin.math.round((cur + delta) * 10.0) / 10.0).coerceIn(0.5, 60.0)
+        mutateProject { _ -> s.put("duration", next) }
+        showToast("Shot ${activeShotIdx + 1}: ${String.format(Locale.US, "%.1fs", next)}")
+    }
+
+    fun updateActiveShotCaption(text: String) {
+        val s = curShot() ?: return
+        mutateProject { _ ->
+            s.put("caption", text)
+            s.put("tts_text", text)
+        }
     }
 
     fun prevShot() = jumpToShot(activeShotIdx - 1)
@@ -784,24 +1004,124 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun dragActorTo(normX: Float, normY: Float) {
         val inst = curInst() ?: return
+        if (inst.optBoolean("locked", false)) {
+            snapGuideX = null
+            snapGuideY = null
+            return
+        }
         val oldX = inst.optDouble("x", 0.5)
         val oldY = inst.optDouble("y", 0.83)
         val oldX1 = inst.optDouble("x1", oldX)
         val oldY1 = inst.optDouble("y1", oldY)
-        val nx = normX.coerceIn(0.05f, 0.95f).toDouble()
-        val ny = normY.coerceIn(0.35f, 0.98f).toDouble()
+        var nx = normX.coerceIn(0.05f, 0.95f)
+        var ny = normY.coerceIn(0.35f, 0.98f)
+
+        // Smart alignment guides: center & rule-of-thirds vertical snap
+        var gx: Float? = null
+        val vTargets = floatArrayOf(0.5f, 1f / 3f, 2f / 3f)
+        for (t in vTargets) {
+            if (kotlin.math.abs(nx - t) < 0.022f) {
+                nx = t
+                gx = t
+                break
+            }
+        }
+        // Ground-Y snap to sibling visible actors
+        var gy: Float? = null
+        val cast = curShot()?.optJSONArray("cast")
+        if (cast != null) {
+            for (i in 0 until cast.length()) {
+                if (i == activeInstIdx) continue
+                val sib = cast.optJSONObject(i) ?: continue
+                if (sib.optBoolean("hidden", false)) continue
+                val sy = sib.optDouble("y", 0.83).toFloat()
+                if (kotlin.math.abs(ny - sy) < 0.022f) {
+                    ny = sy
+                    gy = sy
+                    break
+                }
+            }
+        }
+        snapGuideX = gx
+        snapGuideY = gy
+
         val hasWalkOffset = kotlin.math.abs(oldX1 - oldX) > 0.015 || kotlin.math.abs(oldY1 - oldY) > 0.015
-        inst.put("x", nx)
-        inst.put("y", ny)
+        inst.put("x", nx.toDouble())
+        inst.put("y", ny.toDouble())
         if (!hasWalkOffset) {
-            inst.put("x1", nx)
-            inst.put("y1", ny)
+            inst.put("x1", nx.toDouble())
+            inst.put("y1", ny.toDouble())
         }
         revision++
     }
 
+    fun toggleActorLock(idx: Int = activeInstIdx) {
+        val cast = curShot()?.optJSONArray("cast") ?: return
+        val inst = cast.optJSONObject(idx) ?: return
+        val next = !inst.optBoolean("locked", false)
+        mutateProject { _ -> inst.put("locked", next) }
+        showToast(if (next) "Locked ${inst.optString("actor")}" else "Unlocked ${inst.optString("actor")}")
+    }
+
+    fun toggleActorHidden(idx: Int = activeInstIdx) {
+        val cast = curShot()?.optJSONArray("cast") ?: return
+        val inst = cast.optJSONObject(idx) ?: return
+        val next = !inst.optBoolean("hidden", false)
+        mutateProject { _ -> inst.put("hidden", next) }
+        showToast(if (next) "Hidden ${inst.optString("actor")}" else "Shown ${inst.optString("actor")}")
+    }
+
+    fun copyActorPose() {
+        val inst = curInst() ?: return
+        val pose = JSONObject().apply {
+            listOf("motion", "expression", "view", "facing", "posture", "hand_pose", "special_pose", "scale0", "talking", "look_at", "hand_prop_override", "walk_mode").forEach { k ->
+                if (inst.has(k)) put(k, inst.get(k))
+            }
+        }
+        copiedPoseJson = pose.toString()
+        showToast("Copied pose from ${inst.optString("actor")}")
+    }
+
+    fun pasteActorPose() {
+        val raw = copiedPoseJson ?: run { showToast("Copy a pose first"); return }
+        val inst = curInst() ?: return
+        try {
+            val pose = JSONObject(raw)
+            mutateProject { _ ->
+                pose.keys().forEach { k -> inst.put(k, pose.get(k)) }
+            }
+            showToast("Pasted pose onto ${inst.optString("actor")}")
+        } catch (_: Exception) {
+            showToast("Paste pose failed")
+        }
+    }
+
+    fun shiftActorZ(delta: Int) {
+        val inst = curInst() ?: return
+        val next = (inst.optInt("z", 0) + delta).coerceIn(-10, 20)
+        mutateProject { _ -> inst.put("z", next) }
+        showToast("${inst.optString("actor")} layer Z: $next")
+    }
+
+    fun duplicateActiveActor() {
+        val inst = curInst() ?: return
+        mutateProject {
+            val s = curShot() ?: return@mutateProject
+            val cast = s.optJSONArray("cast") ?: return@mutateProject
+            val copy = ProjectEngine.cloneJson(inst)
+            val nx = (inst.optDouble("x", 0.5) + 0.09).coerceIn(0.06, 0.94)
+            copy.put("x", nx)
+            copy.put("x1", (inst.optDouble("x1", inst.optDouble("x", 0.5)) + 0.09).coerceIn(0.06, 0.94))
+            copy.put("locked", false)
+            cast.put(copy)
+            activeInstIdx = cast.length() - 1
+        }
+        showToast("Duplicated actor in shot")
+    }
+
     fun dragActorEndTo(normX: Float, normY: Float) {
         val inst = curInst() ?: return
+        if (inst.optBoolean("locked", false)) return
         val ex = normX.coerceIn(-0.15f, 1.15f).toDouble()
         val ey = normY.coerceIn(0.40f, 0.98f).toDouble()
         inst.put("x1", ex)
@@ -861,6 +1181,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun finishDragCommit() {
+        snapGuideX = null
+        snapGuideY = null
         pushHistorySnapshot()
         syncJsonFromScope()
         scheduleAutosave()
@@ -1489,6 +1811,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 rig.put("attachments", kept)
             }
         }
+        recordRecentAnim("pb:$actionKey")
         showToast("Action: ${actionKey.replace('_', ' ')}")
     }
 
@@ -1522,6 +1845,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             if (preset.has("walk_mode")) inst.put("walk_mode", preset.optString("walk_mode"))
             if (preset.has("autoWalk")) inst.put("autoWalk", preset.optBoolean("autoWalk", true))
         }
+        recordRecentAnim("pp:$poseKey")
         showToast("Pose: ${poseKey.replace('_', ' ')}")
     }
 
@@ -1583,6 +1907,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
+        recordRecentAnim("sa:$id")
         showToast("Applied: $label")
     }
 
@@ -1638,6 +1963,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
             totalDur = animQueueTotalSec(inst)
         }
+        recordRecentAnim("sa:$id")
         val shotDur = curShot()?.optDouble("duration", 4.0)?.toFloat() ?: 4f
         val hint = if (totalDur > shotDur + 0.1f) " (tap Fit: ${String.format(Locale.US, "%.1fs", totalDur)})" else ""
         showToast("Queued #$qIndex: $label (${defaultHold.toInt()}s)$hint")
@@ -1695,6 +2021,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
             totalDur = animQueueTotalSec(inst)
         }
+        recordRecentAnim("pb:$actionKey")
         val shotDur = curShot()?.optDouble("duration", 4.0)?.toFloat() ?: 4f
         val hint = if (totalDur > shotDur + 0.1f) " (tap Fit Shot: ${String.format(Locale.US, "%.1fs", totalDur)})" else ""
         showToast("Queued #$qIndex: ${actionKey.replace('_', ' ')}$hint")
@@ -1731,6 +2058,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             qIndex = beats.length()
             if (qIndex == 1) inst.put("motion", poseKey)
         }
+        recordRecentAnim("pp:$poseKey")
         showToast("Queued #$qIndex Pose: ${poseKey.replace('_', ' ')}")
     }
 
@@ -1803,7 +2131,226 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun clearAnimQueue() {
         val inst = curInst() ?: return
         mutateProject { _ -> inst.put("beats", JSONArray()) }
+        loopBeatIdx = -1
         showToast("Cleared animation queue")
+    }
+
+    // Favorites & Recents (prefixed keys: sa:<id>, pb:<key>, pp:<key>)
+    fun toggleFavoriteAnim(key: String) {
+        if (key.isBlank()) return
+        val next = favoriteAnims.toMutableSet()
+        val added = if (key in next) { next.remove(key); false } else { next.add(key); true }
+        favoriteAnims = next
+        uxPrefs.edit().putStringSet("fav_anims", next).apply()
+        showToast(if (added) "★ Added to favorites" else "Removed from favorites")
+    }
+
+    fun recordRecentAnim(key: String) {
+        if (key.isBlank()) return
+        val next = (listOf(key) + recentAnims.filterNot { it == key }).take(8)
+        recentAnims = next
+        uxPrefs.edit().putString("recent_anims", next.joinToString(",")).apply()
+    }
+
+    fun copyAnimQueue() {
+        val inst = curInst() ?: return
+        val beats = inst.optJSONArray("beats")
+        if (beats == null || beats.length() == 0) {
+            showToast("Queue is empty")
+            return
+        }
+        copiedQueueJson = beats.toString()
+        showToast("Copied ${beats.length()} queued steps")
+    }
+
+    fun pasteAnimQueue() {
+        val raw = copiedQueueJson ?: run { showToast("Copy a queue first"); return }
+        val inst = curInst() ?: return
+        try {
+            val arr = JSONArray(raw)
+            if (arr.length() == 0) return
+            mutateProject { _ ->
+                val cloned = JSONArray()
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { cloned.put(ProjectEngine.cloneJson(it)) }
+                recomputeBeatTimeline(cloned)
+                inst.put("beats", cloned)
+                val firstMot = cloned.optJSONObject(0)?.optString("motion").orEmpty()
+                if (firstMot.isNotBlank()) inst.put("motion", firstMot)
+            }
+            loopBeatIdx = -1
+            showToast("Pasted ${arr.length()} queued steps")
+        } catch (_: Exception) {
+            showToast("Paste queue failed")
+        }
+    }
+
+    fun reverseAnimQueue() {
+        val inst = curInst() ?: return
+        val beats = inst.optJSONArray("beats") ?: return
+        if (beats.length() < 2) { showToast("Need 2+ steps to reverse"); return }
+        mutateProject { _ ->
+            val items = (beats.length() - 1 downTo 0).mapNotNull { beats.optJSONObject(it) }
+            val next = JSONArray()
+            items.forEach { next.put(it) }
+            recomputeBeatTimeline(next)
+            inst.put("beats", next)
+            val firstMot = next.optJSONObject(0)?.optString("motion").orEmpty()
+            if (firstMot.isNotBlank()) inst.put("motion", firstMot)
+        }
+        loopBeatIdx = -1
+        showToast("Reversed queue order")
+    }
+
+    fun saveCurrentQueueAsCombo(name: String) {
+        val inst = curInst() ?: return
+        val beats = inst.optJSONArray("beats")
+        if (beats == null || beats.length() == 0) { showToast("Add animations to queue first"); return }
+        val clean = name.trim().ifBlank { "Combo ${savedCombos.size + 1}" }
+        val total = animQueueTotalSec(inst)
+        val combo = SavedAnimCombo(
+            id = "cmb_${System.currentTimeMillis()}",
+            name = clean,
+            stepsJson = beats.toString(),
+            count = beats.length(),
+            totalSec = total
+        )
+        val next = (listOf(combo) + savedCombos).take(15)
+        savedCombos = next
+        persistSavedCombos(next)
+        showToast("Saved combo: $clean")
+    }
+
+    fun applySavedCombo(combo: SavedAnimCombo) {
+        val inst = curInst() ?: return
+        try {
+            val incoming = JSONArray(combo.stepsJson)
+            if (incoming.length() == 0) return
+            mutateProject { _ ->
+                val target = if (animQueueMode) {
+                    (inst.optJSONArray("beats") ?: JSONArray()).also { inst.put("beats", it) }
+                } else {
+                    JSONArray().also { inst.put("beats", it) }
+                }
+                for (i in 0 until incoming.length()) {
+                    incoming.optJSONObject(i)?.let { target.put(ProjectEngine.cloneJson(it)) }
+                }
+                recomputeBeatTimeline(target)
+                val firstMot = target.optJSONObject(0)?.optString("motion").orEmpty()
+                if (firstMot.isNotBlank()) inst.put("motion", firstMot)
+            }
+            loopBeatIdx = -1
+            showToast(if (animQueueMode) "Appended combo: ${combo.name}" else "Applied combo: ${combo.name}")
+        } catch (_: Exception) {
+            showToast("Failed to apply combo")
+        }
+    }
+
+    fun deleteSavedCombo(id: String) {
+        val next = savedCombos.filterNot { it.id == id }
+        savedCombos = next
+        persistSavedCombos(next)
+    }
+
+    // Apply-to-All Continuity & Match Prev Camera
+    fun applyLightingToAllShots() {
+        val src = curShot() ?: return
+        val keys = listOf("palette", "rim_color", "rim_side", "grade", "vignette", "bloom", "fx", "fx_density", "wind", "light_event", "practical_light")
+        mutateProject(invalidateBg = true) { p ->
+            val arr = p.optJSONArray("shots") ?: return@mutateProject
+            for (i in 0 until arr.length()) {
+                val dst = arr.optJSONObject(i) ?: continue
+                if (dst === src) continue
+                keys.forEach { k ->
+                    if (src.has(k)) {
+                        val v = src.get(k)
+                        dst.put(k, if (v is JSONArray) JSONArray(v.toString()) else v)
+                    } else {
+                        dst.remove(k)
+                    }
+                }
+            }
+        }
+        refreshAllThumbnails()
+        showToast("Applied lighting & grade to all shots")
+    }
+
+    fun applyCameraFeelToAllShots() {
+        val srcCam = curShot()?.optJSONObject("camera") ?: return
+        val keys = listOf("cam_feel", "zoom_ease", "shake", "parallax")
+        mutateProject { p ->
+            val arr = p.optJSONArray("shots") ?: return@mutateProject
+            for (i in 0 until arr.length()) {
+                val dst = arr.optJSONObject(i) ?: continue
+                val dstCam = dst.optJSONObject("camera") ?: JSONObject().also { dst.put("camera", it) }
+                keys.forEach { k ->
+                    if (srcCam.has(k)) dstCam.put(k, srcCam.get(k))
+                }
+            }
+        }
+        showToast("Applied camera feel to all shots")
+    }
+
+    fun matchPrevShotCamera() {
+        if (activeShotIdx <= 0) { showToast("No previous shot to match"); return }
+        val prevCam = proj.optJSONArray("shots")?.optJSONObject(activeShotIdx - 1)?.optJSONObject("camera") ?: return
+        mutateProject {
+            val s = curShot() ?: return@mutateProject
+            val cam = s.optJSONObject("camera") ?: JSONObject().also { s.put("camera", it) }
+            if (prevCam.has("zoom1")) cam.put("zoom0", prevCam.getDouble("zoom1"))
+            if (prevCam.has("x1")) cam.put("x0", prevCam.getDouble("x1"))
+            if (prevCam.has("y1")) cam.put("y0", prevCam.getDouble("y1"))
+            if (prevCam.has("tilt")) cam.put("tilt", prevCam.getDouble("tilt"))
+        }
+        showToast("Matched start camera to Shot $activeShotIdx end")
+    }
+
+    fun addContinueShot() {
+        val src = curShot() ?: return
+        mutateProject { p ->
+            val arr = p.optJSONArray("shots") ?: return@mutateProject
+            val copy = ProjectEngine.cloneJson(src).apply {
+                put("id", "s_cont_${System.currentTimeMillis()}")
+                put("transition_in", "cut")
+                put("caption", "")
+                put("tts_text", "")
+                remove("sfx_cues")
+                remove("title_card")
+                remove("comic_sfx")
+            }
+            val locoSet = setOf("walk", "run", "jog", "sneak_tiptoe", "march_stride", "limp_walk")
+            val cast = copy.optJSONArray("cast")
+            if (cast != null) {
+                for (i in 0 until cast.length()) {
+                    val c = cast.optJSONObject(i) ?: continue
+                    val x0 = c.optDouble("x", 0.5)
+                    val y0 = c.optDouble("y", 0.83)
+                    val ex = c.optDouble("x1", x0)
+                    val ey = c.optDouble("y1", y0)
+                    c.put("x", ex); c.put("x1", ex)
+                    c.put("y", ey); c.put("y1", ey)
+                    if (c.has("scale1")) {
+                        c.put("scale0", c.optDouble("scale1", 1.0))
+                        c.remove("scale1")
+                    }
+                    c.put("walk_mode", "auto")
+                    c.put("autoWalk", false)
+                    c.put("beats", JSONArray())
+                    val m = c.optString("motion")
+                    if (m in locoSet || m.startsWith("walk_")) c.put("motion", "stand_gentle")
+                }
+            }
+            val next = JSONArray()
+            for (i in 0 until arr.length()) {
+                next.put(arr.get(i))
+                if (i == activeShotIdx) next.put(copy)
+            }
+            p.put("shots", next)
+            activeShotIdx++
+            loopBeatIdx = -1
+            playTime = ProjectEngine.getShotStartTime(p, activeShotIdx) + 0.05f
+        }
+        refreshAllThumbnails()
+        showToast("Continued from previous end positions!")
     }
 
     fun fitShotDurationToQueue() {

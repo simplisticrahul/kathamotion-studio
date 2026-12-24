@@ -26,6 +26,14 @@ data class VaultItem(
     val savedAt: Long
 )
 
+data class SavedCheckpoint(
+    val id: String,
+    val name: String,
+    val shotsCount: Int,
+    val savedAt: Long,
+    val json: String
+)
+
 data class ShotTiming(
     val index: Int,
     val shot: JSONObject,
@@ -39,6 +47,7 @@ object ProjectEngine {
     private const val AUTOSAVE_FILE = "autosave_project.json"
     private const val LIB_FILE = "projects_library.json"
     private const val VAULT_FILE = "preset_vault.json"
+    private const val CHECKPOINTS_FILE = "restore_checkpoints.json"
 
     fun loadDemo(context: Context): JSONObject {
         val raw = context.assets.open("demo_project.json").bufferedReader().use { it.readText() }
@@ -528,6 +537,39 @@ object ProjectEngine {
                 })
             }
             File(context.filesDir, VAULT_FILE).writeText(arr.toString())
+        } catch (_: Exception) {}
+    }
+
+    fun loadCheckpoints(context: Context): List<SavedCheckpoint> {
+        return try {
+            val f = File(context.filesDir, CHECKPOINTS_FILE)
+            if (!f.exists()) return emptyList()
+            val arr = JSONArray(f.readText())
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                SavedCheckpoint(
+                    id = o.optString("id"),
+                    name = o.optString("name"),
+                    shotsCount = o.optInt("shots", 0),
+                    savedAt = o.optLong("savedAt", 0L),
+                    json = o.optString("data")
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveCheckpoints(context: Context, items: List<SavedCheckpoint>) {
+        try {
+            val arr = JSONArray()
+            items.take(5).forEach {
+                arr.put(JSONObject().apply {
+                    put("id", it.id); put("name", it.name); put("shots", it.shotsCount)
+                    put("savedAt", it.savedAt); put("data", it.json)
+                })
+            }
+            File(context.filesDir, CHECKPOINTS_FILE).writeText(arr.toString())
         } catch (_: Exception) {}
     }
 }

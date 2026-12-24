@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Slider
@@ -45,6 +47,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,16 +60,23 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kathamotion.studio.nativeapp.data.ProjectEngine
 import com.kathamotion.studio.nativeapp.theme.KmColors
+import org.json.JSONArray
 import java.util.Locale
 
 @Composable
@@ -80,78 +91,119 @@ fun StudioScreen(
     val _rev = vm.revision
     val topInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
     val navInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+    val sliderUndoCallbacks = remember(vm) {
+        Pair({ vm.beginSliderEdit() }, { vm.commitSliderEdit() })
+    }
 
-    Box(modifier = Modifier.fillMaxSize().background(KmColors.Bg)) {
-        if (vm.isFullscreen) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-                    .windowInsetsPadding(topInsets),
-                contentAlignment = Alignment.Center
-            ) {
-                StageCanvasView(vm, Modifier.fillMaxSize())
-                KmButton(
-                    "Exit Full",
-                    { vm.isFullscreen = false },
-                    primary = true,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(14.dp)
-                )
-            }
-        } else {
-            Column(Modifier.fillMaxSize()) {
-                // Top Bar with clean status bar + cutout padding so buttons NEVER sit behind system bar!
+    CompositionLocalProvider(LocalSliderUndo provides sliderUndoCallbacks) {
+        Box(modifier = Modifier.fillMaxSize().background(KmColors.Bg)) {
+            if (vm.isFullscreen) {
                 Box(
                     Modifier
-                        .fillMaxWidth()
-                        .background(KmColors.Panel)
-                        .windowInsetsPadding(topInsets)
+                        .fillMaxSize()
+                        .background(Color.Black)
+                        .windowInsetsPadding(topInsets),
+                    contentAlignment = Alignment.Center
                 ) {
-                    TopBar(vm, onPickVoiceover)
+                    StageCanvasView(vm, Modifier.fillMaxSize())
+                    KmButton(
+                        "Exit Full",
+                        { vm.isFullscreen = false },
+                        primary = true,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(14.dp)
+                    )
                 }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    // Top Bar with clean status bar + cutout padding so buttons NEVER sit behind system bar!
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(KmColors.Panel)
+                            .windowInsetsPadding(topInsets)
+                    ) {
+                        TopBar(vm, onPickVoiceover)
+                    }
 
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                    val isWide = maxWidth >= 760.dp
-                    if (isWide) {
-                        Row(Modifier.fillMaxSize()) {
-                            StagePane(vm, Modifier.weight(1f).fillMaxHeight())
-                            InspectorPane(
-                                vm,
-                                onPickJson,
-                                onPickVoiceover,
-                                onPickBgImage,
-                                onPickWatermark,
-                                onRequestMic,
-                                Modifier.width(356.dp).fillMaxHeight()
-                            )
-                        }
-                    } else {
-                        Column(Modifier.fillMaxSize()) {
-                            StagePane(vm, Modifier.weight(0.45f).fillMaxWidth())
-                            InspectorPane(
-                                vm,
-                                onPickJson,
-                                onPickVoiceover,
-                                onPickBgImage,
-                                onPickWatermark,
-                                onRequestMic,
-                                Modifier.weight(0.55f).fillMaxWidth()
-                            )
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        val isWide = maxWidth >= 760.dp
+                        val containerHeightPx = with(LocalDensity.current) { maxHeight.toPx().coerceAtLeast(240f) }
+                        if (isWide) {
+                            Row(Modifier.fillMaxSize()) {
+                                StagePane(vm, Modifier.weight(1f).fillMaxHeight())
+                                InspectorPane(
+                                    vm,
+                                    onPickJson,
+                                    onPickVoiceover,
+                                    onPickBgImage,
+                                    onPickWatermark,
+                                    onRequestMic,
+                                    Modifier.width(356.dp).fillMaxHeight()
+                                )
+                            }
+                        } else {
+                            val topW = vm.stageSplitWeight.coerceIn(0.24f, 0.70f)
+                            Column(Modifier.fillMaxSize()) {
+                                StagePane(vm, Modifier.weight(topW).fillMaxWidth())
+                                // Draggable Split Divider with quick S/M/L snap buttons
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(20.dp)
+                                        .background(Color(0xFF0A0F1A))
+                                        .border(0.5.dp, KmColors.Border)
+                                        .pointerInput(containerHeightPx) {
+                                            detectVerticalDragGestures(
+                                                onDragEnd = { vm.updateStageSplitWeight(vm.stageSplitWeight, persist = true) },
+                                                onDragCancel = { vm.updateStageSplitWeight(vm.stageSplitWeight, persist = true) },
+                                                onVerticalDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    vm.updateStageSplitWeight(vm.stageSplitWeight + dragAmount / containerHeightPx)
+                                                }
+                                            )
+                                        }
+                                        .padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text("S", color = if (topW <= 0.34f) KmColors.Accent else KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { vm.updateStageSplitWeight(0.30f, true) }.padding(horizontal = 4.dp))
+                                        Text("M", color = if (topW in 0.35f..0.52f) KmColors.Accent else KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { vm.updateStageSplitWeight(0.45f, true) }.padding(horizontal = 4.dp))
+                                        Text("L", color = if (topW >= 0.53f) KmColors.Accent else KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { vm.updateStageSplitWeight(0.62f, true) }.padding(horizontal = 4.dp))
+                                    }
+                                    Box(
+                                        Modifier
+                                            .width(44.dp)
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(Color(0xFF475569))
+                                    )
+                                    Text("${(topW * 100).toInt()}%", color = KmColors.Muted, fontSize = 8.5.sp, fontFamily = FontFamily.Monospace)
+                                }
+                                InspectorPane(
+                                    vm,
+                                    onPickJson,
+                                    onPickVoiceover,
+                                    onPickBgImage,
+                                    onPickWatermark,
+                                    onRequestMic,
+                                    Modifier.weight(1f - topW).fillMaxWidth()
+                                )
+                            }
                         }
                     }
-                }
 
-                // Bottom Timeline Bar with clean gesture/navigation bar inset padding!
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(KmColors.PanelDark)
-                        .windowInsetsPadding(navInsets)
-                ) {
-                    TimelineBar(vm)
+                    // Bottom Timeline Bar with clean gesture/navigation bar inset padding!
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(KmColors.PanelDark)
+                            .windowInsetsPadding(navInsets)
+                    ) {
+                        TimelineBar(vm)
+                    }
                 }
             }
-        }
 
         // Top Toast Notification properly offset below status bar & TopBar
         AnimatedVisibility(
@@ -179,13 +231,15 @@ fun StudioScreen(
             }
         }
 
-        StudioModals(vm)
+            StudioModals(vm)
+        }
     }
 }
 
 @Composable
 private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
     var moreOpen by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     val aspect = vm.proj.optJSONObject("meta")?.optString("aspect") ?: "16:9"
     Row(
         modifier = Modifier
@@ -205,6 +259,30 @@ private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
                     .background(Brush.linearGradient(listOf(KmColors.Accent, KmColors.AccentOrange)))
             )
             Text("KathaMotion", color = KmColors.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            // Auto-save status indicator dot
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(Color(0xFF0F172A))
+                    .border(1.dp, if (vm.isSaving) Color(0x88F59E0B) else Color(0x5522C55E), RoundedCornerShape(99.dp))
+                    .clickable { vm.activeModal = StudioModal.PROJECTS }
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            ) {
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (vm.isSaving) KmColors.Accent else Color(0xFF22C55E))
+                )
+                Text(
+                    if (vm.isSaving) "Saving" else "Saved",
+                    color = if (vm.isSaving) Color(0xFFFDE68A) else Color(0xFF86EFAC),
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             Row(
                 Modifier
                     .clip(RoundedCornerShape(99.dp))
@@ -218,15 +296,15 @@ private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
                         .clip(RoundedCornerShape(99.dp))
                         .background(if (sAct) KmColors.Accent else Color.Transparent)
                         .clickable { vm.isSimpleMode = true }
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) { Text("Simple", color = if (sAct) KmColors.Bg else KmColors.Muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold) }
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) { Text("Simple", color = if (sAct) KmColors.Bg else KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(99.dp))
                         .background(if (!sAct) KmColors.Accent else Color.Transparent)
                         .clickable { vm.isSimpleMode = false }
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) { Text("Pro", color = if (!sAct) KmColors.Bg else KmColors.Muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold) }
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) { Text("Pro", color = if (!sAct) KmColors.Bg else KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
             }
         }
 
@@ -235,17 +313,25 @@ private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            KmButton("🔍 Search", { vm.activeModal = StudioModal.QUICK_SEARCH }, teal = true)
             KmButton("Projects", { vm.activeModal = StudioModal.PROJECTS })
             KmButton("Vault", { vm.activeModal = StudioModal.VAULT })
             KmButton("Storyboard", { vm.activeModal = StudioModal.STORYBOARD })
             KmButton("Script → Shots", { vm.activeModal = StudioModal.SCRIPT_GEN }, teal = true)
-            KmButton(if (vm.historyCount > 0) "Undo ${vm.historyCount}" else "Undo", { vm.undo() })
-            KmButton(if (vm.redoCount > 0) "Redo ${vm.redoCount}" else "Redo", { vm.redo() })
+            KmButton(
+                if (vm.historyCount > 0) "Undo ${vm.historyCount}" else "Undo",
+                { if (!vm.undo()) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+            )
+            KmButton(
+                if (vm.redoCount > 0) "Redo ${vm.redoCount}" else "Redo",
+                { if (!vm.redo()) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+            )
             KmButton(aspect, { vm.toggleAspect() })
             KmButton("Voiceover", onPickVoiceover)
             Box {
                 KmButton("More ▾", { moreOpen = true })
                 DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }, modifier = Modifier.background(KmColors.Panel)) {
+                    DropdownMenuItem(text = { Text("Save Restore Checkpoint", color = Color(0xFFFDE68A), fontSize = 11.sp) }, onClick = { vm.saveCheckpoint(null); moreOpen = false })
                     DropdownMenuItem(text = { Text("Smart Reframe (16:9 ↔ 9:16)", color = KmColors.Text, fontSize = 11.sp) }, onClick = { vm.smartReframe(); moreOpen = false })
                     DropdownMenuItem(text = { Text("Auto-Direct Story", color = KmColors.Text, fontSize = 11.sp) }, onClick = { vm.autoDirectStory(); moreOpen = false })
                     DropdownMenuItem(text = { Text("Toggle Green Screen", color = KmColors.Text, fontSize = 11.sp) }, onClick = { vm.toggleGreenScreen(); moreOpen = false })
@@ -314,6 +400,16 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                     KmButton(if (isAutoWalk) "AutoWalk" else "Static", { vm.mutateProject { _ -> inst.put("autoWalk", !isAutoWalk) } }, active = isAutoWalk)
                     KmButton("Flip", { vm.mutateProject { _ -> inst.put("facing", if (inst.optInt("facing", 1) >= 0) -1 else 1) } })
                     KmButton(if (inst.optBoolean("talking", false)) "Talk ●" else "Talk", { vm.mutateProject { _ -> inst.put("talking", !inst.optBoolean("talking", false)) } }, active = inst.optBoolean("talking", false))
+                    KmButton("Copy Pose", { vm.copyActorPose() })
+                    KmButton("Paste", { vm.pasteActorPose() }, teal = vm.copiedPoseJson != null)
+                    KmButton("Z↓", { vm.shiftActorZ(-1) })
+                    KmButton("Z↑", { vm.shiftActorZ(1) })
+                    KmButton("Dup", { vm.duplicateActiveActor() })
+                    val isLocked = inst.optBoolean("locked", false)
+                    val isHidden = inst.optBoolean("hidden", false)
+                    KmButton(if (isLocked) "🔒" else "🔓", { vm.toggleActorLock(vm.activeInstIdx) }, active = isLocked)
+                    KmButton(if (isHidden) "🙈" else "👁", { vm.toggleActorHidden(vm.activeInstIdx) }, danger = isHidden)
+                    KmButton("Anim →", { vm.activeTab = InspectorTab.ANIM }, teal = true)
                 }
             }
         }
@@ -450,17 +546,68 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 KmButton(if (vm.isPlaying) "Pause" else "Play", { vm.togglePlay() }, primary = true)
+                KmButton("-1f", { vm.stepFrame(-1) })
+                KmButton("+1f", { vm.stepFrame(1) })
                 KmButton("Prev", { vm.prevShot() })
                 KmButton("Next", { vm.nextShot() })
+                KmButton("Loop", { vm.toggleLoopShot() }, active = vm.loopShot)
+                KmButton("Onion", { vm.showOnionSkin = !vm.showOnionSkin }, teal = vm.showOnionSkin)
+                KmButton("Safe", { vm.showSafeZones = !vm.showSafeZones }, active = vm.showSafeZones)
+                KmButton("Tracks", { vm.showMultiTrack = !vm.showMultiTrack }, teal = vm.showMultiTrack)
+                KmButton("-0.5s", { vm.nudgeShotDuration(-0.5f) })
+                KmButton("+0.5s", { vm.nudgeShotDuration(0.5f) })
                 KmButton("BGM", { vm.bgmOn = !vm.bgmOn; vm.syncAudioSettings() }, active = vm.bgmOn)
                 KmButton("SFX", { vm.sfxOn = !vm.sfxOn; vm.syncAudioSettings() }, active = vm.sfxOn)
                 KmButton("TTS", { vm.ttsOn = !vm.ttsOn; vm.syncAudioSettings() }, active = vm.ttsOn)
                 KmButton("Sub", { vm.showCaptions = !vm.showCaptions }, active = vm.showCaptions)
                 KmButton("Guides", { vm.showGuides = !vm.showGuides }, active = vm.showGuides)
                 KmButton("Full", { vm.isFullscreen = true })
+            }
+            // Row 3: Inline Quick Caption editor for active shot
+            val activeShot = vm.curShot()
+            if (activeShot != null) {
+                val capVal = activeShot.optString("caption").ifBlank { activeShot.optString("tts_text") }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(KmColors.InputBg)
+                        .border(1.dp, KmColors.Border, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        "CAP",
+                        color = KmColors.Accent2,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    BasicTextField(
+                        value = capVal,
+                        onValueChange = { vm.updateActiveShotCaption(it) },
+                        singleLine = true,
+                        textStyle = TextStyle(color = KmColors.Text, fontSize = 10.5.sp),
+                        cursorBrush = SolidColor(KmColors.Accent),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { inner ->
+                            Box {
+                                if (capVal.isEmpty()) Text("Tap to type shot caption / TTS line…", color = Color(0xFF475569), fontSize = 10.sp)
+                                inner()
+                            }
+                        }
+                    )
+                    Text(
+                        String.format(Locale.US, "%.1fs", activeShot.optDouble("duration", 3.0)),
+                        color = Color(0xFFFDE68A),
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }
@@ -470,6 +617,12 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
 private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
     @Suppress("UNUSED_VARIABLE") val rev = vm.revision
     val pt = vm.playTime
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(vm.snapGuideX, vm.snapGuideY) {
+        if (vm.snapGuideX != null || vm.snapGuideY != null) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
     Canvas(
         modifier = modifier
             .pointerInput(vm.activeShotIdx, vm.activeInstIdx, vm.stageTool) {
@@ -561,7 +714,11 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
             fastPreview = vm.fastPreview,
             suppressOverlays = false,
             freezeSelectedAtStart = vm.isDraggingWalkArrow,
-            lipSyncLevel = if (vm.isPlaying) vm.audio.getLiveLipSyncLevel() else null
+            lipSyncLevel = if (vm.isPlaying) vm.audio.getLiveLipSyncLevel() else null,
+            showOnionSkin = vm.showOnionSkin,
+            showSafeZones = vm.showSafeZones,
+            snapGuideX = vm.snapGuideX,
+            snapGuideY = vm.snapGuideY
         )
         val ms = (System.nanoTime() - t0) / 1_000_000f
         if (!vm.isSimpleMode) {
@@ -635,10 +792,12 @@ private fun TimelineBar(vm: StudioViewModel) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(124.dp)
             .background(KmColors.PanelDark)
             .border(0.5.dp, KmColors.Border)
     ) {
+        if (vm.showMultiTrack && shotList.isNotEmpty()) {
+            MultiTrackDrawer(vm, shotList)
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -649,9 +808,11 @@ private fun TimelineBar(vm: StudioViewModel) {
             Text("TIMELINE · ${shotList.size} SHOTS", color = KmColors.Muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 KmButton("+ Shot", { vm.addShot() }, teal = true)
+                KmButton("+ Cont", { vm.addContinueShot() }, active = true)
                 KmButton("+ React", { vm.addReactionShot() })
                 KmButton("⇄ Rev", { vm.addReverseShot() })
                 KmButton("Split", { vm.splitCurrentShot() })
+                KmButton("Tracks", { vm.showMultiTrack = !vm.showMultiTrack }, teal = vm.showMultiTrack)
                 KmButton("◀", { vm.moveShot(vm.activeShotIdx, vm.activeShotIdx - 1) })
                 KmButton("▶", { vm.moveShot(vm.activeShotIdx, vm.activeShotIdx + 1) })
                 KmButton("Dup", { vm.duplicateCurrentShot() })
@@ -660,7 +821,7 @@ private fun TimelineBar(vm: StudioViewModel) {
             }
         }
         LazyRow(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().height(90.dp).padding(horizontal = 10.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -706,6 +867,201 @@ private fun TimelineBar(vm: StudioViewModel) {
                     }
                     Text("${sh.optString("scene")} • $camType", color = KmColors.Text, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiTrackDrawer(vm: StudioViewModel, shotList: List<org.json.JSONObject>) {
+    val total = vm.totalDuration().coerceAtLeast(0.5f)
+    val headFrac = (vm.playTime / total).coerceIn(0f, 1f)
+    val actorIds = remember(vm.revision) {
+        shotList.flatMap { sh ->
+            val cast = sh.optJSONArray("cast") ?: JSONArray()
+            (0 until cast.length()).mapNotNull { cast.optJSONObject(it)?.optString("actor")?.takeIf { s -> s.isNotBlank() } }
+        }.distinct().take(4)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF070B14))
+            .border(0.5.dp, KmColors.Border)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("MULTI-TRACK MIXER (${actorIds.size} actors · TTS · SFX · BGM)", color = KmColors.Accent2, fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp)
+            Text("Hide", color = KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { vm.showMultiTrack = false }.padding(horizontal = 4.dp))
+        }
+
+        // Actor animation queue tracks
+        actorIds.forEach { aid ->
+            TrackLaneRow(label = aid, labelColor = Color(0xFFFDE68A), headFrac = headFrac) {
+                shotList.forEachIndexed { sIdx, sh ->
+                    val dur = sh.optDouble("duration", 3.0).toFloat().coerceAtLeast(0.1f)
+                    val cast = sh.optJSONArray("cast")
+                    var foundIdx = -1
+                    var foundInst: org.json.JSONObject? = null
+                    if (cast != null) {
+                        for (ci in 0 until cast.length()) {
+                            val c = cast.optJSONObject(ci) ?: continue
+                            if (c.optString("actor") == aid) { foundIdx = ci; foundInst = c; break }
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .weight(dur / total)
+                            .fillMaxHeight()
+                            .padding(horizontal = 0.5.dp)
+                            .clickable {
+                                if (foundIdx >= 0) vm.jumpToShotAndSelectActor(sIdx, foundIdx) else vm.jumpToShot(sIdx)
+                            }
+                    ) {
+                        if (foundInst != null) {
+                            val beats = foundInst.optJSONArray("beats")
+                            if (beats != null && beats.length() > 0) {
+                                Row(Modifier.fillMaxSize()) {
+                                    var used = 0f
+                                    for (bi in 0 until beats.length()) {
+                                        val b = beats.optJSONObject(bi) ?: continue
+                                        val hold = b.optDouble("hold", 1.2).toFloat().coerceAtLeast(0.2f)
+                                        val frac = (hold / dur).coerceAtLeast(0.05f)
+                                        used += hold
+                                        Box(
+                                            Modifier
+                                                .weight(frac)
+                                                .fillMaxHeight()
+                                                .padding(horizontal = 0.5.dp)
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(if (bi % 2 == 0) Color(0xAA8B5CF6) else Color(0xAAEC4899)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(b.optString("icon").ifBlank { b.optString("motion").take(3) }, color = Color.White, fontSize = 7.sp, maxLines = 1)
+                                        }
+                                    }
+                                    if (dur > used + 0.1f) Box(Modifier.weight((dur - used) / dur).fillMaxHeight())
+                                }
+                            } else {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(Color(0x448B5CF6))
+                                        .border(0.5.dp, Color(0x88A78BFA), RoundedCornerShape(2.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(foundInst.optString("motion").take(6), color = Color(0xFFE2E8F0), fontSize = 6.5.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Dialogue / TTS track
+        TrackLaneRow(label = "TTS", labelColor = Color(0xFFF59E0B), headFrac = headFrac) {
+            shotList.forEachIndexed { sIdx, sh ->
+                val dur = sh.optDouble("duration", 3.0).toFloat().coerceAtLeast(0.1f)
+                val txt = sh.optString("tts_text").ifBlank { sh.optString("caption") }
+                Box(
+                    Modifier
+                        .weight(dur / total)
+                        .fillMaxHeight()
+                        .padding(horizontal = 0.5.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (txt.isNotBlank()) Color(0x66F59E0B) else Color(0x18FFFFFF))
+                        .clickable { vm.jumpToShot(sIdx) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (txt.isNotBlank()) Text(txt, color = Color(0xFFFEF3C7), fontSize = 6.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp))
+                }
+            }
+        }
+
+        // SFX cues track
+        TrackLaneRow(label = "SFX", labelColor = Color(0xFF2DD4BF), headFrac = headFrac) {
+            shotList.forEachIndexed { sIdx, sh ->
+                val dur = sh.optDouble("duration", 3.0).toFloat().coerceAtLeast(0.1f)
+                val cues = sh.optJSONArray("sfx_cues")
+                Box(
+                    Modifier
+                        .weight(dur / total)
+                        .fillMaxHeight()
+                        .padding(horizontal = 0.5.dp)
+                        .background(Color(0x142DD4BF))
+                        .clickable { vm.jumpToShot(sIdx) }
+                ) {
+                    if (cues != null && cues.length() > 0) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            for (ci in 0 until cues.length()) {
+                                val cue = cues.optJSONObject(ci) ?: continue
+                                val at = cue.optDouble("at", 0.0).toFloat()
+                                val x = (at / dur).coerceIn(0.02f, 0.98f) * size.width
+                                drawRect(Color(0xFF2DD4BF), Offset(x - 2f, 1f), androidx.compose.ui.geometry.Size(4f, size.height - 2f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // BGM track
+        TrackLaneRow(label = "BGM", labelColor = Color(0xFF34D399), headFrac = headFrac) {
+            shotList.forEachIndexed { sIdx, sh ->
+                val dur = sh.optDouble("duration", 3.0).toFloat().coerceAtLeast(0.1f)
+                val bgm = sh.optString("bgm").takeIf { it.isNotBlank() && it != "silence" }
+                Box(
+                    Modifier
+                        .weight(dur / total)
+                        .fillMaxHeight()
+                        .padding(horizontal = 0.5.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (bgm != null) Color(0x4434D399) else Color(0x12FFFFFF))
+                        .clickable { vm.jumpToShot(sIdx) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (bgm != null) Text(bgm, color = Color(0xFFA7F3D0), fontSize = 6.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackLaneRow(
+    label: String,
+    labelColor: Color,
+    headFrac: Float,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            label.take(7),
+            color = labelColor,
+            fontSize = 7.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier.width(42.dp)
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color(0xFF0F172A))
+        ) {
+            Row(Modifier.fillMaxSize(), content = content)
+            Row(Modifier.fillMaxSize()) {
+                if (headFrac > 0.005f) Box(Modifier.weight(headFrac).fillMaxHeight())
+                Box(Modifier.width(1.5.dp).fillMaxHeight().background(Color.White))
+                if (1f - headFrac > 0.005f) Box(Modifier.weight(1f - headFrac).fillMaxHeight())
             }
         }
     }

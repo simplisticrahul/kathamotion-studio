@@ -28,14 +28,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.kathamotion.studio.nativeapp.theme.KmColors
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun StudioModals(vm: StudioViewModel) {
@@ -48,6 +55,7 @@ fun StudioModals(vm: StudioViewModel) {
         StudioModal.CAST_SHEET -> CastSheetModal(vm)
         StudioModal.PROMPT_BUILDER -> PromptBuilderModal(vm)
         StudioModal.SHORTCUTS -> HelpModal(vm)
+        StudioModal.QUICK_SEARCH -> QuickSearchModal(vm)
     }
 }
 
@@ -76,30 +84,68 @@ private fun ModalFrame(title: String, onClose: () -> Unit, content: @Composable 
 @Composable
 private fun ProjectsModal(vm: StudioViewModel) {
     var name by remember { mutableStateOf(vm.proj.optJSONObject("meta")?.optString("title") ?: "My Story") }
-    ModalFrame("Saved Projects Library", { vm.activeModal = StudioModal.NONE }) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
-            KmTextField("Project Title", name, { name = it }, modifier = Modifier.weight(1f))
-            KmButton("Save Current", { vm.saveCurrentProject(name) }, primary = true)
-        }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(vm.savedProjects, key = { it.id }) { item ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(KmColors.Panel2)
-                        .border(1.dp, KmColors.Border, RoundedCornerShape(8.dp))
-                        .padding(8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(item.name, color = KmColors.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${item.shotsCount} shots", color = KmColors.Muted, fontSize = 10.sp)
+    var cpLabel by remember { mutableStateOf("") }
+    val fmt = remember { SimpleDateFormat("MMM d · HH:mm", Locale.US) }
+    ModalFrame("Saved Projects & Checkpoints", { vm.activeModal = StudioModal.NONE }) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                KmTextField("Project Title", name, { name = it }, modifier = Modifier.weight(1f))
+                KmButton("Save Current", { vm.saveCurrentProject(name) }, primary = true)
+            }
+            if (vm.savedProjects.isNotEmpty()) {
+                Text("Saved Library (${vm.savedProjects.size})", color = KmColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                vm.savedProjects.forEach { item ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(KmColors.Panel2)
+                            .border(1.dp, KmColors.Border, RoundedCornerShape(8.dp))
+                            .padding(8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(item.name, color = KmColors.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${item.shotsCount} shots", color = KmColors.Muted, fontSize = 10.sp)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            KmButton("Load", { vm.loadSavedProject(item) }, teal = true)
+                            KmButton("Del", { vm.deleteSavedProject(item.id) }, danger = true)
+                        }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        KmButton("Load", { vm.loadSavedProject(item) }, teal = true)
-                        KmButton("Del", { vm.deleteSavedProject(item.id) }, danger = true)
+                }
+            }
+
+            // 5-Slot Manual Restore Checkpoints
+            Box(Modifier.fillMaxWidth().height(1.dp).background(KmColors.Border))
+            Text("Restore Checkpoints (${vm.checkpoints.size}/5)", color = Color(0xFFFDE68A), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                KmTextField("Checkpoint Note (optional)", cpLabel, { cpLabel = it }, modifier = Modifier.weight(1f))
+                KmButton("+ Save Slot", { vm.saveCheckpoint(cpLabel); cpLabel = "" }, teal = true)
+            }
+            if (vm.checkpoints.isEmpty()) {
+                Text("No checkpoints saved yet. Save up to 5 quick rollback snapshots.", color = KmColors.Muted, fontSize = 10.sp)
+            } else {
+                vm.checkpoints.forEach { cp ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF172033))
+                            .border(1.dp, Color(0x44F59E0B), RoundedCornerShape(8.dp))
+                            .padding(8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(cp.name, color = KmColors.Text, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${cp.shotsCount} shots · ${fmt.format(Date(cp.savedAt))}", color = KmColors.Muted, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            KmButton("Restore", { vm.restoreCheckpoint(cp) }, active = true)
+                            KmButton("×", { vm.deleteCheckpoint(cp.id) }, danger = true)
+                        }
                     }
                 }
             }
@@ -245,17 +291,273 @@ private fun PromptBuilderModal(vm: StudioViewModel) {
 private fun HelpModal(vm: StudioViewModel) {
     ModalFrame("Native Controls & Tips", { vm.activeModal = StudioModal.NONE }) {
         val tips = listOf(
-            "Drag on Stage (Select mode)" to "Move active actor directly",
-            "Toggle Gizmos" to "Highlight selected actor box",
-            "Simple / Pro Pill" to "Reveal limb joints & keyframes",
-            "Auto-Fix & Apply" to "Repair AI JSON & advance wizard",
+            "Drag on Stage (Select mode)" to "Move active actor with smart-guide snaps",
+            "Split Divider Handle" to "Drag between stage & inspector (or tap S/M/L)",
+            "Quick Search (🔍)" to "Jump to shots, actors, 158 anims, FX & tools",
+            "Undo / Redo Sliders" to "1 clean snapshot per drag (no history spam)",
+            "Onion Skin & Safe Zones" to "Prev-shot ghost & 9:16 Reels/Shorts margins",
+            "Loop / -1f / +1f" to "Frame-step & loop active shot or queue step",
+            "Checkpoints (Projects)" to "5 manual rollback slots persisted locally",
             "MediaCodec MP4 Export" to "Frame-exact H.264 to Downloads/KathaMotion/",
             "Hardware Back" to "Closes fullscreen / modal / double-tap exit"
         )
         tips.forEach { (k, v) ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(k, color = KmColors.Accent2, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text(v, color = KmColors.Muted, fontSize = 10.5.sp)
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(k, color = KmColors.Accent2, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                Text(v, color = KmColors.Muted, fontSize = 10.sp)
+            }
+        }
+    }
+}
+
+private data class QuickJumpEntry(
+    val category: String,
+    val badgeColor: Color,
+    val title: String,
+    val subtitle: String,
+    val searchText: String,
+    val action: () -> Unit
+)
+
+@Composable
+private fun QuickSearchModal(vm: StudioViewModel) {
+    val q = vm.quickSearchQuery.trim().lowercase(Locale.US)
+    val studioItems = remember(vm.studioAnimationsData) {
+        val arr = vm.studioAnimationsData.optJSONArray("items") ?: JSONArray()
+        (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+    }
+    val extraKeys = remember(vm.studioAnimationsData) {
+        val arr = vm.studioAnimationsData.optJSONArray("extra_prebuilt_keys") ?: JSONArray()
+        (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+    }
+    val poseKeys = remember(vm.librariesData) {
+        vm.librariesData.optJSONObject("POSE_PRESETS")?.keys()?.asSequence()?.toList().orEmpty()
+    }
+    val bgmKeys = remember(vm.librariesData) {
+        vm.librariesData.optJSONObject("BGM_PRESET_LIBRARY")?.keys()?.asSequence()?.toList().orEmpty()
+    }
+    val sfxKeys = remember(vm.librariesData) {
+        vm.librariesData.optJSONObject("DAILY_SFX_LIBRARY")?.keys()?.asSequence()?.toList().orEmpty()
+    }
+
+    val allEntries = remember(vm.revision, vm.activeShotIdx, vm.animQueueMode) {
+        val out = mutableListOf<QuickJumpEntry>()
+        // Tools & Modals
+        val toolDefs = listOf(
+            Triple("Continue Shot (+ Cont)", "Start next shot from previous end positions") { vm.addContinueShot() },
+            Triple("Toggle Onion Skin Ghost", "Show translucent previous shot silhouettes") { vm.showOnionSkin = !vm.showOnionSkin },
+            Triple("Toggle 9:16 Safe Zones", "Shorts / Reels / TikTok UI margins overlay") { vm.showSafeZones = !vm.showSafeZones },
+            Triple("Toggle Multi-Track Drawer", "Show Actors, TTS, SFX & BGM tracks") { vm.showMultiTrack = !vm.showMultiTrack },
+            Triple("Toggle Loop Active Shot", "Repeat current shot during playback") { vm.toggleLoopShot() },
+            Triple("Apply Lighting → All Shots", "Copy grade, palette, FX & rim lighting") { vm.applyLightingToAllShots() },
+            Triple("Apply Cam Feel → All Shots", "Copy cam feel, ease, shake & parallax") { vm.applyCameraFeelToAllShots() },
+            Triple("Match Previous Shot Camera", "Start camera matches previous shot end") { vm.matchPrevShotCamera() },
+            Triple("Auto-Direct Story", "Auto pick camera angles, transitions & pacing") { vm.autoDirectStory() },
+            Triple("Smart Reframe (16:9 ↔ 9:16)", "Switch aspect and auto-center actors") { vm.smartReframe() },
+            Triple("Save Manual Checkpoint", "Save current state into 5-slot rollback") { vm.saveCheckpoint(null) },
+            Triple("Projects & Checkpoints", "Open library and 5 restore slots") { vm.activeModal = StudioModal.PROJECTS },
+            Triple("Storyboard Grid", "View all shots in visual grid") { vm.activeModal = StudioModal.STORYBOARD },
+            Triple("Script → Shots Generator", "Turn dialogue lines into shots") { vm.activeModal = StudioModal.SCRIPT_GEN },
+            Triple("Actor & Scene Vault", "Reusable saved rigs and rooms") { vm.activeModal = StudioModal.VAULT },
+            Triple("Cast Turnaround Sheet", "Inspect Front / 3/4 / Side views") { vm.activeModal = StudioModal.CAST_SHEET },
+            Triple("Master AI Prompt", "Copy schema-locked LLM story prompt") { vm.activeModal = StudioModal.PROMPT_BUILDER },
+            Triple("Fit All Shots to TTS", "Measure spoken TTS durations for all shots") { vm.fitAllShotDurationsToTts() },
+            Triple("Export MP4 Video", "Open native H.264 + AAC export tab") { vm.activeTab = InspectorTab.EXPORT }
+        )
+        toolDefs.forEach { (title, sub, fn) ->
+            out.add(QuickJumpEntry("TOOL", Color(0xFF38BDF8), title, sub, "$title $sub tool modal action".lowercase(Locale.US), fn))
+        }
+
+        // Shots
+        val shots = vm.proj.optJSONArray("shots")
+        if (shots != null) {
+            for (i in 0 until shots.length()) {
+                val sh = shots.optJSONObject(i) ?: continue
+                val sc = sh.optString("scene")
+                val cap = sh.optString("caption").ifBlank { sh.optString("tts_text") }
+                val dur = sh.optDouble("duration", 3.0)
+                val camType = sh.optJSONObject("camera")?.optString("shot_type").orEmpty()
+                out.add(
+                    QuickJumpEntry(
+                        "SHOT",
+                        Color(0xFFF59E0B),
+                        "Shot ${i + 1} · $sc (${String.format(Locale.US, "%.1fs", dur)})",
+                        cap.ifBlank { "$camType · ${sh.optString("speaker")}" },
+                        "shot ${i + 1} $sc $cap $camType ${sh.optString("speaker")}".lowercase(Locale.US)
+                    ) { vm.jumpToShot(i) }
+                )
+            }
+        }
+
+        // Actors in Project
+        val actors = vm.proj.optJSONObject("actors")
+        if (actors != null) {
+            actors.keys().forEach { aid ->
+                val rig = actors.optJSONObject(aid) ?: return@forEach
+                val nm = rig.optString("name", aid)
+                var targetShot = vm.activeShotIdx
+                var targetInst = 0
+                if (shots != null) {
+                    outer@ for (si in 0 until shots.length()) {
+                        val cArr = shots.optJSONObject(si)?.optJSONArray("cast") ?: continue
+                        for (ci in 0 until cArr.length()) {
+                            if (cArr.optJSONObject(ci)?.optString("actor") == aid) {
+                                targetShot = si; targetInst = ci; break@outer
+                            }
+                        }
+                    }
+                }
+                out.add(
+                    QuickJumpEntry(
+                        "ACTOR",
+                        Color(0xFFA78BFA),
+                        "$nm ($aid)",
+                        "${rig.optString("build")} · ${rig.optString("outfit")} · jump to Shot ${targetShot + 1}",
+                        "actor $aid $nm ${rig.optString("build")} ${rig.optString("outfit")}".lowercase(Locale.US)
+                    ) {
+                        vm.jumpToShotAndSelectActor(targetShot, targetInst)
+                        vm.activeTab = InspectorTab.RIG
+                    }
+                )
+            }
+        }
+
+        // FX Presets
+        val fxList = listOf("letterbox", "rain", "fog", "heat_haze", "dust_motes", "sunbeams", "fireflies", "petals", "snow", "film_grain", "speed_lines", "lens_flare", "wet_reflections", "lightning")
+        fxList.forEach { fxName ->
+            val label = fxName.replace("_", " ").replaceFirstChar { it.uppercase() }
+            out.add(
+                QuickJumpEntry("FX", Color(0xFF2DD4BF), "FX: $label", "Toggle atmosphere effect on active shot", "fx effect $fxName $label".lowercase(Locale.US)) {
+                    val shot = vm.curShot() ?: return@QuickJumpEntry
+                    vm.mutateProject { _ ->
+                        val arr = shot.optJSONArray("fx") ?: JSONArray()
+                        val set = mutableSetOf<String>()
+                        for (i in 0 until arr.length()) set.add(arr.optString(i))
+                        if (fxName in set) set.remove(fxName) else set.add(fxName)
+                        shot.put("fx", JSONArray(set.toList()))
+                    }
+                    vm.showToast("Toggled FX: $label")
+                }
+            )
+        }
+
+        // 112 Studio Animations
+        studioItems.forEach { item ->
+            val id = item.optString("id")
+            val nm = item.optString("name", id)
+            val cat = item.optString("category")
+            val icon = item.optString("icon", "🎬")
+            val dur = item.optDouble("duration", 2.0)
+            out.add(
+                QuickJumpEntry(
+                    "ANIM",
+                    Color(0xFFF472B6),
+                    "$icon $nm",
+                    "$cat · ${String.format(Locale.US, "%.1fs", dur)} · ${if (vm.animQueueMode) "+ Queue" else "Apply"}",
+                    "anim $id $nm $cat ${item.optString("prebuilt_ref")}".lowercase(Locale.US)
+                ) {
+                    if (vm.animQueueMode) vm.enqueueStudioAnimation(item) else vm.applyStudioAnimation(item)
+                    vm.activeTab = InspectorTab.ANIM
+                }
+            )
+        }
+
+        // 24 Extra Prebuilt
+        extraKeys.forEach { k ->
+            val label = k.replace("_", " ").replaceFirstChar { it.uppercase() }
+            out.add(
+                QuickJumpEntry("EXTRA", Color(0xFF94A3B8), label, "Extra Prebuilt action", "anim prebuilt extra $k $label".lowercase(Locale.US)) {
+                    if (vm.animQueueMode) vm.enqueuePrebuiltAnimation(k) else vm.applyPrebuiltAction(k)
+                    vm.activeTab = InspectorTab.ANIM
+                }
+            )
+        }
+
+        // 22 Poses
+        poseKeys.forEach { k ->
+            val label = k.replace("_", " ").replaceFirstChar { it.uppercase() }
+            out.add(
+                QuickJumpEntry("POSE", Color(0xFFFDE047), "Pose: $label", "Static pose preset", "pose $k $label".lowercase(Locale.US)) {
+                    if (vm.animQueueMode) vm.enqueuePosePreset(k) else vm.applyPosePreset(k)
+                    vm.activeTab = InspectorTab.ANIM
+                }
+            )
+        }
+
+        // BGM & SFX presets
+        bgmKeys.forEach { k ->
+            out.add(
+                QuickJumpEntry("BGM", Color(0xFF34D399), "BGM: ${k.replace('_', ' ')}", "Set background music for shot", "bgm music sound $k".lowercase(Locale.US)) {
+                    vm.applyBgmPreset(k)
+                }
+            )
+        }
+        sfxKeys.forEach { k ->
+            out.add(
+                QuickJumpEntry("SFX", Color(0xFF60A5FA), "SFX Cue: ${k.replace('_', ' ')}", "Add sound cue at playhead", "sfx sound cue $k".lowercase(Locale.US)) {
+                    vm.addSfxCueToShot(k)
+                }
+            )
+        }
+        out
+    }
+
+    val filtered = remember(allEntries, q) {
+        if (q.isBlank()) {
+            allEntries.filter { it.category in setOf("TOOL", "SHOT", "ACTOR") }.take(30)
+        } else {
+            allEntries.filter { it.searchText.contains(q) }.take(45)
+        }
+    }
+
+    ModalFrame("🔍 Quick Jump & Command Search", { vm.activeModal = StudioModal.NONE }) {
+        KmTextField(
+            label = "Search shots, actors, 158 anims, FX, BGM, SFX, tools…",
+            value = vm.quickSearchQuery,
+            onValueChange = { vm.quickSearchQuery = it }
+        )
+        Text(
+            if (q.isBlank()) "Showing quick tools, shots & actors (${allEntries.size} searchable items)" else "${filtered.size} matches",
+            color = KmColors.Muted,
+            fontSize = 9.5.sp
+        )
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            items(filtered.size) { idx ->
+                val e = filtered[idx]
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(KmColors.Panel2)
+                        .border(1.dp, KmColors.Border, RoundedCornerShape(7.dp))
+                        .clickable {
+                            vm.activeModal = StudioModal.NONE
+                            vm.quickSearchQuery = ""
+                            e.action()
+                        }
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        e.category,
+                        color = Color(0xFF0B1120),
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(e.badgeColor)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(e.title, color = KmColors.Text, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(e.subtitle, color = KmColors.Muted, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text("→", color = KmColors.Accent2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }

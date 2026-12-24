@@ -31,6 +31,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,13 +129,29 @@ fun KmDropdown(
     }
 }
 
+val LocalSliderUndo = compositionLocalOf<Pair<() -> Unit, () -> Unit>?> { null }
+
 @Composable
 fun KmSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, valueText: String, onChange: (Float) -> Unit) {
+    val sliderUndo = LocalSliderUndo.current
+    var dragging by remember { mutableStateOf(false) }
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = KmColors.Muted, fontSize = 10.sp, modifier = Modifier.width(74.dp), maxLines = 1)
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onChange,
+            onValueChange = { next ->
+                if (!dragging) {
+                    dragging = true
+                    sliderUndo?.first?.invoke()
+                }
+                onChange(next)
+            },
+            onValueChangeFinished = {
+                if (dragging) {
+                    dragging = false
+                    sliderUndo?.second?.invoke()
+                }
+            },
             valueRange = range,
             modifier = Modifier.weight(1f).height(24.dp),
             colors = SliderDefaults.colors(thumbColor = KmColors.Accent2, activeTrackColor = KmColors.Accent2, inactiveTrackColor = KmColors.Border)
@@ -298,6 +315,11 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
                 KmButton("BG Image", onPickBgImage, teal = true, modifier = Modifier.weight(1f))
                 KmButton("Clear BG", { vm.clearBgImage() }, danger = true)
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                KmButton("Light→All", { vm.applyLightingToAllShots() }, teal = true, modifier = Modifier.weight(1f))
+                KmButton("Cam Feel→All", { vm.applyCameraFeelToAllShots() }, modifier = Modifier.weight(1f))
+                KmButton("Match Prev", { vm.matchPrevShotCamera() }, active = vm.activeShotIdx > 0, modifier = Modifier.weight(1f))
+            }
         }
 
         InspectorCard("Cinema Looks & Weather Presets") {
@@ -444,6 +466,8 @@ fun RigInspectorTab(vm: StudioViewModel) {
                 for (i in 0 until cast.length()) {
                     val c = cast.optJSONObject(i) ?: continue
                     val sel = i == vm.activeInstIdx
+                    val isLocked = c.optBoolean("locked", false)
+                    val isHidden = c.optBoolean("hidden", false)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -451,11 +475,23 @@ fun RigInspectorTab(vm: StudioViewModel) {
                             .background(if (sel) KmColors.AmberBg else KmColors.InputBg)
                             .border(1.dp, if (sel) KmColors.Accent else KmColors.Border, RoundedCornerShape(6.dp))
                             .clickable { vm.activeInstIdx = i }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .padding(horizontal = 7.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(c.optString("actor"), color = KmColors.Text, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text("${c.optString("motion")} · ${c.optString("walk_mode", "auto")}", color = KmColors.Muted, fontSize = 10.sp)
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                c.optString("actor") + if (isLocked) " 🔒" else "" + if (isHidden) " (Hidden)" else "",
+                                color = if (isHidden) KmColors.Muted else KmColors.Text,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text("${c.optString("motion")} · ${c.optString("walk_mode", "auto")}", color = KmColors.Muted, fontSize = 9.5.sp, maxLines = 1)
+                        }
+                        KmButton(if (isLocked) "🔒" else "🔓", { vm.toggleActorLock(i) }, active = isLocked)
+                        KmButton(if (isHidden) "🙈" else "👁", { vm.toggleActorHidden(i) }, danger = isHidden)
                     }
                 }
             }
