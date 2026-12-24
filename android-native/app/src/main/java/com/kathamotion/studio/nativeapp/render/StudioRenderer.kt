@@ -458,7 +458,7 @@ class StudioRenderer {
                 drawSnapGuides(canvas, wf, hf, snapGuideX, snapGuideY)
             }
             if (!isPlaying && timing.index == activeShotIdx) {
-                drawWalkPathArrow(canvas, wf, hf, shot, selectedInstIdx, showGizmos)
+                drawWalkPathArrow(canvas, wf, hf, shot, selectedInstIdx, showGizmos, cam, prog, freezeSelectedAtStart)
             }
             if (!isPlaying && showCamBox && timing.index == activeShotIdx) {
                 drawCamBoxGizmo(canvas, wf, hf, shot)
@@ -1371,18 +1371,71 @@ class StudioRenderer {
         }
     }
 
-    fun findActorAtPoint(proj: JSONObject, shotIdx: Int, normX: Float, normY: Float): Int {
+    private fun worldToScreen(wx: Float, wy: Float, cam: CamState, wf: Float, hf: Float): Pair<Float, Float> {
+        val dx = wx - cam.targetX
+        val dy = wy - cam.targetY
+        val c = cos(cam.tiltRad)
+        val s = sin(cam.tiltRad)
+        val rx = (dx * c - dy * s) * cam.zoom
+        val ry = (dx * s + dy * c) * cam.zoom
+        return (wf * 0.5f + cam.breathX + rx) to (hf * 0.5f + cam.breathY + ry)
+    }
+
+    fun screenToWorldNorm(
+        proj: JSONObject,
+        shotIdx: Int,
+        playTime: Float,
+        screenX: Float,
+        screenY: Float,
+        canvasW: Float,
+        canvasH: Float
+    ): Pair<Float, Float> {
+        val shots = proj.optJSONArray("shots") ?: return (screenX / max(1f, canvasW)) to (screenY / max(1f, canvasH))
+        if (shotIdx !in 0 until shots.length()) return (screenX / max(1f, canvasW)) to (screenY / max(1f, canvasH))
+        val shot = shots.getJSONObject(shotIdx)
+        val shotStart = ProjectEngine.getShotStartTime(proj, shotIdx)
+        val dur = max(0.5f, shot.optDouble("duration", 4.0).toFloat())
+        val localT = (playTime - shotStart).coerceIn(0f, dur)
+        val prog = (localT / dur).coerceIn(0f, 1f)
+        val cam = computeCamera(shot, localT, prog, canvasW, canvasH)
+        val rx = (screenX - canvasW * 0.5f - cam.breathX) / max(0.01f, cam.zoom)
+        val ry = (screenY - canvasH * 0.5f - cam.breathY) / max(0.01f, cam.zoom)
+        val c = cos(-cam.tiltRad)
+        val s = sin(-cam.tiltRad)
+        val wx = rx * c - ry * s + cam.targetX
+        val wy = rx * s + ry * c + cam.targetY
+        return (wx / max(1f, canvasW)) to (wy / max(1f, canvasH))
+    }
+
+    fun findActorAtPoint(
+        proj: JSONObject,
+        shotIdx: Int,
+        normX: Float,
+        normY: Float,
+        playTime: Float = 0f,
+        canvasW: Float = 1000f,
+        canvasH: Float = 562f
+    ): Int {
         val shots = proj.optJSONArray("shots") ?: return -1
         if (shotIdx !in 0 until shots.length()) return -1
-        val cast = shots.getJSONObject(shotIdx).optJSONArray("cast") ?: return -1
+        val shot = shots.getJSONObject(shotIdx)
+        val cast = shot.optJSONArray("cast") ?: return -1
+        val shotStart = ProjectEngine.getShotStartTime(proj, shotIdx)
+        val dur = max(0.5f, shot.optDouble("duration", 4.0).toFloat())
+        val prog = ((playTime - shotStart) / dur).coerceIn(0f, 1f)
+        val (wx, wy) = screenToWorldNorm(proj, shotIdx, playTime, normX * canvasW, normY * canvasH, canvasW, canvasH)
         var bestIdx = -1
         var bestDist = 0.14f
         for (i in 0 until cast.length()) {
             val c = cast.optJSONObject(i) ?: continue
             if (c.optBoolean("hidden", false)) continue
-            val ax = c.optDouble("x", 0.5).toFloat()
-            val ay = c.optDouble("y", 0.83).toFloat() - 0.18f
-            val d = kotlin.math.hypot((normX - ax).toDouble(), ((normY - ay) * 0.6).toDouble()).toFloat()
+            val sx = c.optDouble("x", 0.5).toFloat()
+            val ex = c.optDouble("x1", sx.toDouble()).toFloat()
+            val sy = c.optDouble("y", 0.83).toFloat()
+            val ey = c.optDouble("y1", sy.toDouble()).toFloat()
+            val ax = sx + (ex - sx) * prog
+            val ay = sy + (ey - sy) * prog - 0.18f
+            val d = kotlin.math.hypot((wx - ax).toDouble(), ((wy - ay) * 0.6).toDouble()).toFloat()
             if (d < bestDist) { bestDist = d; bestIdx = i }
         }
         return bestIdx
@@ -1414,19 +1467,24 @@ class StudioRenderer {
         normX: Float,
         normY: Float,
         canvasW: Float = 1000f,
-        canvasH: Float = 562f
+        canvasH: Float = 562f,
+        playTime: Float = 0f
     ): Boolean {
         val shots = proj.optJSONArray("shots") ?: return false
         if (shotIdx !in 0 until shots.length()) return false
-        val cast = shots.getJSONObject(shotIdx).optJSONArray("cast") ?: return false
+        val shot = shots.getJSONObject(shotIdx)
+        val cast = shot.optJSONArray("cast") ?: return false
         if (instIdx !in 0 until cast.length()) return false
         val inst = cast.optJSONObject(instIdx) ?: return false
         val a = getWalkArrowAnchor(inst)
-        val yOff = 0.06f * canvasH
-        val x0 = a[0] * canvasW
-        val y0 = a[1] * canvasH - yOff
-        val x1 = a[2] * canvasW
-        val y1 = a[3] * canvasH - yOff
+        val shotStart = ProjectEngine.getShotStartTime(proj, shotIdx)
+        val dur = max(0.5f, shot.optDouble("duration", 4.0).toFloat())
+        val localT = (playTime - shotStart).coerceIn(0f, dur)
+        val prog = (localT / dur).coerceIn(0f, 1f)
+        val cam = computeCamera(shot, localT, prog, canvasW, canvasH)
+        val yOff = 0.045f * canvasH
+        val (x0, y0) = worldToScreen(a[0] * canvasW, a[1] * canvasH - yOff, cam, canvasW, canvasH)
+        val (x1, y1) = worldToScreen(a[2] * canvasW, a[3] * canvasH - yOff, cam, canvasW, canvasH)
         val px = normX * canvasW
         val py = normY * canvasH
         val u = max(0.75f, min(canvasW, canvasH) / 480f)
@@ -1440,19 +1498,28 @@ class StudioRenderer {
         return kotlin.math.hypot((px - ax).toDouble(), (py - ay).toDouble()) <= hitR * 0.85f
     }
 
-    private fun drawWalkPathArrow(canvas: Canvas, wf: Float, hf: Float, shot: JSONObject, selectedInstIdx: Int, showGizmos: Boolean) {
+    private fun drawWalkPathArrow(
+        canvas: Canvas,
+        wf: Float,
+        hf: Float,
+        shot: JSONObject,
+        selectedInstIdx: Int,
+        showGizmos: Boolean,
+        cam: CamState,
+        prog: Float,
+        freezeSelectedAtStart: Boolean
+    ) {
         val cast = shot.optJSONArray("cast") ?: return
         if (selectedInstIdx !in 0 until cast.length()) return
         val inst = cast.optJSONObject(selectedInstIdx) ?: return
+        if (inst.optBoolean("hidden", false)) return
         val a = getWalkArrowAnchor(inst)
         val hasPath = a[4] > 0.5f
         if (!showGizmos && !hasPath) return
 
-        val yOff = hf * 0.06f
-        val x0 = a[0] * wf
-        val y0 = a[1] * hf - yOff
-        val x1 = a[2] * wf
-        val y1 = a[3] * hf - yOff
+        val yOff = hf * 0.045f
+        val (x0, y0) = worldToScreen(a[0] * wf, a[1] * hf - yOff, cam, wf, hf)
+        val (x1, y1) = worldToScreen(a[2] * wf, a[3] * hf - yOff, cam, wf, hf)
         val u = max(0.75f, min(wf, hf) / 480f)
 
         val lineP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1484,11 +1551,22 @@ class StudioRenderer {
         val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.parseColor("#2DD4BF") }
         canvas.drawPath(arrowP, fp)
 
-        // START amber anchor dot
+        // START amber anchor dot locked to actor's exact start feet/ankles
         fp.color = Color.parseColor("#F59E0B")
         canvas.drawCircle(x0, y0, 7.5f * u, fp)
         val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * u; color = Color.parseColor("#0F172A") }
         canvas.drawCircle(x0, y0, 7.5f * u, sp)
+
+        // Live mid-shot position dot directly on the character when scrubbed past start
+        if (hasPath && !freezeSelectedAtStart && prog > 0.03f) {
+            val curWx = (a[0] + (a[2] - a[0]) * prog) * wf
+            val curWy = (a[1] + (a[3] - a[1]) * prog) * hf - yOff
+            val (cx, cy) = worldToScreen(curWx, curWy, cam, wf, hf)
+            fp.color = Color.WHITE
+            canvas.drawCircle(cx, cy, 4.5f * u, fp)
+            sp.color = Color.parseColor("#0F172A"); sp.strokeWidth = 1.6f * u
+            canvas.drawCircle(cx, cy, 4.5f * u, sp)
+        }
 
         // Draggable END circle handle
         val endR = 13.5f * u

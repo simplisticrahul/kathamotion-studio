@@ -633,12 +633,16 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                     var usedMultiTouch = false
                     var totalDist = 0f
                     var prevPos = down.position
+                    val cw = size.width.toFloat().coerceAtLeast(1f)
+                    val chH = size.height.toFloat().coerceAtLeast(1f)
+                    val ptAtDown = vm.playTime
                     val draggingEnd = vm.stageTool == "select" && vm.renderer.hitTestEndHandle(
                         vm.proj, vm.activeShotIdx, vm.activeInstIdx,
-                        down.position.x / size.width.toFloat(),
-                        down.position.y / size.height.toFloat(),
-                        canvasW = size.width.toFloat(),
-                        canvasH = size.height.toFloat()
+                        down.position.x / cw,
+                        down.position.y / chH,
+                        canvasW = cw,
+                        canvasH = chH,
+                        playTime = ptAtDown
                     )
                     vm.isDraggingWalkArrow = draggingEnd
 
@@ -660,6 +664,7 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                         } else if (!usedMultiTouch) {
                             val ch = pressed.first()
                             val delta = ch.position - prevPos
+                            val prevScreen = prevPos
                             prevPos = ch.position
                             totalDist += delta.getDistance()
                             if (dragged || totalDist > slop) {
@@ -669,12 +674,22 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                                     val inst = vm.curInst()
                                     if (inst != null) {
                                         if (draggingEnd) {
-                                            val ex = ch.position.x / size.width.toFloat()
-                                            val ey = (ch.position.y / size.height.toFloat()) + 0.06f
-                                            vm.dragActorEndTo(ex, ey)
+                                            val wPos = vm.renderer.screenToWorldNorm(
+                                                vm.proj, vm.activeShotIdx, vm.playTime,
+                                                ch.position.x, ch.position.y, cw, chH
+                                            )
+                                            vm.dragActorEndTo(wPos.first, wPos.second + 0.045f)
                                         } else {
-                                            val nx = inst.optDouble("x", 0.5).toFloat() + delta.x / size.width.toFloat()
-                                            val ny = inst.optDouble("y", 0.83).toFloat() + delta.y / size.height.toFloat()
+                                            val wPrev = vm.renderer.screenToWorldNorm(
+                                                vm.proj, vm.activeShotIdx, vm.playTime,
+                                                prevScreen.x, prevScreen.y, cw, chH
+                                            )
+                                            val wNow = vm.renderer.screenToWorldNorm(
+                                                vm.proj, vm.activeShotIdx, vm.playTime,
+                                                ch.position.x, ch.position.y, cw, chH
+                                            )
+                                            val nx = inst.optDouble("x", 0.5).toFloat() + (wNow.first - wPrev.first)
+                                            val ny = inst.optDouble("y", 0.83).toFloat() + (wNow.second - wPrev.second)
                                             vm.dragActorTo(nx, ny)
                                         }
                                     }
@@ -690,8 +705,10 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                         vm.finishDragCommit()
                     } else {
                         vm.selectActorAtPoint(
-                            down.position.x / size.width.toFloat(),
-                            down.position.y / size.height.toFloat()
+                            down.position.x / cw,
+                            down.position.y / chH,
+                            cw,
+                            chH
                         )
                     }
                 }

@@ -1529,8 +1529,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // =========================================================================
     // MISSING FEATURES PORTED FROM WEB ENGINE (v2.2.0)
     // =========================================================================
-    fun selectActorAtPoint(normX: Float, normY: Float) {
-        val hit = renderer.findActorAtPoint(proj, activeShotIdx, normX, normY)
+    fun selectActorAtPoint(normX: Float, normY: Float, canvasW: Float = 1000f, canvasH: Float = 562f) {
+        val hit = renderer.findActorAtPoint(proj, activeShotIdx, normX, normY, playTime, canvasW, canvasH)
         if (hit >= 0 && hit != activeInstIdx) {
             activeInstIdx = hit
         }

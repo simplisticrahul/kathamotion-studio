@@ -360,6 +360,7 @@ private fun QuickSearchModal(vm: StudioViewModel) {
             Triple("Script → Shots Generator", "Turn dialogue lines into shots") { vm.activeModal = StudioModal.SCRIPT_GEN },
             Triple("Actor & Scene Vault", "Reusable saved rigs and rooms") { vm.activeModal = StudioModal.VAULT },
             Triple("Cast Turnaround Sheet", "Inspect Front / 3/4 / Side views") { vm.activeModal = StudioModal.CAST_SHEET },
+            Triple("Face Editor (Eyes / Nose / Ears)", "Change facial styles, marks & colors") { vm.activeTab = InspectorTab.RIG },
             Triple("Master AI Prompt", "Copy schema-locked LLM story prompt") { vm.activeModal = StudioModal.PROMPT_BUILDER },
             Triple("Fit All Shots to TTS", "Measure spoken TTS durations for all shots") { vm.fitAllShotDurationsToTts() },
             Triple("Export MP4 Video", "Open native H.264 + AAC export tab") { vm.activeTab = InspectorTab.EXPORT }
