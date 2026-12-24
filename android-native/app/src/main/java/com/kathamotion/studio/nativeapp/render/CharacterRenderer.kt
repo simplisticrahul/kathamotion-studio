@@ -359,23 +359,36 @@ object CharacterRenderer {
 
         val moveDist = kotlin.math.hypot((endX - startX).toDouble(), (endY - startY).toDouble()).toFloat()
         val scaleDist = abs(scale1 - scale0)
-        val isSitting = posture == "sit" || abs(mot.optDouble("hipL", 0.0).toFloat()) > 0.75f
+        val spPoseEarly = beatSpPose ?: inst.optString("special_pose")
+        val poseType = mot.optString("pose_type", "auto")
+        val isHorizontalPose = poseType == "horizontal" ||
+            spPoseEarly in setOf("sleeping_bed", "lying_floor", "curled_fetal", "crawling_floor") ||
+            abs(mot.optDouble("body_rot", 0.0)) > 20.0
+        val isSitting = posture == "sit" || (!isHorizontalPose && abs(mot.optDouble("hipL", 0.0).toFloat()) > 0.75f && abs(mot.optDouble("hipR", 0.0).toFloat()) > 0.75f)
         val isKneeling = posture == "kneel"
-        val wantsWalk = walkMode == "toward" || walkMode == "away" || walkMode == "inplace" || moveDist > 0.015f || scaleDist > 0.05f
-        val isWalking = inst.optBoolean("autoWalk", true) && wantsWalk && !isSitting && !isKneeling
-        val freq = max(0.5f, mot.optDouble("freq", 2.8).toFloat())
+        val freq = mot.optDouble("freq", 2.2).toFloat().coerceIn(0.6f, 12.0f)
         val ampLegL = mot.optDouble("ampLegL", 0.0).toFloat()
         val ampLegR = mot.optDouble("ampLegR", 0.0).toFloat()
-        val hasMotionLegCycle = abs(ampLegL) > 0.08f
-        val isFrontBackWalk = (isWalking || hasMotionLegCycle) && (isFront || isBack) && !isSitting && !isKneeling
-        val walkSpeed = inst.optDouble("walkSpeed", if (isFrontBackWalk) 6.8 else 7.2).toFloat()
-        val walkPhase = if (hasMotionLegCycle) localT * freq else localT * walkSpeed
-        val isStepping = (isWalking || hasMotionLegCycle) && !isSitting && !isKneeling
+        val hasMotionLegCycle = abs(ampLegL) > 0.08f && !isSitting && !isKneeling && !isHorizontalPose
+        val isMovingOnStage = walkMode != "inplace" && (moveDist > 0.015f || scaleDist > 0.05f)
+        val wantsWalk = !isSitting && !isKneeling && !isHorizontalPose && (
+            hasMotionLegCycle ||
+            walkMode == "walk_inplace" ||
+            walkMode == "toward" ||
+            walkMode == "away" ||
+            isMovingOnStage
+        )
+        val isWalking = (hasMotionLegCycle || (inst.optBoolean("autoWalk", true) && wantsWalk)) && !isSitting && !isKneeling && !isHorizontalPose
+        val isStepping = isWalking
+        val isFrontBackWalk = isStepping && (isFront || isBack)
+        val walkSpeed = inst.optDouble("walkSpeed", if (isFrontBackWalk) 5.0 else 5.4).toFloat()
+        val walkPhase = localT * (if (hasMotionLegCycle) freq else walkSpeed)
+        val animPhase = localT * freq
         val walkStride = if (isStepping) sin(walkPhase) else 0f
         val frontStepL = if (isFrontBackWalk) max(0f, sin(walkPhase)) else 0f
         val frontStepR = if (isFrontBackWalk) max(0f, -sin(walkPhase)) else 0f
-        val walkSwayX = if (isFrontBackWalk) cos(walkPhase) * 4.2f else 0f
-        val walkRoll = if (isFrontBackWalk) cos(walkPhase) * 0.032f else 0f
+        val walkSwayX = if (isFrontBackWalk) cos(walkPhase) * 3.0f else 0f
+        val walkRoll = if (isFrontBackWalk) cos(walkPhase) * 0.022f else 0f
 
         var facing = if (inst.optInt("facing", 1) < 0) -1f else 1f
         if (beatFlipFacing) facing = -facing
@@ -415,12 +428,12 @@ object CharacterRenderer {
         }
 
         val walkBounce = when {
-            isFrontBackWalk -> -abs(sin(walkPhase)) * 9.0f
-            isStepping -> abs(walkStride) * 6.5f - 3.2f
+            isFrontBackWalk -> -abs(sin(walkPhase)) * 5.8f
+            isStepping -> abs(walkStride) * 4.2f - 2.1f
             else -> 0f
         }
-        val bobAmp = mot.optDouble("bobAmp", 2.0).toFloat()
-        val bob = mot.optDouble("bobY", 0.0).toFloat() + sin(localT * freq) * bobAmp + walkBounce
+        val bobAmp = mot.optDouble("bobAmp", 1.8).toFloat().coerceIn(0f, 14.0f)
+        val bob = mot.optDouble("bobY", 0.0).toFloat() + sin(animPhase) * bobAmp + walkBounce
         val shiver = mot.optDouble("shiver", 0.0).toFloat()
         val shiv = if (shiver > 0f) sin(localT * 42f) * shiver * 0.8f else 0f
 
@@ -556,11 +569,18 @@ object CharacterRenderer {
             kneeLA = kneeLA.coerceIn(0f, 2.30f)
             kneeRA = kneeRA.coerceIn(0f, 2.30f)
         } else {
-            // In front/back view, keep legs straight vertically so knees never splay sideways
+            // In front/back view, keep legs vertically aligned so knees never splay sideways
             kneeLA = 0f
             kneeRA = 0f
-            if (hasMotionLegCycle && !isFrontBackWalk && !isSitting && !isKneeling) {
-                hipLA = 0f; hipRA = 0f
+            if (poseType == "kick") {
+                val kp = max(0f, sin(animPhase))
+                hipLA = 0.03f; hipRA = -0.04f
+                thighScR = 1.0f - kp * 0.44f
+                calfScR = 1.0f - kp * 0.22f
+                stepLiftR = kp * 26f
+                shoeScR = 1.0f + kp * 0.26f
+            } else if (!isFrontBackWalk && !isSitting && !isKneeling) {
+                hipLA = 0.02f; hipRA = -0.02f
             }
         }
 
@@ -623,38 +643,119 @@ object CharacterRenderer {
         val elbowLag = mot.optDouble("elbowLag", 0.62).toFloat()
         val ampTorso = mot.optDouble("ampTorso", 0.0).toFloat()
         val ampHead = mot.optDouble("ampHead", 0.0).toFloat()
-        val torsoWave = animWave(walkPhase + 0.22f, animCurve)
-        val torsoOsc = torsoWave * ampTorso + breath * 0.014f + (if (isStepping) cos(walkPhase * 2f) * 0.018f else 0f)
+        val waveClock = if (isStepping && hasMotionLegCycle) walkPhase else animPhase
+        val torsoWave = animWave(waveClock + 0.22f, animCurve)
+        val torsoOsc = torsoWave * ampTorso + breath * 0.012f + (if (isStepping) cos(walkPhase * 2f) * 0.014f else 0f)
         val liveHeadTilt = mot.optDouble("headTilt", 0.0).toFloat() +
-            animWave(walkPhase - 0.35f, animCurve) * ampHead -
-            torsoOsc * 0.32f +
-            breath * 0.016f +
-            (if (talking) (sin(localT * 4.6f + actorSeed) * 0.032f + sin(localT * 2.2f + actorSeed) * 0.020f) else 0f)
+            animWave(waveClock - 0.35f, animCurve) * ampHead -
+            torsoOsc * 0.30f +
+            breath * 0.012f +
+            (if (talking) (sin(localT * 3.8f + actorSeed) * 0.026f + sin(localT * 1.9f + actorSeed) * 0.016f) else 0f)
 
         canvas.save()
         canvas.translate(0f, -112f + hipShiftY + bob + breathBob)
-        val torsoLeanDeg = ((mot.optDouble("torsoLean", 0.0).toFloat() + torsoOsc) * 180.0 / PI).toFloat()
-        canvas.rotate(torsoLeanDeg)
+        val rawTorsoLean = mot.optDouble("torsoLean", 0.0).toFloat()
+        if ((isFront || isBack) && !isHorizontalPose) {
+            val leanDeg = (torsoOsc * 0.72f * 180.0 / PI).toFloat()
+            canvas.rotate(leanDeg)
+            val bowForeshorten = (1f - (abs(rawTorsoLean) * 0.18f)).coerceIn(0.84f, 1.0f)
+            if (bowForeshorten < 0.995f) canvas.scale(1f, bowForeshorten)
+        } else {
+            val torsoLeanDeg = ((rawTorsoLean + torsoOsc) * 180.0 / PI).toFloat()
+            canvas.rotate(torsoLeanDeg)
+        }
 
         val atts = rig.optJSONArray("attachments")
         val ampArmL = mot.optDouble("ampArmL", 0.025).toFloat()
         val ampArmR = mot.optDouble("ampArmR", 0.03).toFloat()
         val ampElbowL = mot.optDouble("ampElbowL", ampArmL * 0.55).toFloat()
         val ampElbowR = mot.optDouble("ampElbowR", ampArmR * 0.55).toFloat()
-        val walkArmSwing = if (isStepping && !hasMotionLegCycle) walkStride * 0.36f else 0f
-        val speakGest = if (talking && !isStepping && abs(ampArmR) < 0.14f) {
-            (sin(localT * 4.1f + actorSeed) * 0.085f + sin(localT * 1.85f + actorSeed * 0.3f) * 0.048f)
+        val walkArmSwing = if (isStepping && !hasMotionLegCycle) walkStride * 0.30f else 0f
+        val speakGest = if (talking && !isStepping && abs(ampArmR) < 0.12f) {
+            (sin(localT * 3.4f + actorSeed) * 0.065f + sin(localT * 1.65f + actorSeed * 0.3f) * 0.036f)
         } else 0f
-        val armWaveL = animWave(walkPhase, animCurve)
-        val elWaveL = animWave(walkPhase - elbowLag, animCurve)
-        val armWaveR = animWave(walkPhase + phaseOffsetR, animCurve)
-        val elWaveR = animWave(walkPhase + phaseOffsetR - elbowLag, animCurve)
+        val armWaveL = animWave(waveClock, animCurve)
+        val elWaveL = animWave(waveClock - elbowLag, animCurve)
+        val armWaveR = animWave(waveClock + phaseOffsetR, animCurve)
+        val elWaveR = animWave(waveClock + phaseOffsetR - elbowLag, animCurve)
         // Subtle organic shoulder breathing lift even on calm poses
-        val shBreath = if (isStepping) 0f else breath * 0.018f
-        val rawShL = mot.optDouble("shoulderL", 0.18).toFloat() + armWaveL * ampArmL - walkArmSwing + shBreath
-        val rawElL = mot.optDouble("elbowL", -0.24).toFloat() + elWaveL * ampElbowL - abs(walkArmSwing) * 0.28f - breath * 0.015f
-        val rawShR = mot.optDouble("shoulderR", 0.22).toFloat() + armWaveR * ampArmR + walkArmSwing - speakGest * 0.7f - shBreath
-        val rawElR = mot.optDouble("elbowR", -0.42).toFloat() + elWaveR * ampElbowR - abs(walkArmSwing) * 0.28f - speakGest * 1.15f + breath * 0.015f
+        val shBreath = if (isStepping) 0f else breath * 0.014f
+        val rawShL = mot.optDouble("shoulderL", 0.16).toFloat() + armWaveL * ampArmL - walkArmSwing + shBreath
+        val rawElL = (mot.optDouble("elbowL", -0.22).toFloat() + elWaveL * ampElbowL - abs(walkArmSwing) * 0.24f - breath * 0.012f).coerceIn(-2.45f, 0f)
+        val rawShR = mot.optDouble("shoulderR", 0.18).toFloat() + armWaveR * ampArmR + walkArmSwing - speakGest * 0.65f - shBreath
+        val rawElR = (mot.optDouble("elbowR", -0.26).toFloat() + elWaveR * ampElbowR - abs(walkArmSwing) * 0.24f - speakGest * 0.95f + breath * 0.012f).coerceIn(-2.45f, 0f)
+
+        // Smooth, zero-discontinuity view-aware solver for Front & Back arms!
+        fun resolveFrontArm(side: String): FloatArray {
+            val isL = side == "L"
+            val w = if (isL) armWaveL else armWaveR
+            val ew = if (isL) elWaveL else elWaveR
+            val fKeySh = if (isL) "frontShL" else "frontShR"
+            val fKeyEl = if (isL) "frontElL" else "frontElR"
+            val fKeyAmp = if (isL) "frontAmpL" else "frontAmpR"
+            val fKeyAmpEl = if (isL) "frontAmpElL" else "frontAmpElR"
+            if (mot.has(fKeySh) || mot.has(fKeyEl)) {
+                val baseSh = mot.optDouble(fKeySh, if (isL) 0.10 else -0.10).toFloat()
+                val baseEl = mot.optDouble(fKeyEl, if (isL) 0.03 else -0.03).toFloat()
+                val aSh = mot.optDouble(fKeyAmp, 0.03).toFloat()
+                val aEl = mot.optDouble(fKeyAmpEl, 0.03).toFloat()
+                return floatArrayOf(baseSh + w * aSh, baseEl + ew * aEl, 1f)
+            }
+            val sign = if (isL) 1f else -1f
+            return when {
+                isFrontBackWalk -> {
+                    val flare = 0.11f + (if (isL) max(0f, -walkStride) else max(0f, walkStride)) * 0.04f
+                    val scY = if (isL) (1f - walkStride * 0.07f) else (1f + walkStride * 0.07f)
+                    floatArrayOf(sign * flare, sign * 0.035f, scY)
+                }
+                poseType == "symmetric_v" -> floatArrayOf(sign * (2.35f + w * 0.14f), sign * (-0.18f + ew * 0.12f), 1f)
+                poseType == "chest_pair" -> floatArrayOf(sign * (0.44f + w * 0.04f), -sign * (1.42f + ew * 0.08f), 0.94f)
+                poseType == "face_pair" -> floatArrayOf(sign * (0.48f + w * 0.05f), -sign * (2.10f + ew * 0.08f), 0.96f)
+                poseType == "shrug" -> floatArrayOf(sign * (0.50f + w * 0.06f), -sign * (1.18f + ew * 0.06f), 1f)
+                poseType == "two_talk" -> floatArrayOf(sign * (0.34f + w * 0.09f), -sign * (1.05f + ew * 0.14f), 0.95f)
+                poseType == "one_arm_r" && !isL -> floatArrayOf(-1.65f + w * 0.18f, -0.24f + ew * 0.14f, 1f)
+                poseType == "one_arm_l" && isL -> floatArrayOf(1.65f + w * 0.18f, 0.24f + ew * 0.14f, 1f)
+                else -> floatArrayOf(sign * (0.10f + w * 0.025f), sign * (0.03f + ew * 0.015f), 1f)
+            }
+        }
+
+        fun resolveBackArm(side: String): FloatArray {
+            val isL = side == "L"
+            val w = if (isL) armWaveL else armWaveR
+            val ew = if (isL) elWaveL else elWaveR
+            val bKeySh = if (isL) "backShL" else "backShR"
+            val bKeyEl = if (isL) "backElL" else "backElR"
+            val bKeyAmp = if (isL) "backAmpL" else "backAmpR"
+            if (mot.has(bKeySh) || mot.has(bKeyEl)) {
+                val baseSh = mot.optDouble(bKeySh, if (isL) 0.11 else -0.11).toFloat()
+                val baseEl = mot.optDouble(bKeyEl, if (isL) 0.03 else -0.03).toFloat()
+                val aSh = mot.optDouble(bKeyAmp, 0.03).toFloat()
+                val scY = mot.optDouble(if (isL) "backScaleYL" else "backScaleYR", 1.0).toFloat()
+                return floatArrayOf(baseSh + w * aSh, baseEl + ew * aSh * 0.6f, scY)
+            }
+            val sign = if (isL) 1f else -1f
+            return when {
+                isFrontBackWalk -> {
+                    val flare = 0.11f + (if (isL) max(0f, -walkStride) else max(0f, walkStride)) * 0.05f
+                    val scY = if (isL) (1f - walkStride * 0.065f) else (1f + walkStride * 0.065f)
+                    floatArrayOf(sign * flare, sign * 0.035f, scY)
+                }
+                poseType == "symmetric_v" -> floatArrayOf(sign * (2.32f + w * 0.14f), sign * (-0.18f + ew * 0.10f), 1f)
+                poseType == "chest_pair" -> floatArrayOf(sign * (0.24f + w * 0.03f), sign * 0.04f, 0.90f)
+                poseType == "face_pair" -> floatArrayOf(sign * (0.34f + w * 0.04f), sign * 0.04f, 0.92f)
+                poseType == "shrug" -> floatArrayOf(sign * (0.48f + w * 0.06f), -sign * (0.32f + ew * 0.05f), 1f)
+                poseType == "two_talk" -> floatArrayOf(sign * (0.22f + w * 0.05f), sign * 0.03f, 0.93f)
+                poseType == "one_arm_r" && !isL -> {
+                    val baseR = if (rawShR < -1.1f) -abs(rawShR).coerceIn(1.1f, 2.65f) else -0.32f
+                    floatArrayOf(baseR + w * 0.12f, -0.18f + ew * 0.10f, if (rawShR < -1.1f) 1f else 0.92f)
+                }
+                poseType == "one_arm_l" && isL -> {
+                    val baseL = if (rawShL < -1.1f) abs(rawShL).coerceIn(1.1f, 2.65f) else 0.32f
+                    floatArrayOf(baseL + w * 0.12f, 0.18f + ew * 0.10f, if (rawShL < -1.1f) 1f else 0.92f)
+                }
+                else -> floatArrayOf(sign * (0.11f + w * 0.025f), sign * 0.03f, 1f)
+            }
+        }
 
         val armAnchorX = shW * 0.74f
         val armAnchorY = -88f
@@ -770,36 +871,17 @@ object CharacterRenderer {
         } else if (isBack) {
             val backArmX = shW * 0.84f
             val backArmY = -88.5f
-            val bShL = when {
-                isFrontBackWalk -> 0.11f + max(0f, -walkStride) * 0.05f
-                rawShL < -0.25f -> abs(rawShL).coerceIn(0.25f, 2.75f)
-                else -> 0.11f + (rawShL * 0.12f).coerceIn(-0.02f, 0.05f)
-            }
-            val bShR = when {
-                isFrontBackWalk -> -(0.11f + max(0f, walkStride) * 0.05f)
-                rawShR < -0.25f -> -abs(rawShR).coerceIn(0.25f, 2.75f)
-                else -> -(0.11f + (rawShR * 0.12f).coerceIn(-0.02f, 0.05f))
-            }
-            val bElL = when {
-                isFrontBackWalk -> 0.035f
-                rawShL < -0.25f -> abs(rawElL).coerceIn(0f, 1.8f)
-                else -> 0.03f + (abs(rawElL) * 0.08f).coerceIn(0f, 0.06f)
-            }
-            val bElR = when {
-                isFrontBackWalk -> -0.035f
-                rawShR < -0.25f -> -abs(rawElR).coerceIn(0f, 1.8f)
-                else -> -(0.03f + (abs(rawElR) * 0.08f).coerceIn(0f, 0.06f))
-            }
-            val scYL = if (isFrontBackWalk) (1f - walkStride * 0.065f) else 1f
-            val scYR = if (isFrontBackWalk) (1f + walkStride * 0.065f) else 1f
-            drawArm(-backArmX, backArmY, bShL, bElL, "handL", false, 1f, armScaleY = scYL, isBackViewArm = true)
-            drawArm(backArmX, backArmY, bShR, bElR, "handR", false, -1f, armScaleY = scYR, isBackViewArm = true)
+            val bL = resolveBackArm("L")
+            val bR = resolveBackArm("R")
+            drawArm(-backArmX, backArmY, bL[0], bL[1], "handL", false, 1f, armScaleY = bL[2], isBackViewArm = true)
+            drawArm(backArmX, backArmY, bR[0], bR[1], "handR", false, -1f, armScaleY = bR[2], isBackViewArm = true)
         } else if (!isFront) {
-            val farSh = if (isWalking || hasMotionLegCycle) (-walkStride * 0.30f - 0.12f)
-                else if (rawShL < -0.15f) rawShL
-                else -max(0.14f, abs(rawShL) * 0.60f + 0.10f)
-            val farEl = if (isWalking || hasMotionLegCycle) (-0.22f - max(0f, walkStride) * 0.20f)
-                else min(-0.14f, rawElL * 0.70f)
+            val keepCraftedFarArm = poseType in setOf("chest_pair", "face_pair", "symmetric_v", "two_talk", "shrug", "one_arm_l") ||
+                mot.optDouble("shoulderL", 0.18) < -0.25
+            val farSh = if (isStepping && !keepCraftedFarArm) (-walkStride * 0.28f - 0.08f)
+                else rawShL
+            val farEl = if (isStepping && !keepCraftedFarArm) (-0.24f - max(0f, walkStride) * 0.18f).coerceIn(-1.4f, 0f)
+                else rawElL
             drawArm(armAnchorX + 0.5f, armAnchorY, farSh, farEl, "handL", true, -1f)
         }
 
@@ -1195,12 +1277,10 @@ object CharacterRenderer {
         } else if (!isFront && !isBack) {
             drawArm(-armAnchorX, armAnchorY, rawShR, rawElR, "handR", false, 1f)
         } else if (isFront) {
-            val fShL = if (rawShL < -0.15f) rawShL else max(0.08f, abs(rawShL) * 0.52f)
-            val fShR = if (rawShR < -0.15f) rawShR else -max(0.08f, abs(rawShR) * 0.52f)
-            val fElL = if (rawShL < -0.15f) rawElL else if (isStepping) (-0.18f + max(0f, walkStride) * 0.14f) else max(-0.32f, rawElL * 0.42f)
-            val fElR = if (rawShR < -0.15f) -rawElR else if (isStepping) (0.18f - max(0f, -walkStride) * 0.14f) else min(0.32f, -rawElR * 0.42f)
-            drawArm(-armAnchorX, armAnchorY, fShL, fElL, "handL", false, 1f)
-            drawArm(armAnchorX, armAnchorY, fShR, fElR, "handR", false, -1f)
+            val fL = resolveFrontArm("L")
+            val fR = resolveFrontArm("R")
+            drawArm(-armAnchorX, armAnchorY, fL[0], fL[1], "handL", false, 1f, armScaleY = fL[2])
+            drawArm(armAnchorX, armAnchorY, fR[0], fR[1], "handR", false, -1f, armScaleY = fR[2])
         }
 
         canvas.restore() // torso

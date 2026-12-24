@@ -1511,15 +1511,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val preset = librariesData.optJSONObject("POSE_PRESETS")?.optJSONObject(poseKey) ?: return
         val inst = curInst() ?: return
         mutateProject { p ->
-            val motObj = preset.optJSONObject("motion")
-            if (motObj != null) {
-                val motions = p.optJSONObject("motions") ?: JSONObject().also { p.put("motions", it) }
-                motions.put(poseKey, ProjectEngine.cloneJson(motObj))
-                inst.put("motion", poseKey)
-            }
+            val motObj = preset.optJSONObject("motion") ?: preset
+            val motions = p.optJSONObject("motions") ?: JSONObject().also { p.put("motions", it) }
+            motions.put(poseKey, ProjectEngine.cloneJson(motObj))
+            inst.put("motion", poseKey)
             preset.optString("view").takeIf { it.isNotBlank() }?.let { inst.put("view", it) }
             preset.optString("posture").takeIf { it.isNotBlank() }?.let { inst.put("posture", it) }
-            preset.optString("hand_pose").takeIf { it.isNotBlank() }?.let { inst.put("hand_pose", it) }
+            val hp = preset.optString("hand_pose").ifBlank { preset.optString("hand") }
+            if (hp.isNotBlank()) inst.put("hand_pose", hp)
             if (preset.has("walk_mode")) inst.put("walk_mode", preset.optString("walk_mode"))
             if (preset.has("autoWalk")) inst.put("autoWalk", preset.optBoolean("autoWalk", true))
         }
@@ -1710,28 +1709,27 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val inst = curInst() ?: return
         var qIndex = 1
         mutateProject { p ->
-            val motObj = preset.optJSONObject("motion")
-            if (motObj != null) {
-                val motions = p.optJSONObject("motions") ?: JSONObject().also { p.put("motions", it) }
-                motions.put(poseKey, ProjectEngine.cloneJson(motObj))
-            }
+            val motObj = preset.optJSONObject("motion") ?: preset
+            val motions = p.optJSONObject("motions") ?: JSONObject().also { p.put("motions", it) }
+            motions.put(poseKey, ProjectEngine.cloneJson(motObj))
             val beats = inst.optJSONArray("beats") ?: JSONArray().also { inst.put("beats", it) }
             val step = JSONObject().apply {
                 put("motion", poseKey)
                 put("expression", inst.optString("expression", "neutral"))
-                put("hold", roundTwo(holdSec.toDouble().coerceIn(0.3, 12.0)))
+                put("hold", roundTwo(holdSec.toDouble().coerceIn(0.3, 25.0)))
                 put("dur", roundTwo(min(0.45, holdSec * 0.35)))
                 put("ease", ease)
                 put("label", "Pose: ${poseKey.replace('_', ' ')}")
                 preset.optString("view").takeIf { it.isNotBlank() }?.let { put("view", it) }
                 preset.optString("posture").takeIf { it.isNotBlank() }?.let { put("posture", it) }
-                preset.optString("hand_pose").takeIf { it.isNotBlank() }?.let { put("hand_pose", it) }
+                val hp = preset.optString("hand_pose").ifBlank { preset.optString("hand") }
+                if (hp.isNotBlank()) put("hand_pose", hp)
                 preset.optString("walk_mode").takeIf { it.isNotBlank() }?.let { put("walk_mode", it) }
             }
             beats.put(step)
             recomputeBeatTimeline(beats)
             qIndex = beats.length()
-            if (qIndex == 1 && motObj != null) inst.put("motion", poseKey)
+            if (qIndex == 1) inst.put("motion", poseKey)
         }
         showToast("Queued #$qIndex Pose: ${poseKey.replace('_', ' ')}")
     }
