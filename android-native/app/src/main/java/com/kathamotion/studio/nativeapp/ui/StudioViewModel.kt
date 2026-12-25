@@ -26,6 +26,8 @@ import com.kathamotion.studio.nativeapp.data.SavedCheckpoint
 import com.kathamotion.studio.nativeapp.data.SavedProjectItem
 import com.kathamotion.studio.nativeapp.data.VaultItem
 import com.kathamotion.studio.nativeapp.export.NativeVideoExporter
+import com.kathamotion.studio.nativeapp.render.CreatureCatalog
+import com.kathamotion.studio.nativeapp.render.CreaturePreset
 import com.kathamotion.studio.nativeapp.render.StudioRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -2470,6 +2472,67 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             activeInstIdx = cast.length() - 1
         }
         showToast("Created actor \"$clean\"")
+    }
+
+    fun spawnCreature(preset: CreaturePreset) {
+        mutateProject { p ->
+            val actors = p.optJSONObject("actors") ?: JSONObject().also { p.put("actors", it) }
+            var key = preset.id
+            var n = 2
+            while (actors.has(key)) { key = "${preset.id}_$n"; n++ }
+            val rig = JSONObject().apply {
+                put("name", preset.name)
+                put("species", preset.id)
+                put("species_family", preset.family)
+                put("species_trait", "auto")
+                put("creature_size", 1.0)
+                put("scale", preset.scale)
+                put("primary", preset.primary)
+                put("secondary", preset.secondary)
+                put("accent", preset.accent)
+                put("irisColor", preset.irisColor)
+                put("render_style", "motion_comic_cinema")
+            }
+            actors.put(key, rig)
+            val s = curShot() ?: return@mutateProject
+            val cast = s.optJSONArray("cast") ?: JSONArray().also { s.put("cast", it) }
+            val offsetX = (0.34 + (cast.length() % 4) * 0.16).coerceIn(0.18, 0.84)
+            cast.put(JSONObject().apply {
+                put("actor", key)
+                put("x", offsetX); put("x1", offsetX)
+                put("y", 0.84); put("y1", 0.84)
+                put("facing", 1); put("view", "three_quarter")
+                put("motion", "idle"); put("expression", "neutral")
+                put("autoWalk", true)
+            })
+            activeInstIdx = cast.length() - 1
+        }
+        showToast("Spawned ${preset.icon} ${preset.name}!")
+    }
+
+    fun changeActiveActorSpecies(speciesId: String) {
+        val inst = curInst() ?: return
+        mutateProject { p ->
+            val rig = p.optJSONObject("actors")?.optJSONObject(inst.optString("actor")) ?: return@mutateProject
+            if (speciesId == "human") {
+                rig.put("species", "human")
+                rig.remove("species_family")
+                rig.remove("species_trait")
+                rig.remove("creature_size")
+                rig.put("scale", 1.0)
+            } else {
+                val preset = CreatureCatalog.find(speciesId) ?: return@mutateProject
+                rig.put("species", preset.id)
+                rig.put("species_family", preset.family)
+                rig.put("species_trait", "auto")
+                rig.put("scale", preset.scale)
+                rig.put("primary", preset.primary)
+                rig.put("secondary", preset.secondary)
+                rig.put("accent", preset.accent)
+                rig.put("irisColor", preset.irisColor)
+            }
+        }
+        showToast(if (speciesId == "human") "Switched to Human" else "Species: ${CreatureCatalog.find(speciesId)?.name ?: speciesId}")
     }
 
     // TIMELINE EXTRA ACTIONS

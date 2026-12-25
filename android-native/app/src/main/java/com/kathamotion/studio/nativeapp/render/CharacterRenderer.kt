@@ -403,6 +403,39 @@ object CharacterRenderer {
             facing = if (endX >= startX) 1f else -1f
         }
 
+        val species = rig.optString("species", "human")
+        if (CreatureCatalog.isCreature(species)) {
+            CreatureRenderer.drawCreature(
+                canvas = canvas,
+                proj = proj,
+                shot = shot,
+                inst = inst,
+                rig = rig,
+                mot = mot,
+                expr = expr,
+                speciesRaw = species,
+                view = view,
+                cx = cx,
+                cy = cy,
+                baseScaleRaw = baseScale,
+                facing = facing,
+                entAlpha = entAlpha,
+                rimColor = rimColor,
+                rimSide = rimSide,
+                windAmt = windAmt,
+                isSelected = isSelected,
+                isWalking = isWalking,
+                walkPhase = walkPhase,
+                localT = localT,
+                talking = talking,
+                lipSyncLevel = lipSyncLevel,
+                curVfx = curVfx,
+                beatColorTint = beatColorTint,
+                renderStyle = renderStyle
+            )
+            return
+        }
+
         // Reactive gaze (explicit look_at OR automatic listener gaze toward active speaker)
         var gazeX = 0f
         var gazeY = 0f

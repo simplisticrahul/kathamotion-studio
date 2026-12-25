@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kathamotion.studio.nativeapp.render.CreatureCatalog
 import com.kathamotion.studio.nativeapp.theme.KmColors
 import org.json.JSONArray
 import org.json.JSONObject
@@ -541,6 +542,49 @@ fun RigInspectorTab(vm: StudioViewModel) {
             }
         }
 
+        // Non-Human Species Library (29 Animals, Birds, Snakes, Horror/Myth & Sci-Fi/Fantasy!)
+        var creatureCat by remember { mutableStateOf("Mammals") }
+        InspectorCard("Non-Human Characters (29 Species)", initialExpanded = true) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                CreatureCatalog.CATEGORIES.forEach { cat ->
+                    KmButton(cat, { creatureCat = cat }, active = creatureCat == cat)
+                }
+            }
+            val list = CreatureCatalog.ALL.filter { it.category == creatureCat }
+            list.chunked(3).forEach { rowItems ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    rowItems.forEach { preset ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(KmColors.InputBg)
+                                .border(1.dp, KmColors.Border, RoundedCornerShape(7.dp))
+                                .clickable { vm.spawnCreature(preset) }
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(preset.icon, fontSize = 18.sp)
+                            Text(
+                                preset.name,
+                                color = KmColors.Text,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text("+ Spawn", color = KmColors.Accent2, fontSize = 7.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    repeat(3 - rowItems.size) { Box(Modifier.weight(1f)) }
+                }
+            }
+        }
+
         if (inst != null) {
             val rig = vm.proj.optJSONObject("actors")?.optJSONObject(inst.optString("actor"))
 
@@ -651,7 +695,88 @@ fun RigInspectorTab(vm: StudioViewModel) {
 
             if (rig != null) {
                 val actorKey = inst.optString("actor")
+                val curSpecies = rig.optString("species", "human").ifBlank { "human" }
+                val activePreset = CreatureCatalog.find(curSpecies)
+                val isCreature = activePreset != null
                 val morph = rig.optJSONObject("morph") ?: JSONObject().also { rig.put("morph", it) }
+
+                if (isCreature && activePreset != null) {
+                    InspectorCard("Creature Editor · ${activePreset.icon} ${activePreset.name}", initialExpanded = true, trailing = {
+                        KmButton("Turnaround", { vm.activeModal = StudioModal.CAST_SHEET }, teal = true)
+                    }) {
+                        val previewBmp = remember(actorKey, vm.revision) {
+                            vm.renderer.renderCastTurnaround(vm.proj, actorKey, 540, 210)
+                        }
+                        Image(
+                            previewBmp.asImageBitmap(),
+                            contentDescription = "Creature preview",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(104.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .border(1.dp, KmColors.Border, RoundedCornerShape(7.dp)),
+                            contentScale = ContentScale.Fit
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            KmDropdown(
+                                "Species",
+                                listOf("human") + CreatureCatalog.ALL.map { it.id },
+                                curSpecies,
+                                { vm.changeActiveActorSpecies(it) },
+                                Modifier.weight(1f)
+                            )
+                            KmDropdown(
+                                "Trait / Mark",
+                                CreatureCatalog.TRAIT_OPTIONS,
+                                rig.optString("species_trait").ifBlank { "auto" },
+                                { vm.mutateProject { _ -> rig.put("species_trait", it) } },
+                                Modifier.weight(1f)
+                            )
+                        }
+                        val cSize = rig.optDouble("creature_size", 1.0).toFloat()
+                        KmSlider("Creature Size", cSize, 0.5f..1.8f, String.format(Locale.US, "%.2fx", cSize)) {
+                            vm.mutateProject { _ -> rig.put("creature_size", it.toDouble()) }
+                        }
+                        FaceColorSwatchRow(
+                            label = "Primary",
+                            selectedHex = rig.optString("primary", activePreset.primary),
+                            swatches = listOf("#F8FAFC", "#D99A4E", "#EA7C24", "#C68B59", "#7C4A2D", "#5C3A21", "#6B7280", "#1F2937", "#16A34A", "#0369A1", "#991B1B", "#581C87", "#F472B6")
+                        ) { hex -> vm.mutateProject { _ -> rig.put("primary", hex) } }
+                        FaceColorSwatchRow(
+                            label = "Secondary",
+                            selectedHex = rig.optString("secondary", activePreset.secondary),
+                            swatches = listOf("#FFFFFF", "#FFF1DB", "#FDE68A", "#E6BE98", "#9CA3AF", "#3B2314", "#1E293B", "#EF4444", "#059669", "#F59E0B", "#DDD6FE")
+                        ) { hex -> vm.mutateProject { _ -> rig.put("secondary", hex) } }
+                        FaceColorSwatchRow(
+                            label = "Accent",
+                            selectedHex = rig.optString("accent", activePreset.accent),
+                            swatches = listOf("#FACC15", "#F59E0B", "#EF4444", "#DC2626", "#38BDF8", "#F472B6", "#111827", "#F8FAFC", "#92400E")
+                        ) { hex -> vm.mutateProject { _ -> rig.put("accent", hex) } }
+                        FaceColorSwatchRow(
+                            label = "Eye Glow",
+                            selectedHex = rig.optString("irisColor", activePreset.irisColor),
+                            swatches = listOf("#111827", "#2B1B12", "#D97706", "#FDE047", "#38BDF8", "#16A34A", "#EF4444", "#D9F99D")
+                        ) { hex -> vm.mutateProject { _ -> rig.put("irisColor", hex) } }
+                        Text("Quick Creature Actions", color = KmColors.Muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("idle" to "Idle", "walk" to "Walk", "run" to "Run", "fly" to "Fly", "talk" to "Talk", "punch" to "Attack", "sit" to "Sit", "sleep_front" to "Sleep", "angry" to "Angry", "fear" to "Fear").forEach { (mk, lbl) ->
+                                KmButton(lbl, {
+                                    vm.mutateProject { _ ->
+                                        inst.put("motion", mk)
+                                        if (mk == "walk" || mk == "run" || mk == "fly") {
+                                            inst.put("autoWalk", true)
+                                            if (kotlin.math.abs(inst.optDouble("x1", inst.optDouble("x", 0.5)) - inst.optDouble("x", 0.5)) < 0.02) {
+                                                inst.put("x1", (inst.optDouble("x", 0.35) + 0.30).coerceIn(0.08, 0.92))
+                                            }
+                                        }
+                                        if (mk == "talk") inst.put("talking", true)
+                                    }
+                                }, active = inst.optString("motion") == mk)
+                            }
+                        }
+                    }
+                }
+
                 val accSet = remember(vm.revision, actorKey) {
                     val a = rig.optJSONArray("accessories") ?: JSONArray()
                     (0 until a.length()).map { a.optString(it) }.toSet()
@@ -664,8 +789,8 @@ fun RigInspectorTab(vm: StudioViewModel) {
                     }
                 }
 
-                // Dedicated Face Editor (Front / 3/4 / Side live turnaround + all facial features!)
-                InspectorCard("Face Editor · Eyes, Nose, Ears & Style", initialExpanded = true, trailing = {
+                // Dedicated Face Editor (shown expanded for humans!)
+                if (!isCreature) InspectorCard("Face Editor · Eyes, Nose, Ears & Style", initialExpanded = true, trailing = {
                     KmButton("Turnaround", { vm.activeModal = StudioModal.CAST_SHEET }, teal = true)
                 }) {
                     val previewBmp = remember(actorKey, vm.revision) {

@@ -423,6 +423,22 @@ private fun QuickSearchModal(vm: StudioViewModel) {
             }
         }
 
+        // 29 Non-Human Creature Species
+        com.kathamotion.studio.nativeapp.render.CreatureCatalog.ALL.forEach { preset ->
+            out.add(
+                QuickJumpEntry(
+                    "SPECIES",
+                    Color(0xFFFB923C),
+                    "${preset.icon} Spawn ${preset.name}",
+                    "${preset.category} · ${preset.desc}",
+                    "spawn creature animal species non-human ${preset.id} ${preset.name} ${preset.category} ${preset.desc}".lowercase(Locale.US)
+                ) {
+                    vm.spawnCreature(preset)
+                    vm.activeTab = InspectorTab.RIG
+                }
+            )
+        }
+
         // FX Presets
         val fxList = listOf("letterbox", "rain", "fog", "heat_haze", "dust_motes", "sunbeams", "fireflies", "petals", "snow", "film_grain", "speed_lines", "lens_flare", "wet_reflections", "lightning")
         fxList.forEach { fxName ->
