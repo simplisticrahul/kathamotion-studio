@@ -292,6 +292,7 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
         InspectorCard("Shot Wiring & Direction", trailing = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 KmButton("Auto-Direct", { vm.autoDirectStory() }, teal = true)
+                KmButton("Speakers", { vm.autoCutToSpeakers() })
                 KmButton("Vault", { vm.activeModal = StudioModal.VAULT })
             }
         }) {
@@ -467,6 +468,8 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
                 KmTextField("Lines (use | separator)", si.optString("body"), { vm.mutateProject { _ -> si.put("body", it) } })
             }
         }
+
+        PropsLibrarySection(vm, onPickSticker = { vm.pendingStickerImport = true; onPickBgImage() })
     }
 }
 
@@ -975,6 +978,12 @@ fun RigInspectorTab(vm: StudioViewModel) {
                     KmSlider("Actor Speed", aRate, 0.5f..1.8f, String.format(Locale.US, "%.2fx", aRate)) {
                         vm.mutateProject { _ -> rig.put("voice_rate", it.toDouble()) }
                     }
+                    KmDropdown(
+                        "Voice FX Filter (Export)",
+                        com.kathamotion.studio.nativeapp.audio.VoiceEffectsProcessor.PRESETS,
+                        rig.optString("voice_fx", "normal").ifBlank { "normal" },
+                        { vm.setActorVoiceFx(it) }
+                    )
                 }
 
                 InspectorCard("Body Morph Sliders", initialExpanded = false, trailing = {
@@ -1346,6 +1355,19 @@ fun ExportInspectorTab(vm: StudioViewModel, onPickWatermark: () -> Unit) {
             }
         }
 
+        InspectorCard("Pro Formats, Green Screen & .kmproj") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Chroma Green Screen (#00B140)", color = KmColors.Text, fontSize = 10.5.sp)
+                Switch(checked = vm.greenScreenExport, onCheckedChange = { vm.greenScreenExport = it }, colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF00B140)))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                KmButton("This Shot MP4", { vm.exportSingleShotNow() }, teal = true, modifier = Modifier.weight(1f))
+                KmButton("Animated GIF", { vm.exportGifNow() }, active = true, modifier = Modifier.weight(1f))
+                KmButton("PNG Seq ZIP", { vm.exportPngSeqNow() }, modifier = Modifier.weight(1f))
+            }
+            Text("Use Green Screen + GIF / PNG Seq to composite characters into CapCut, Alight Motion, or Premiere.", color = Color(0xFF64748B), fontSize = 9.sp)
+        }
+
         InspectorCard("Captions, Thumbnails & Tools") {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 KmButton("Download .SRT", { vm.exportSrt() }, teal = true, modifier = Modifier.weight(1f))
@@ -1355,7 +1377,10 @@ fun ExportInspectorTab(vm: StudioViewModel, onPickWatermark: () -> Unit) {
                 KmButton("Thumbnail 1280×720", { vm.exportThumbnailPng() }, modifier = Modifier.weight(1f))
                 KmButton("FFmpeg Audio Cmd", { vm.copyFfmpegCmd() }, modifier = Modifier.weight(1f))
             }
-            KmButton("Save Project .JSON", { vm.exportJsonFile() }, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                KmButton("Save .JSON", { vm.exportJsonFile() }, modifier = Modifier.weight(1f))
+                KmButton("Backup .kmproj ZIP", { vm.exportKmprojBundle() }, teal = true, modifier = Modifier.weight(1f))
+            }
         }
     }
 }

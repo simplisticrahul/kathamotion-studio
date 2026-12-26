@@ -172,6 +172,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var isRecordingMic by mutableStateOf(false)
     var recordingShotId by mutableStateOf<String?>(null)
 
+    // v4.0.0-native Pro Animation Studio State
+    var poseMode by mutableStateOf(false)
+    var fxDrawMode by mutableStateOf(false)
+    var fxBrushColor by mutableStateOf("#FDE047")
+    var fxBrushMode by mutableStateOf("brush") // brush | smear | spark | arrow
+    var fxBrushGlow by mutableStateOf(false)
+    var selectedPropIdx by mutableIntStateOf(-1)
+    var proxyPreview by mutableStateOf(false)
+    var greenScreenExport by mutableStateOf(false)
+    var timelineZoom by mutableFloatStateOf(1f)
+    var waveformPeaks by mutableStateOf(FloatArray(0))
+    var stageViewScale by mutableFloatStateOf(1f)
+    var stageViewPanX by mutableFloatStateOf(0f)
+    var stageViewPanY by mutableFloatStateOf(0f)
+    var pendingStickerImport by mutableStateOf(false)
+
     var savedProjects by mutableStateOf(ProjectEngine.loadLibrary(ctx))
     var vaultItems by mutableStateOf(ProjectEngine.loadVault(ctx))
     val shotThumbnails = mutableStateMapOf<String, Bitmap>()
@@ -2680,6 +2696,387 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun copyFfmpegCmd() {
         val cmd = "ffmpeg -i \"${exportFileName}.mp4\" -i \"voiceover.mp3\" -c:v copy -c:a aac -shortest \"${exportFileName}_final.mp4\""
         copyToClipboard(cmd, "FFmpeg command copied!")
+    }
+
+    // =========================================================================
+    // v4.0.0-native Pro Animation Studio Actions
+    // =========================================================================
+    fun bumpRev() {
+        revision++
+    }
+
+    fun setGlobalBezierCurve(x1: Float, y1: Float, x2: Float, y2: Float) {
+        mutateProject(recordHistory = !isSliderEditing) { p ->
+            val meta = p.optJSONObject("meta") ?: JSONObject().also { p.put("meta", it) }
+            meta.put("ease_bezier", JSONArray().apply {
+                put((x1 * 100f).toInt() / 100.0)
+                put((y1 * 100f).toInt() / 100.0)
+                put((x2 * 100f).toInt() / 100.0)
+                put((y2 * 100f).toInt() / 100.0)
+            })
+        }
+    }
+
+    fun setSteppedMode(mode: String) {
+        mutateProject { p ->
+            val meta = p.optJSONObject("meta") ?: JSONObject().also { p.put("meta", it) }
+            meta.put("stepped_mode", mode)
+        }
+        showToast(when (mode) { "on_2s" -> "Stepped On 2s (12fps anime feel)"; "on_3s" -> "Stepped On 3s (8fps comic feel)"; else -> "Smooth timing enabled" })
+    }
+
+    fun toggleFootPin(side: String) {
+        val inst = curInst() ?: return
+        mutateProject { _ ->
+            val po = inst.optJSONObject("pose_override") ?: JSONObject().also { inst.put("pose_override", it) }
+            val key = if (side == "L") "pin_footL" else "pin_footR"
+            po.put(key, !po.optBoolean(key, false))
+        }
+    }
+
+    fun updatePoseHandleDrag(handle: String, dxLocal: Float, dyLocal: Float) {
+        val inst = curInst() ?: return
+        val po = inst.optJSONObject("pose_override") ?: JSONObject().also { inst.put("pose_override", it) }
+        if (handle == "footL" && po.optBoolean("pin_footL", false)) return
+        if (handle == "footR" && po.optBoolean("pin_footR", false)) return
+        mutateProject(recordHistory = false) { _ ->
+            com.kathamotion.studio.nativeapp.render.AnimationEnhancers.setPoseHandleOffset(inst, handle, dxLocal, dyLocal)
+        }
+    }
+
+    fun resetPoseOverrides() {
+        val inst = curInst() ?: return
+        mutateProject { _ -> inst.remove("pose_override") }
+        showToast("IK pose pins reset")
+    }
+
+    fun saveCurrentPoseAsCustomAnim() {
+        val inst = curInst() ?: return
+        val name = "Pose_${(System.currentTimeMillis() % 10000)}"
+        val po = inst.optJSONObject("pose_override")?.toString() ?: "{}"
+        val step = JSONArray().put(JSONObject().apply {
+            put("motion", inst.optString("motion", "idle"))
+            put("expression", inst.optString("expression", "neutral"))
+            put("hold", 1.5)
+            put("ease", "ease_in_out")
+            put("label", name)
+            put("icon", "🦴")
+            put("pose_override", JSONObject(po))
+        })
+        val combo = SavedAnimCombo("pose_${System.currentTimeMillis()}", name, step.toString(), 1, 1.5f)
+        savedCombos = listOf(combo) + savedCombos.take(19)
+        uxPrefs.edit().putString("saved_combos", org.json.JSONArray().apply {
+            savedCombos.forEach { c ->
+                put(JSONObject().apply {
+                    put("id", c.id); put("name", c.name); put("stepsJson", c.stepsJson); put("count", c.count); put("totalSec", c.totalSec.toDouble())
+                })
+            }
+        }.toString()).apply()
+        showToast("Saved \"$name\" to Anim Combos!")
+    }
+
+    fun applyInteractionPreset(kind: String) {
+        val shot = curShot() ?: return
+        val cast = shot.optJSONArray("cast") ?: return
+        if (cast.length() < 2) { showToast("Add a 2nd actor to this shot first"); return }
+        val a = cast.optJSONObject(0) ?: return
+        val b = cast.optJSONObject(1) ?: return
+        val midX = 0.50
+        mutateProject { _ ->
+            when (kind) {
+                "hug" -> {
+                    a.put("x", midX - 0.045); a.put("x1", midX - 0.045); a.put("facing", 1); a.put("motion", "hugging")
+                    b.put("x", midX + 0.045); b.put("x1", midX + 0.045); b.put("facing", -1); b.put("motion", "hugging")
+                }
+                "handshake" -> {
+                    a.put("x", midX - 0.09); a.put("x1", midX - 0.09); a.put("facing", 1); a.put("motion", "shaking_hands")
+                    b.put("x", midX + 0.09); b.put("x1", midX + 0.09); b.put("facing", -1); b.put("motion", "shaking_hands")
+                }
+                "sword_clash" -> {
+                    a.put("x", midX - 0.13); a.put("x1", midX - 0.10); a.put("facing", 1); a.put("motion", "attack_with_knife"); a.put("hand_prop_override", "sword")
+                    b.put("x", midX + 0.13); b.put("x1", midX + 0.10); b.put("facing", -1); b.put("motion", "blocking_defending"); b.put("hand_prop_override", "sword")
+                }
+                "give_take" -> {
+                    a.put("x", midX - 0.10); a.put("x1", midX - 0.10); a.put("facing", 1); a.put("motion", "giving_object"); a.put("hand_prop_override", "gift_box")
+                    b.put("x", midX + 0.10); b.put("x1", midX + 0.10); b.put("facing", -1); b.put("motion", "receiving_object")
+                }
+            }
+        }
+        showToast("Applied pair interaction: $kind")
+    }
+
+    fun mountActiveActorToPartner() {
+        val shot = curShot() ?: return
+        val cast = shot.optJSONArray("cast") ?: return
+        val inst = curInst() ?: return
+        if (cast.length() < 2) { showToast("Spawn a horse/creature or 2nd actor first"); return }
+        val partnerIdx = if (activeInstIdx == 0) 1 else 0
+        val partnerId = cast.optJSONObject(partnerIdx)?.optString("actor").orEmpty()
+        if (partnerId.isBlank()) return
+        mutateProject { _ ->
+            inst.put("mount_actor", partnerId)
+            inst.put("mount_y_offset", 0.085)
+            inst.put("posture", "sit")
+        }
+        showToast("Mounted onto $partnerId")
+    }
+
+    fun addPropToShot(preset: com.kathamotion.studio.nativeapp.render.PropPreset) {
+        val shot = curShot() ?: return
+        mutateProject { _ ->
+            val arr = shot.optJSONArray("props") ?: JSONArray().also { shot.put("props", it) }
+            val count = arr.length()
+            val obj = JSONObject().apply {
+                put("kind", preset.id)
+                put("label", preset.name)
+                put("x", (0.28 + (count * 0.11) % 0.44))
+                put("y", if (preset.id == "cloud") 0.24 else if (preset.id == "window") 0.48 else 0.84)
+                put("scale", preset.defaultScale)
+                put("rotation", 0.0)
+                put("z_layer", preset.defaultZ)
+                put("color", preset.primary)
+                put("color2", preset.secondary)
+                put("flipX", false)
+            }
+            arr.put(obj)
+            selectedPropIdx = arr.length() - 1
+        }
+        showToast("Added ${preset.name} to Shot ${activeShotIdx + 1}")
+    }
+
+    fun duplicateSelectedProp() {
+        val shot = curShot() ?: return
+        val arr = shot.optJSONArray("props") ?: return
+        if (selectedPropIdx !in 0 until arr.length()) return
+        mutateProject { _ ->
+            val copy = JSONObject(arr.getJSONObject(selectedPropIdx).toString())
+            copy.put("x", (copy.optDouble("x", 0.5) + 0.06).coerceIn(0.08, 0.92))
+            arr.put(copy)
+            selectedPropIdx = arr.length() - 1
+        }
+    }
+
+    fun deleteSelectedProp() {
+        val shot = curShot() ?: return
+        val arr = shot.optJSONArray("props") ?: return
+        if (selectedPropIdx !in 0 until arr.length()) return
+        mutateProject { _ ->
+            val next = JSONArray()
+            for (i in 0 until arr.length()) if (i != selectedPropIdx) next.put(arr.get(i))
+            shot.put("props", next)
+            selectedPropIdx = (selectedPropIdx - 1).coerceAtLeast(-1)
+        }
+    }
+
+    fun moveSelectedProp(nx: Float, ny: Float) {
+        val shot = curShot() ?: return
+        val arr = shot.optJSONArray("props") ?: return
+        if (selectedPropIdx !in 0 until arr.length()) return
+        val obj = arr.optJSONObject(selectedPropIdx) ?: return
+        mutateProject(recordHistory = false) { _ ->
+            obj.put("x", nx.coerceIn(0.04f, 0.96f).toDouble())
+            obj.put("y", ny.coerceIn(0.10f, 0.98f).toDouble())
+        }
+    }
+
+    fun importStickerUri(uri: Uri) {
+        try {
+            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return
+            val mime = ctx.contentResolver.getType(uri) ?: "image/png"
+            val dataUrl = "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+            val key = "stk_${System.currentTimeMillis()}"
+            val shot = curShot() ?: return
+            mutateProject { p ->
+                val assets = p.optJSONObject("assets") ?: JSONObject().also { p.put("assets", it) }
+                assets.put(key, dataUrl)
+                val arr = shot.optJSONArray("props") ?: JSONArray().also { shot.put("props", it) }
+                arr.put(JSONObject().apply {
+                    put("kind", "sticker"); put("label", "Sticker"); put("asset_key", key)
+                    put("x", 0.5); put("y", 0.72); put("scale", 1.0); put("z_layer", "front")
+                })
+                selectedPropIdx = arr.length() - 1
+            }
+            showToast("Custom sticker added to stage!")
+        } catch (_: Exception) { showToast("Sticker import failed") }
+    }
+
+    fun beginFxStroke(nx: Float, ny: Float) {
+        val shot = curShot() ?: return
+        val dur = max(0.5f, shot.optDouble("duration", 3.0).toFloat())
+        val start = ProjectEngine.getShotStartTime(proj, activeShotIdx)
+        val pNow = ((playTime - start) / dur).coerceIn(0f, 1f)
+        mutateProject(recordHistory = true) { _ ->
+            val arr = shot.optJSONArray("fx_strokes") ?: JSONArray().also { shot.put("fx_strokes", it) }
+            val stroke = JSONObject().apply {
+                put("color", fxBrushColor)
+                put("mode", fxBrushMode)
+                put("glow", fxBrushGlow)
+                put("width", if (fxBrushMode == "smear") 7.0 else 4.2)
+                put("t0", max(0f, pNow - 0.12f).toDouble())
+                put("t1", min(1f, pNow + 0.35f).toDouble())
+                put("pts", JSONArray().put(JSONArray().put(nx.toDouble()).put(ny.toDouble())))
+            }
+            arr.put(stroke)
+        }
+    }
+
+    fun appendFxStroke(nx: Float, ny: Float) {
+        val shot = curShot() ?: return
+        val arr = shot.optJSONArray("fx_strokes") ?: return
+        if (arr.length() == 0) return
+        val pts = arr.optJSONObject(arr.length() - 1)?.optJSONArray("pts") ?: return
+        pts.put(JSONArray().put(nx.toDouble()).put(ny.toDouble()))
+        revision++
+    }
+
+    fun undoFxStroke() {
+        val shot = curShot() ?: return
+        val arr = shot.optJSONArray("fx_strokes") ?: return
+        if (arr.length() == 0) return
+        mutateProject { _ ->
+            val next = JSONArray()
+            for (i in 0 until arr.length() - 1) next.put(arr.get(i))
+            shot.put("fx_strokes", next)
+        }
+    }
+
+    fun clearShotFxStrokes() {
+        val shot = curShot() ?: return
+        mutateProject { _ -> shot.remove("fx_strokes") }
+        showToast("Cleared FX strokes for shot")
+    }
+
+    fun retimeBeatKeyframe(beatIdx: Int, newAt: Float) {
+        val inst = curInst() ?: return
+        val beats = inst.optJSONArray("beats") ?: return
+        val b = beats.optJSONObject(beatIdx) ?: return
+        mutateProject(recordHistory = false) { _ ->
+            b.put("at", ((newAt * 100f).toInt() / 100.0))
+        }
+    }
+
+    fun refreshWaveformPeaks() {
+        viewModelScope.launch(Dispatchers.Default) {
+            val voPath = proj.optJSONObject("meta")?.optString("voiceover_path").orEmpty()
+            val peaks = if (voPath.isNotBlank()) {
+                com.kathamotion.studio.nativeapp.audio.VoiceEffectsProcessor.extractWaveformPeaks(voPath, 96)
+            } else {
+                FloatArray(0)
+            }
+            val finalPeaks = if (peaks.isNotEmpty()) peaks else {
+                com.kathamotion.studio.nativeapp.audio.VoiceEffectsProcessor.estimateProjectWaveform(
+                    proj.optJSONArray("shots"),
+                    ProjectEngine.getTotalDuration(proj),
+                    96
+                )
+            }
+            withContext(Dispatchers.Main) { waveformPeaks = finalPeaks }
+        }
+    }
+
+    fun autoCutToSpeakers() {
+        val shots = proj.optJSONArray("shots") ?: return
+        var cuts = 0
+        mutateProject { _ ->
+            for (i in 0 until shots.length()) {
+                val sh = shots.optJSONObject(i) ?: continue
+                val speaker = sh.optString("speaker")
+                if (speaker.isBlank()) continue
+                val cam = sh.optJSONObject("camera") ?: JSONObject().also { sh.put("camera", it) }
+                cam.put("focus", speaker)
+                cam.put("shot_type", if (i % 2 == 0) "medium" else "close_up")
+                cam.put("zoom0", if (i % 2 == 0) 1.12 else 1.28)
+                cam.put("zoom1", if (i % 2 == 0) 1.22 else 1.38)
+                val cast = sh.optJSONArray("cast")
+                if (cast != null) {
+                    for (ci in 0 until cast.length()) {
+                        val c = cast.optJSONObject(ci) ?: continue
+                        c.put("talking", c.optString("actor").equals(speaker, ignoreCase = true))
+                    }
+                }
+                cuts++
+            }
+        }
+        showToast("Auto-framed $cuts speaker shots!")
+    }
+
+    fun setActorVoiceFx(fx: String) {
+        val aid = curInst()?.optString("actor").orEmpty()
+        val rig = if (aid.isNotBlank()) proj.optJSONObject("actors")?.optJSONObject(aid) else null
+        if (rig == null) return
+        mutateProject { _ -> rig.put("voice_fx", fx) }
+        showToast("Voice FX for $aid: $fx")
+    }
+
+    fun exportGifNow() {
+        if (isExporting) return
+        isExporting = true; cancelExportFlag = false; exportPct = 0; exportStatus = "Starting GIF export..."
+        viewModelScope.launch {
+            val res = NativeVideoExporter.exportGif(
+                ctx, proj, renderer, exportFileName, fps = 10,
+                shotIdxOnly = if (loopShot) activeShotIdx else -1,
+                greenScreen = greenScreenExport,
+                onProgress = { pct, msg -> exportPct = pct; exportStatus = msg },
+                isCancelled = { cancelExportFlag }
+            )
+            isExporting = false
+            res.onSuccess { r -> lastExportedShareFile = r.shareFile; exportStatus = "GIF saved: ${r.savedPath}"; showToast("Saved GIF!") }
+                .onFailure { exportStatus = "GIF failed: ${it.message}" }
+        }
+    }
+
+    fun exportPngSeqNow() {
+        if (isExporting) return
+        isExporting = true; cancelExportFlag = false; exportPct = 0; exportStatus = "Packing PNG sequence..."
+        viewModelScope.launch {
+            val res = NativeVideoExporter.exportPngSequenceZip(
+                ctx, proj, renderer, exportFileName, shotIdxOnly = activeShotIdx,
+                fps = 12, greenScreen = greenScreenExport,
+                onProgress = { pct, msg -> exportPct = pct; exportStatus = msg },
+                isCancelled = { cancelExportFlag }
+            )
+            isExporting = false
+            res.onSuccess { r -> lastExportedShareFile = r.shareFile; exportStatus = "PNG ZIP saved: ${r.savedPath}"; showToast("Saved PNG Sequence!") }
+                .onFailure { exportStatus = "PNG ZIP failed: ${it.message}" }
+        }
+    }
+
+    fun exportSingleShotNow() {
+        if (isExporting) return
+        isExporting = true; cancelExportFlag = false; exportPct = 0; exportStatus = "Rendering Shot ${activeShotIdx + 1}..."
+        viewModelScope.launch {
+            val res = NativeVideoExporter.exportSingleShotMp4(
+                ctx, proj, renderer, audio, shotIdx = activeShotIdx,
+                resHeight = exportRes, fps = exportFps, bitrateBps = exportBitrateMbps * 1_000_000,
+                slug = exportFileName, greenScreen = greenScreenExport, burnCaptions = exportBurnCaptions,
+                onProgress = { pct, msg -> exportPct = pct; exportStatus = msg },
+                isCancelled = { cancelExportFlag }
+            )
+            isExporting = false
+            res.onSuccess { r -> lastExportedShareFile = r.shareFile; exportStatus = "Shot MP4 saved: ${r.savedPath}"; showToast("Saved Shot ${activeShotIdx + 1}!") }
+                .onFailure { exportStatus = "Shot render failed: ${it.message}" }
+        }
+    }
+
+    fun exportKmprojBundle() {
+        val res = com.kathamotion.studio.nativeapp.data.ProjectBundleIO.exportKmproj(ctx, proj, exportFileName)
+        res.onSuccess { f ->
+            val saved = NativeVideoExporter.saveFileToDownloadsPublic(ctx, f, f.name, "application/zip")
+            lastExportedShareFile = f
+            showToast("Backup saved: $saved")
+        }.onFailure { showToast("Backup failed: ${it.message}") }
+    }
+
+    fun importKmprojBundle(uri: Uri) {
+        val res = com.kathamotion.studio.nativeapp.data.ProjectBundleIO.importKmproj(ctx, uri)
+        res.onSuccess { imported ->
+            proj = imported
+            activeShotIdx = 0; activeInstIdx = 0; playTime = 0f
+            renderer.invalidateBgCache()
+            revision++
+            refreshWaveformPeaks()
+            showToast("Imported .kmproj project bundle!")
+        }.onFailure { showToast("Import failed: ${it.message}") }
     }
 
     override fun onCleared() {

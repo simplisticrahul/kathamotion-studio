@@ -414,6 +414,155 @@ object NativeVideoExporter {
         return path
     }
 
+    /** Exports an Animated GIF89a loop (works cleanly offline with zero external libraries). */
+    suspend fun exportGif(
+        context: Context,
+        proj: JSONObject,
+        renderer: StudioRenderer,
+        slug: String,
+        fps: Int = 10,
+        shotIdxOnly: Int = -1,
+        greenScreen: Boolean = false,
+        onProgress: (Int, String) -> Unit,
+        isCancelled: () -> Boolean
+    ): Result<ExportMp4Result> = withContext(Dispatchers.Default) {
+        val workProj = JSONObject(proj.toString()).apply {
+            if (greenScreen) {
+                val m = optJSONObject("meta") ?: JSONObject().also { put("meta", it) }
+                m.put("greenScreen", true)
+            }
+        }
+        val isVert = workProj.optJSONObject("meta")?.optString("aspect") == "9:16"
+        val w = if (isVert) 360 else 480
+        val h = if (isVert) 640 else 270
+        val startT: Float
+        val dur: Float
+        if (shotIdxOnly >= 0) {
+            startT = ProjectEngine.getShotStartTime(workProj, shotIdxOnly)
+            dur = max(0.5f, workProj.optJSONArray("shots")?.optJSONObject(shotIdxOnly)?.optDouble("duration", 3.0)?.toFloat() ?: 3.0f)
+        } else {
+            startT = 0f
+            dur = min(15f, ProjectEngine.getTotalDuration(workProj))
+        }
+        val totalFrames = max(1, ceil(dur * fps).toInt())
+        val exportsDir = File(context.cacheDir, "exports").apply { if (!exists()) mkdirs() }
+        val safeSlug = slug.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "kathamotion" }
+        val suffix = if (shotIdxOnly >= 0) "_s${shotIdxOnly + 1}" else ""
+        val outTemp = File(exportsDir, "$safeSlug$suffix.gif")
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        FileOutputStream(outTemp).use { fos ->
+            val enc = com.kathamotion.studio.nativeapp.data.SimpleGifEncoder(fos, w, h, delayCs = max(3, 100 / max(1, fps)))
+            for (fi in 0 until totalFrames) {
+                if (isCancelled()) { bmp.recycle(); return@withContext Result.failure(Exception("Cancelled")) }
+                val t = startT + fi.toFloat() / fps.toFloat()
+                renderer.renderFrame(
+                    c, w, h, workProj, t, isPlaying = true,
+                    activeShotIdx = if (shotIdxOnly >= 0) shotIdxOnly else 0,
+                    selectedInstIdx = -1, showGizmos = false, showCamBox = false,
+                    showGuides = false, showCaptions = !greenScreen, fastPreview = true, suppressOverlays = true
+                )
+                enc.addFrame(bmp)
+                if (fi % 4 == 0 || fi == totalFrames - 1) {
+                    val pct = ((fi + 1) * 100) / totalFrames
+                    withContext(Dispatchers.Main) { onProgress(pct, "Encoding GIF frame ${fi + 1}/$totalFrames...") }
+                }
+            }
+            enc.finish()
+        }
+        bmp.recycle()
+        val saved = saveFileToDownloads(context, outTemp, "$safeSlug$suffix.gif", "image/gif")
+        Result.success(ExportMp4Result(saved, outTemp, false, "Animated GIF ($w×$h · ${fps}fps${if (greenScreen) " · Green Screen" else ""})"))
+    }
+
+    /** Exports shot frames as a ZIP archive of PNGs (ideal for compositing in CapCut / Alight Motion / Premiere). */
+    suspend fun exportPngSequenceZip(
+        context: Context,
+        proj: JSONObject,
+        renderer: StudioRenderer,
+        slug: String,
+        shotIdxOnly: Int,
+        fps: Int = 12,
+        greenScreen: Boolean = false,
+        onProgress: (Int, String) -> Unit,
+        isCancelled: () -> Boolean
+    ): Result<ExportMp4Result> = withContext(Dispatchers.Default) {
+        val workProj = JSONObject(proj.toString()).apply {
+            if (greenScreen) {
+                val m = optJSONObject("meta") ?: JSONObject().also { put("meta", it) }
+                m.put("greenScreen", true)
+            }
+        }
+        val isVert = workProj.optJSONObject("meta")?.optString("aspect") == "9:16"
+        val w = if (isVert) 540 else 960
+        val h = if (isVert) 960 else 540
+        val sIdx = max(0, shotIdxOnly)
+        val startT = ProjectEngine.getShotStartTime(workProj, sIdx)
+        val dur = max(0.5f, workProj.optJSONArray("shots")?.optJSONObject(sIdx)?.optDouble("duration", 3.0)?.toFloat() ?: 3.0f)
+        val totalFrames = max(1, ceil(dur * fps).toInt())
+        val exportsDir = File(context.cacheDir, "exports").apply { if (!exists()) mkdirs() }
+        val safeSlug = slug.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "kathamotion" }
+        val zipFile = File(exportsDir, "${safeSlug}_s${sIdx + 1}_pngseq.zip")
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        java.util.zip.ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
+            for (fi in 0 until totalFrames) {
+                if (isCancelled()) { bmp.recycle(); return@withContext Result.failure(Exception("Cancelled")) }
+                val t = startT + fi.toFloat() / fps.toFloat()
+                renderer.renderFrame(
+                    c, w, h, workProj, t, isPlaying = true, activeShotIdx = sIdx,
+                    selectedInstIdx = -1, showGizmos = false, showCamBox = false,
+                    showGuides = false, showCaptions = !greenScreen, fastPreview = false, suppressOverlays = true
+                )
+                zos.putNextEntry(java.util.zip.ZipEntry(String.format("frame_%04d.png", fi + 1)))
+                bmp.compress(Bitmap.CompressFormat.PNG, 90, zos)
+                zos.closeEntry()
+                if (fi % 3 == 0 || fi == totalFrames - 1) {
+                    val pct = ((fi + 1) * 100) / totalFrames
+                    withContext(Dispatchers.Main) { onProgress(pct, "Packing PNG ${fi + 1}/$totalFrames...") }
+                }
+            }
+        }
+        bmp.recycle()
+        val saved = saveFileToDownloads(context, zipFile, "${safeSlug}_s${sIdx + 1}_pngseq.zip", "application/zip")
+        Result.success(ExportMp4Result(saved, zipFile, false, "$totalFrames PNGs · $w×$h${if (greenScreen) " · Green Screen" else ""}"))
+    }
+
+    /** Per-shot draft re-render into a standalone MP4 (no need to re-render the full episode!). */
+    suspend fun exportSingleShotMp4(
+        context: Context,
+        proj: JSONObject,
+        renderer: StudioRenderer,
+        audioSynth: NativeAudioSynth?,
+        shotIdx: Int,
+        resHeight: Int,
+        fps: Int,
+        bitrateBps: Int,
+        slug: String,
+        greenScreen: Boolean = false,
+        burnCaptions: Boolean = true,
+        onProgress: (Int, String) -> Unit,
+        isCancelled: () -> Boolean
+    ): Result<ExportMp4Result> {
+        val shots = proj.optJSONArray("shots") ?: return Result.failure(Exception("No shots"))
+        if (shotIdx !in 0 until shots.length()) return Result.failure(Exception("Invalid shot"))
+        val singleProj = JSONObject(proj.toString()).apply {
+            put("shots", org.json.JSONArray().put(JSONObject(shots.getJSONObject(shotIdx).toString())))
+            if (greenScreen) {
+                val m = optJSONObject("meta") ?: JSONObject().also { put("meta", it) }
+                m.put("greenScreen", true)
+            }
+        }
+        return exportMp4(
+            context, singleProj, renderer, audioSynth, resHeight, fps, bitrateBps,
+            fileNameSlug = "${slug}_shot${shotIdx + 1}",
+            includeAudio = !greenScreen,
+            burnCaptions = burnCaptions && !greenScreen,
+            onProgress = onProgress,
+            isCancelled = isCancelled
+        )
+    }
+
     fun saveFileToDownloadsPublic(context: Context, srcFile: File, fileName: String, mime: String): String =
         saveFileToDownloads(context, srcFile, fileName, mime)
 

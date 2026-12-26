@@ -338,9 +338,38 @@ object CharacterRenderer {
             walkMode == "away" && abs(rawEndY - startY) < 0.005f -> max(0.58f, startY - 0.07f)
             else -> rawEndY
         }
-        val moveProg = if (freezeAtStart) 0f else applyEase(prog, inst.optString("ease", "linear"))
-        val curX = startX + (endX - startX) * moveProg
-        val curY = startY + (endY - startY) * moveProg
+        val steppedMode = inst.optString("stepped_mode").ifBlank { proj.optJSONObject("meta")?.optString("stepped_mode").orEmpty() }
+        val qLocalT = AnimationEnhancers.quantizeTime(localT, steppedMode)
+        val rawEaseName = inst.optString("ease", "linear")
+        val customCurve = AnimationEnhancers.BezierCurve.fromShotOrProj(proj, inst)
+        val moveProg = if (freezeAtStart) 0f else if (customCurve != null) {
+            AnimationEnhancers.evalCubicBezier(prog, customCurve)
+        } else {
+            applyEase(prog, rawEaseName)
+        }
+        val (pathCx, pathCy) = AnimationEnhancers.getPathControlPoint(inst, startX, startY, endX, endY)
+        val pathSample = AnimationEnhancers.evalMotionPath(startX, startY, pathCx, pathCy, endX, endY, moveProg)
+        var curX = pathSample.x
+        var curY = pathSample.y
+        // Mount / Rider Link: snap rider cleanly onto a mounted creature/actor or prop (e.g. horse, bike, car, chair)
+        val mountActorId = inst.optString("mount_actor")
+        if (mountActorId.isNotBlank()) {
+            val shCast = shot.optJSONArray("cast")
+            if (shCast != null) {
+                for (mi in 0 until shCast.length()) {
+                    val mc = shCast.optJSONObject(mi) ?: continue
+                    if (mc.optString("actor") == mountActorId) {
+                        val mx0 = mc.optDouble("x", 0.5).toFloat(); val mx1 = mc.optDouble("x1", mx0.toDouble()).toFloat()
+                        val my0 = mc.optDouble("y", 0.83).toFloat(); val my1 = mc.optDouble("y1", my0.toDouble()).toFloat()
+                        val (mcx, mcy) = AnimationEnhancers.getPathControlPoint(mc, mx0, my0, mx1, my1)
+                        val mPos = AnimationEnhancers.evalMotionPath(mx0, my0, mcx, mcy, mx1, my1, moveProg)
+                        curX = mPos.x
+                        curY = mPos.y - inst.optDouble("mount_y_offset", 0.085).toFloat()
+                        break
+                    }
+                }
+            }
+        }
         val cx = curX * wf
         val cy = curY * hf
 
@@ -389,8 +418,8 @@ object CharacterRenderer {
         val isStepping = isWalking
         val isFrontBackWalk = isStepping && (isFront || isBack)
         val walkSpeed = inst.optDouble("walkSpeed", if (isFrontBackWalk) 5.0 else 5.4).toFloat()
-        val walkPhase = localT * (if (hasMotionLegCycle) freq else walkSpeed)
-        val animPhase = localT * freq
+        val walkPhase = qLocalT * (if (hasMotionLegCycle) freq else walkSpeed)
+        val animPhase = qLocalT * freq
         val walkStride = if (isStepping) sin(walkPhase) else 0f
         val frontStepL = if (isFrontBackWalk) max(0f, sin(walkPhase)) else 0f
         val frontStepR = if (isFrontBackWalk) max(0f, -sin(walkPhase)) else 0f
@@ -399,8 +428,8 @@ object CharacterRenderer {
 
         var facing = if (inst.optInt("facing", 1) < 0) -1f else 1f
         if (beatFlipFacing) facing = -facing
-        if (isWalking && inst.optBoolean("autoFace", true) && abs(endX - startX) > 0.02f && !isFront && !isBack) {
-            facing = if (endX >= startX) 1f else -1f
+        if (isWalking && inst.optBoolean("autoFace", true) && (abs(endX - startX) > 0.02f || abs(pathSample.tx) > 0.02f) && !isFront && !isBack) {
+            facing = if (abs(pathSample.tx) > 0.01f) (if (pathSample.tx >= 0f) 1f else -1f) else (if (endX >= startX) 1f else -1f)
         }
 
         val species = rig.optString("species", "human")
@@ -504,9 +533,22 @@ object CharacterRenderer {
             shPaint
         )
 
+        val po = AnimationEnhancers.getPoseOverrides(inst)
+        val sq = AnimationEnhancers.computeSquashStretch(
+            motId = inst.optString("motion", "idle"),
+            walkPhase = walkPhase,
+            localT = qLocalT,
+            isWalking = isWalking,
+            isHorizontalPose = isHorizontalPose,
+            manualSquash = po.optDouble("squash", 0.0).toFloat()
+        )
+        val (headOffX, headOffY) = AnimationEnhancers.getPoseHandleOffset(inst, "head")
         val layerAlpha = if (entAlpha < 0.99f) canvas.saveLayerAlpha(null, (entAlpha * 255).toInt()) else canvas.save()
         canvas.translate(cx + (shiv + walkSwayX) * baseScale, cy)
-        canvas.scale(facing * baseScale * mBodyW, baseScale * mHeight)
+        canvas.scale(facing * baseScale * mBodyW * sq.scaleX, baseScale * mHeight * sq.scaleY)
+        if (headOffX != 0f || headOffY != 0f) {
+            canvas.rotate((headOffX * 0.18f).coerceIn(-22f, 22f))
+        }
         if (walkRoll != 0f) canvas.rotate((walkRoll * 180.0 / PI).toFloat())
         when (spPose) {
             "sleeping_bed", "lying_floor" -> canvas.rotate(86f)
@@ -720,10 +762,27 @@ object CharacterRenderer {
         val elWaveR = animWave(waveClock + phaseOffsetR - elbowLag, animCurve)
         // Subtle organic shoulder breathing lift even on calm poses
         val shBreath = if (isStepping) 0f else breath * 0.014f
-        val rawShL = mot.optDouble("shoulderL", 0.16).toFloat() + armWaveL * ampArmL - walkArmSwing + shBreath
-        val rawElL = (mot.optDouble("elbowL", -0.22).toFloat() + elWaveL * ampElbowL - abs(walkArmSwing) * 0.24f - breath * 0.012f).coerceIn(-2.45f, 0f)
-        val rawShR = mot.optDouble("shoulderR", 0.18).toFloat() + armWaveR * ampArmR + walkArmSwing - speakGest * 0.65f - shBreath
-        val rawElR = (mot.optDouble("elbowR", -0.26).toFloat() + elWaveR * ampElbowR - abs(walkArmSwing) * 0.24f - speakGest * 0.95f + breath * 0.012f).coerceIn(-2.45f, 0f)
+        var rawShL = mot.optDouble("shoulderL", 0.16).toFloat() + armWaveL * ampArmL - walkArmSwing + shBreath
+        var rawElL = (mot.optDouble("elbowL", -0.22).toFloat() + elWaveL * ampElbowL - abs(walkArmSwing) * 0.24f - breath * 0.012f).coerceIn(-2.45f, 0f)
+        var rawShR = mot.optDouble("shoulderR", 0.18).toFloat() + armWaveR * ampArmR + walkArmSwing - speakGest * 0.65f - shBreath
+        var rawElR = (mot.optDouble("elbowR", -0.26).toFloat() + elWaveR * ampElbowR - abs(walkArmSwing) * 0.24f - speakGest * 0.95f + breath * 0.012f).coerceIn(-2.45f, 0f)
+        // Pose Mode Analytical 2-Bone IK override (drag hands directly on stage!)
+        val (hLdx, hLdy) = AnimationEnhancers.getPoseHandleOffset(inst, "handL")
+        if (abs(hLdx) > 0.5f || abs(hLdy) > 0.5f) {
+            val ikL = AnimationEnhancers.solveTwoBoneIK(0f, 0f, -12f + hLdx, 72f + hLdy, 44f, 40f, -1f)
+            val a1 = kotlin.math.atan2(ikL.midY, ikL.midX) - (PI.toFloat() * 0.5f)
+            val a2 = kotlin.math.atan2(ikL.endY - ikL.midY, ikL.endX - ikL.midX) - (PI.toFloat() * 0.5f)
+            rawShL = -a1
+            rawElL = (a1 - a2).coerceIn(-2.4f, 0.2f)
+        }
+        val (hRdx, hRdy) = AnimationEnhancers.getPoseHandleOffset(inst, "handR")
+        if (abs(hRdx) > 0.5f || abs(hRdy) > 0.5f) {
+            val ikR = AnimationEnhancers.solveTwoBoneIK(0f, 0f, 12f + hRdx, 72f + hRdy, 44f, 40f, 1f)
+            val a1 = kotlin.math.atan2(ikR.midY, ikR.midX) - (PI.toFloat() * 0.5f)
+            val a2 = kotlin.math.atan2(ikR.endY - ikR.midY, ikR.endX - ikR.midX) - (PI.toFloat() * 0.5f)
+            rawShR = -a1
+            rawElR = (a1 - a2).coerceIn(-2.4f, 0.2f)
+        }
 
         // Smooth, zero-discontinuity view-aware solver for Front & Back arms!
         fun resolveFrontArm(side: String): FloatArray {
@@ -1207,12 +1266,11 @@ object CharacterRenderer {
         val bArch = expr.optDouble("browArch", 0.2).toFloat()
         val smirk = expr.optDouble("smirk", 0.0).toFloat()
         val mCurve = expr.optDouble("mouthCurve", 0.0).toFloat().coerceIn(-1f, 1f)
-        val talkOpen = if (talking) {
-            lipSyncLevel?.coerceIn(0f, 1f)
-                ?: (0.16f + abs(sin(localT * 11.5f) * 0.65f + sin(localT * 5.3f) * 0.35f) * 0.54f)
-        } else 0f
+        val ttsTxtForViseme = shot.optString("tts_text").ifBlank { shot.optString("caption") }
+        val viseme = AnimationEnhancers.computeViseme(ttsTxtForViseme, prog, qLocalT, talking, lipSyncLevel)
+        val talkOpen = if (talking) viseme.openScale else 0f
         val mOpen = max(talkOpen, expr.optDouble("mouthOpen", 0.0).toFloat().coerceIn(0f, 1f))
-        val mW = 10.5f * expr.optDouble("mouthWidth", 1.0).toFloat() * mMouthW
+        val mW = 10.5f * expr.optDouble("mouthWidth", 1.0).toFloat() * mMouthW * (if (talking) viseme.widthScale else 1f)
         val beardKind = rig.optString("beardStyle").ifBlank { rig.optString("facialHair") }
 
         if (isBack) {
@@ -3124,6 +3182,7 @@ object CharacterRenderer {
                 canvas.drawArc(RectF(-72f, -144f, 72f, -92f), 180f, 180f, true, fp)
                 canvas.drawArc(RectF(-72f, -144f, 72f, -92f), 180f, 180f, true, Paint(sp).apply { strokeWidth = 2.0f })
             }
+            else -> PropsAndFxRenderer.drawHandAttachment(canvas, prop, 0f)
         }
     }
 }

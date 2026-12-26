@@ -188,9 +188,10 @@ object CreatureRenderer {
             else -> "idle"
         }
 
-        val talkOpen = if (talking) {
-            lipSyncLevel?.coerceIn(0f, 1f) ?: (0.18f + abs(sin(localT * 11.5f) * 0.6f + sin(localT * 5.2f) * 0.4f) * 0.56f)
-        } else 0f
+        val ttsTxt = shot.optString("tts_text").ifBlank { shot.optString("caption") }
+        val durSafe = max(0.5f, shot.optDouble("duration", 3.0).toFloat())
+        val viseme = AnimationEnhancers.computeViseme(ttsTxt, (localT / durSafe).coerceIn(0f, 1f), localT, talking, lipSyncLevel)
+        val talkOpen = if (talking) viseme.openScale else 0f
         val roarOpen = if (gait == "attack" || isAngry) 0.55f + 0.25f * abs(sin(localT * 8f)) else 0f
         val jawOpen = max(max(talkOpen, roarOpen), expr.optDouble("mouthOpen", 0.0).toFloat().coerceIn(0f, 1f))
         val isBlink = isSleeping || (localT % 3.8f > 3.68f && !isFear)
@@ -237,8 +238,16 @@ object CreatureRenderer {
 
         val alphaMul = if (preset.id == "ghost" && !isSil) entAlpha * 0.78f else entAlpha
         val layerAlpha = if (alphaMul < 0.99f) canvas.saveLayerAlpha(null, (alphaMul * 255).toInt()) else canvas.save()
+        val cSq = AnimationEnhancers.computeSquashStretch(
+            motId = motId,
+            walkPhase = walkPhase,
+            localT = localT,
+            isWalking = isWalking,
+            isHorizontalPose = isSleeping,
+            manualSquash = inst.optJSONObject("pose_override")?.optDouble("squash", 0.0)?.toFloat() ?: 0f
+        )
         canvas.translate(cx, cy + (liftY + bobY) * baseScale)
-        canvas.scale(facing * baseScale, baseScale)
+        canvas.scale(facing * baseScale * cSq.scaleX, baseScale * cSq.scaleY)
 
         when (preset.family) {
             "quadruped" -> drawQuadruped(canvas, preset.id, view, isFront, isBack, isSide, primary, secondary, accent, irisCol, ink, rimCol, isSil, isLineless, trait, windAmt, localT, st)

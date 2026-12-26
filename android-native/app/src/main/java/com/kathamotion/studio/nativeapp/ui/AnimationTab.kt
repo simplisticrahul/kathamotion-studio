@@ -212,6 +212,8 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
             }
         }
 
+        GraphCurveEditorCard(vm)
+
         if (inst != null) {
             val actorName = inst.optString("actor")
             val beats = inst.optJSONArray("beats") ?: JSONArray()

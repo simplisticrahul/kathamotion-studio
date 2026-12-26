@@ -564,8 +564,13 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                 KmButton("TTS", { vm.ttsOn = !vm.ttsOn; vm.syncAudioSettings() }, active = vm.ttsOn)
                 KmButton("Sub", { vm.showCaptions = !vm.showCaptions }, active = vm.showCaptions)
                 KmButton("Guides", { vm.showGuides = !vm.showGuides }, active = vm.showGuides)
+                KmButton("Pose", { vm.poseMode = !vm.poseMode; if (vm.poseMode) vm.fxDrawMode = false }, teal = vm.poseMode)
+                KmButton("FX Draw", { vm.fxDrawMode = !vm.fxDrawMode; if (vm.fxDrawMode) vm.poseMode = false }, active = vm.fxDrawMode)
+                KmButton("Proxy", { vm.proxyPreview = !vm.proxyPreview }, active = vm.proxyPreview)
                 KmButton("Full", { vm.isFullscreen = true })
             }
+            if (vm.poseMode) PoseModeBar(vm)
+            if (vm.fxDrawMode) FxDrawToolbar(vm)
             // Row 3: Inline Quick Caption editor for active shot
             val activeShot = vm.curShot()
             if (activeShot != null) {
@@ -625,7 +630,7 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
     }
     Canvas(
         modifier = modifier
-            .pointerInput(vm.activeShotIdx, vm.activeInstIdx, vm.stageTool) {
+            .pointerInput(vm.activeShotIdx, vm.activeInstIdx, vm.stageTool, vm.poseMode, vm.fxDrawMode, vm.selectedPropIdx) {
                 val slop = viewConfiguration.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -636,14 +641,40 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                     val cw = size.width.toFloat().coerceAtLeast(1f)
                     val chH = size.height.toFloat().coerceAtLeast(1f)
                     val ptAtDown = vm.playTime
-                    val draggingEnd = vm.stageTool == "select" && vm.renderer.hitTestEndHandle(
-                        vm.proj, vm.activeShotIdx, vm.activeInstIdx,
-                        down.position.x / cw,
-                        down.position.y / chH,
-                        canvasW = cw,
-                        canvasH = chH,
-                        playTime = ptAtDown
+                    val downNx = down.position.x / cw
+                    val downNy = down.position.y / chH
+
+                    // FX Draw Grease-Pencil stroke mode
+                    if (vm.fxDrawMode) {
+                        val wDown = vm.renderer.screenToWorldNorm(vm.proj, vm.activeShotIdx, ptAtDown, down.position.x, down.position.y, cw, chH)
+                        vm.beginFxStroke(wDown.first, wDown.second)
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val p = ev.changes.filter { it.pressed }
+                            if (p.isEmpty()) break
+                            val ch = p.first()
+                            ch.consume()
+                            val wNow = vm.renderer.screenToWorldNorm(vm.proj, vm.activeShotIdx, ptAtDown, ch.position.x, ch.position.y, cw, chH)
+                            vm.appendFxStroke(wNow.first, wNow.second)
+                        }
+                        vm.finishDragCommit()
+                        return@awaitEachGesture
+                    }
+
+                    val activePoseHandle = if (vm.poseMode && vm.stageTool == "select") {
+                        vm.renderer.hitTestPoseHandle(vm.proj, vm.activeShotIdx, vm.activeInstIdx, downNx, downNy, cw, chH, ptAtDown)
+                    } else null
+                    val draggingEnd = activePoseHandle == null && vm.stageTool == "select" && vm.renderer.hitTestEndHandle(
+                        vm.proj, vm.activeShotIdx, vm.activeInstIdx, downNx, downNy, canvasW = cw, canvasH = chH, playTime = ptAtDown
                     )
+                    val draggingCurve = activePoseHandle == null && !draggingEnd && vm.stageTool == "select" && vm.renderer.hitTestCurveHandle(
+                        vm.proj, vm.activeShotIdx, vm.activeInstIdx, downNx, downNy, canvasW = cw, canvasH = chH, playTime = ptAtDown
+                    )
+                    val hitPropIdx = if (activePoseHandle == null && !draggingEnd && !draggingCurve && vm.stageTool == "select") {
+                        vm.renderer.hitTestPropAtPoint(vm.proj, vm.activeShotIdx, downNx, downNy, cw, chH, ptAtDown)
+                    } else -1
+                    if (hitPropIdx >= 0) vm.selectedPropIdx = hitPropIdx
+
                     vm.isDraggingWalkArrow = draggingEnd
 
                     while (true) {
@@ -671,27 +702,29 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                                 dragged = true
                                 ch.consume()
                                 if (vm.stageTool == "select") {
+                                    val wPrev = vm.renderer.screenToWorldNorm(vm.proj, vm.activeShotIdx, vm.playTime, prevScreen.x, prevScreen.y, cw, chH)
+                                    val wNow = vm.renderer.screenToWorldNorm(vm.proj, vm.activeShotIdx, vm.playTime, ch.position.x, ch.position.y, cw, chH)
                                     val inst = vm.curInst()
-                                    if (inst != null) {
-                                        if (draggingEnd) {
-                                            val wPos = vm.renderer.screenToWorldNorm(
-                                                vm.proj, vm.activeShotIdx, vm.playTime,
-                                                ch.position.x, ch.position.y, cw, chH
-                                            )
-                                            vm.dragActorEndTo(wPos.first, wPos.second + 0.045f)
-                                        } else {
-                                            val wPrev = vm.renderer.screenToWorldNorm(
-                                                vm.proj, vm.activeShotIdx, vm.playTime,
-                                                prevScreen.x, prevScreen.y, cw, chH
-                                            )
-                                            val wNow = vm.renderer.screenToWorldNorm(
-                                                vm.proj, vm.activeShotIdx, vm.playTime,
-                                                ch.position.x, ch.position.y, cw, chH
-                                            )
-                                            val nx = inst.optDouble("x", 0.5).toFloat() + (wNow.first - wPrev.first)
-                                            val ny = inst.optDouble("y", 0.83).toFloat() + (wNow.second - wPrev.second)
-                                            vm.dragActorTo(nx, ny)
+                                    if (activePoseHandle != null && inst != null) {
+                                        val facing = if (inst.optInt("facing", 1) < 0) -1f else 1f
+                                        val (curOx, curOy) = com.kathamotion.studio.nativeapp.render.AnimationEnhancers.getPoseHandleOffset(inst, activePoseHandle)
+                                        val dxPx = (wNow.first - wPrev.first) * 950f * facing
+                                        val dyPx = (wNow.second - wPrev.second) * 530f
+                                        vm.updatePoseHandleDrag(activePoseHandle, curOx + dxPx, curOy + dyPx)
+                                    } else if (draggingEnd && inst != null) {
+                                        vm.dragActorEndTo(wNow.first, wNow.second + 0.045f)
+                                    } else if (draggingCurve && inst != null) {
+                                        vm.mutateProject(recordHistory = false) { _ ->
+                                            inst.put("path_cx", wNow.first.coerceIn(0.04f, 0.96f).toDouble())
+                                            inst.put("path_cy", (wNow.second + 0.045f).coerceIn(0.10f, 0.98f).toDouble())
                                         }
+                                    } else if (hitPropIdx >= 0) {
+                                        vm.selectedPropIdx = hitPropIdx
+                                        vm.moveSelectedProp(wNow.first, wNow.second + 0.03f)
+                                    } else if (inst != null) {
+                                        val nx = inst.optDouble("x", 0.5).toFloat() + (wNow.first - wPrev.first)
+                                        val ny = inst.optDouble("y", 0.83).toFloat() + (wNow.second - wPrev.second)
+                                        vm.dragActorTo(nx, ny)
                                     }
                                 } else if (vm.stageTool == "pan") {
                                     vm.panCameraBy(-delta.x * 2.2f, -delta.y * 2.2f)
@@ -703,44 +736,52 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                     vm.isDraggingWalkArrow = false
                     if (usedMultiTouch || dragged) {
                         vm.finishDragCommit()
-                    } else {
-                        vm.selectActorAtPoint(
-                            down.position.x / cw,
-                            down.position.y / chH,
-                            cw,
-                            chH
-                        )
+                    } else if (hitPropIdx < 0) {
+                        vm.selectedPropIdx = -1
+                        vm.selectActorAtPoint(downNx, downNy, cw, chH)
                     }
                 }
             }
     ) {
         val t0 = System.nanoTime()
-        vm.renderer.renderFrame(
-            canvas = drawContext.canvas.nativeCanvas,
-            w = size.width.toInt().coerceAtLeast(1),
-            h = size.height.toInt().coerceAtLeast(1),
-            proj = vm.proj,
-            playTime = pt,
-            isPlaying = vm.isPlaying,
-            activeShotIdx = vm.activeShotIdx,
-            selectedInstIdx = vm.activeInstIdx,
-            showGizmos = vm.showGizmos,
-            showCamBox = vm.showCamBox,
-            showGuides = vm.showGuides,
-            showCaptions = vm.showCaptions,
-            fastPreview = vm.fastPreview,
-            suppressOverlays = false,
-            freezeSelectedAtStart = vm.isDraggingWalkArrow,
-            lipSyncLevel = if (vm.isPlaying) vm.audio.getLiveLipSyncLevel() else null,
-            showOnionSkin = vm.showOnionSkin,
-            showSafeZones = vm.showSafeZones,
-            snapGuideX = vm.snapGuideX,
-            snapGuideY = vm.snapGuideY
-        )
+        val nativeC = drawContext.canvas.nativeCanvas
+        val wInt = size.width.toInt().coerceAtLeast(1)
+        val hInt = size.height.toInt().coerceAtLeast(1)
+        if (vm.proxyPreview && wInt > 420 && hInt > 240) {
+            val pw = (wInt * 0.6f).toInt().coerceAtLeast(320)
+            val ph = (hInt * 0.6f).toInt().coerceAtLeast(180)
+            val pBmp = android.graphics.Bitmap.createBitmap(pw, ph, android.graphics.Bitmap.Config.ARGB_8888)
+            val pc = android.graphics.Canvas(pBmp)
+            vm.renderer.renderFrame(
+                canvas = pc, w = pw, h = ph, proj = vm.proj, playTime = pt,
+                isPlaying = vm.isPlaying, activeShotIdx = vm.activeShotIdx, selectedInstIdx = vm.activeInstIdx,
+                showGizmos = vm.showGizmos, showCamBox = vm.showCamBox, showGuides = vm.showGuides,
+                showCaptions = vm.showCaptions, fastPreview = true, suppressOverlays = false,
+                freezeSelectedAtStart = vm.isDraggingWalkArrow,
+                lipSyncLevel = if (vm.isPlaying) vm.audio.getLiveLipSyncLevel() else null,
+                showOnionSkin = vm.showOnionSkin, showSafeZones = vm.showSafeZones,
+                snapGuideX = vm.snapGuideX, snapGuideY = vm.snapGuideY,
+                selectedPropIdx = vm.selectedPropIdx, showPoseHandles = vm.poseMode
+            )
+            nativeC.drawBitmap(pBmp, null, android.graphics.RectF(0f, 0f, size.width, size.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            pBmp.recycle()
+        } else {
+            vm.renderer.renderFrame(
+                canvas = nativeC, w = wInt, h = hInt, proj = vm.proj, playTime = pt,
+                isPlaying = vm.isPlaying, activeShotIdx = vm.activeShotIdx, selectedInstIdx = vm.activeInstIdx,
+                showGizmos = vm.showGizmos, showCamBox = vm.showCamBox, showGuides = vm.showGuides,
+                showCaptions = vm.showCaptions, fastPreview = vm.fastPreview, suppressOverlays = false,
+                freezeSelectedAtStart = vm.isDraggingWalkArrow,
+                lipSyncLevel = if (vm.isPlaying) vm.audio.getLiveLipSyncLevel() else null,
+                showOnionSkin = vm.showOnionSkin, showSafeZones = vm.showSafeZones,
+                snapGuideX = vm.snapGuideX, snapGuideY = vm.snapGuideY,
+                selectedPropIdx = vm.selectedPropIdx, showPoseHandles = vm.poseMode
+            )
+        }
         val ms = (System.nanoTime() - t0) / 1_000_000f
         if (!vm.isSimpleMode) {
             val fps = if (ms > 0.5f) (1000f / ms).toInt().coerceAtMost(60) else 60
-            vm.perfBadgeText = String.format(Locale.US, "%.1fms · ~%dfps", ms, fps)
+            vm.perfBadgeText = String.format(Locale.US, "%.1fms · ~%dfps%s", ms, fps, if (vm.proxyPreview) " (P)" else "")
         }
     }
 }
@@ -912,6 +953,9 @@ private fun MultiTrackDrawer(vm: StudioViewModel, shotList: List<org.json.JSONOb
             Text("MULTI-TRACK MIXER (${actorIds.size} actors · TTS · SFX · BGM)", color = KmColors.Accent2, fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp)
             Text("Hide", color = KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { vm.showMultiTrack = false }.padding(horizontal = 4.dp))
         }
+
+        androidx.compose.runtime.LaunchedEffect(vm.activeShotIdx, vm.voFileName) { vm.refreshWaveformPeaks() }
+        DopeSheetWaveformAndBeats(vm, total)
 
         // Actor animation queue tracks
         actorIds.forEach { aid ->

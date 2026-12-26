@@ -38,13 +38,29 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val jsonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                if (uri != null) vm.importJsonUri(uri)
+                if (uri != null) {
+                    val s = uri.toString().lowercase()
+                    if (s.endsWith(".kmproj") || s.endsWith(".zip") || contentResolver.getType(uri)?.contains("zip") == true) {
+                        vm.importKmprojBundle(uri)
+                    } else {
+                        vm.importJsonUri(uri)
+                    }
+                }
             }
             val voPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) vm.importVoiceoverUri(uri)
             }
             val bgPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                if (uri != null) vm.importBgImageUri(uri)
+                if (uri != null) {
+                    if (vm.pendingStickerImport) {
+                        vm.pendingStickerImport = false
+                        vm.importStickerUri(uri)
+                    } else {
+                        vm.importBgImageUri(uri)
+                    }
+                } else {
+                    vm.pendingStickerImport = false
+                }
             }
             val wmPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) vm.importWatermarkUri(uri)

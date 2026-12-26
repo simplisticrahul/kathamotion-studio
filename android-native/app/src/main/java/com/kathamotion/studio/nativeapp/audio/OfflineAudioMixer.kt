@@ -324,6 +324,26 @@ object OfflineAudioMixer {
                 }
             }
             if (shotVoicePcm != null) {
+                var voiceFx = sh.optString("voice_fx")
+                if (voiceFx.isBlank()) {
+                    val sp = sh.optString("speaker")
+                    val actorsObj = proj.optJSONObject("actors")
+                    if (actorsObj != null && sp.isNotBlank()) {
+                        for (k in actorsObj.keys()) {
+                            val rig = actorsObj.optJSONObject(k) ?: continue
+                            if (k.equals(sp, ignoreCase = true) || rig.optString("name").equals(sp, ignoreCase = true)) {
+                                voiceFx = rig.optString("voice_fx")
+                                break
+                            }
+                        }
+                    }
+                }
+                if (voiceFx.isNotBlank() && voiceFx != "normal") {
+                    val srcPcm = shotVoicePcm
+                    val asShort = ShortArray(srcPcm.size) { i -> (srcPcm[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
+                    val fxShort = VoiceEffectsProcessor.applyVoiceFx(asShort, SAMPLE_RATE, voiceFx)
+                    shotVoicePcm = FloatArray(fxShort.size) { i -> fxShort[i] / 32768f }
+                }
                 voiceCount++
                 lipMap[shId] = extractLipSyncEnvelope(shotVoicePcm, SAMPLE_RATE, 30)
                 val maxLen = min(endIdx - startIdx, shotVoicePcm.size)

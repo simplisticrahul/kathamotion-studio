@@ -226,7 +226,9 @@ class StudioRenderer {
         showOnionSkin: Boolean = false,
         showSafeZones: Boolean = false,
         snapGuideX: Float? = null,
-        snapGuideY: Float? = null
+        snapGuideY: Float? = null,
+        selectedPropIdx: Int = -1,
+        showPoseHandles: Boolean = false
     ) {
         val timing = ProjectEngine.getShotAtTime(proj, playTime) ?: return
         val shot = timing.shot
@@ -239,10 +241,39 @@ class StudioRenderer {
         val sy = hf / 1080f
 
         val shotId = shot.optString("id", "shot_${timing.index}")
-        if (lastShotId != null && lastShotId != shotId && isPlaying && !suppressOverlays) {
-            // Keep previous frame snapshot briefly for dissolve/wipe
+        val transIn = shot.optString("transition_in", "cut")
+        val transDur = 0.48f
+        // Pre-render real previous-shot tail frame for seamless dissolve/wipe/whip transitions!
+        if (transIn != "cut" && localT < transDur && timing.index > 0 && lastShotId != "TRANS_GUARD") {
+            val prevShot = proj.optJSONArray("shots")?.optJSONObject(timing.index - 1)
+            val prevId = prevShot?.optString("id", "shot_${timing.index - 1}")
+            val needSnap = prevFrameBmp == null || prevFrameBmp!!.isRecycled || prevFrameBmp!!.width != w || prevFrameBmp!!.height != h || lastShotId != "$shotId|$prevId"
+            if (prevShot != null && needSnap && w <= 1920 && h <= 1920) {
+                try {
+                    val prevStart = ProjectEngine.getShotStartTime(proj, timing.index - 1)
+                    val prevDur = max(0.5f, prevShot.optDouble("duration", 3.0).toFloat())
+                    val snap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    val sc = Canvas(snap)
+                    val savedId = lastShotId
+                    lastShotId = "TRANS_GUARD"
+                    renderFrame(
+                        sc, w, h, proj, prevStart + prevDur - 0.04f,
+                        isPlaying = false, activeShotIdx = timing.index - 1, selectedInstIdx = -1,
+                        showGizmos = false, showCamBox = false, showGuides = false,
+                        showCaptions = false, fastPreview = true, suppressOverlays = true,
+                        freezeSelectedAtStart = false, lipSyncLevel = 0f,
+                        showOnionSkin = false, showSafeZones = false,
+                        selectedPropIdx = -1, showPoseHandles = false
+                    )
+                    lastShotId = savedId
+                    prevFrameBmp?.recycle()
+                    prevFrameBmp = snap
+                } catch (_: Exception) { /* keep graceful fallback */ }
+            }
+            lastShotId = "$shotId|$prevId"
+        } else {
+            lastShotId = shotId
         }
-        lastShotId = shotId
 
         val pal = proj.optJSONObject("palettes")?.optJSONObject(shot.optString("palette")) ?: JSONObject()
         val scene = ProjectEngine.resolveSceneForShot(proj, shot)
@@ -329,13 +360,27 @@ class StudioRenderer {
             }
         }
 
+        // Z-Sorted stage props BEHIND actors
+        PropsAndFxRenderer.drawShotProps(
+            canvas, proj, shot, "behind", wf, hf, localT,
+            selectedPropIdx = selectedPropIdx, showGizmos = showGizmos && !suppressOverlays, isPlaying = isPlaying,
+            getAssetBitmap = ::getBitmapForAsset
+        )
+
         val cast = shot.optJSONArray("cast") ?: JSONArray()
         val sortedCast = (0 until cast.length()).mapNotNull { idx ->
             cast.optJSONObject(idx)?.let { idx to it }
         }.sortedBy { it.second.optDouble("z", 0.0) }
 
-        sortedCast.forEach { (origIdx, inst) ->
-            if (inst.optBoolean("hidden", false)) return@forEach
+        sortedCast.forEachIndexed { sortedIdx, (origIdx, inst) ->
+            if (sortedIdx == sortedCast.size / 2) {
+                PropsAndFxRenderer.drawShotProps(
+                    canvas, proj, shot, "mid", wf, hf, localT,
+                    selectedPropIdx = selectedPropIdx, showGizmos = showGizmos && !suppressOverlays, isPlaying = isPlaying,
+                    getAssetBitmap = ::getBitmapForAsset
+                )
+            }
+            if (inst.optBoolean("hidden", false)) return@forEachIndexed
             val isSel = !isPlaying && !suppressOverlays && showGizmos && timing.index == activeShotIdx && origIdx == selectedInstIdx
             val isFrozen = freezeSelectedAtStart && timing.index == activeShotIdx && origIdx == selectedInstIdx
             drawWalkDustPuffs(canvas, wf, hf, sx, sy, inst, localT, prog, isFrozen)
@@ -371,12 +416,21 @@ class StudioRenderer {
             }
         }
 
+        // Z-Sorted stage props IN FRONT of actors
+        PropsAndFxRenderer.drawShotProps(
+            canvas, proj, shot, "front", wf, hf, localT,
+            selectedPropIdx = selectedPropIdx, showGizmos = showGizmos && !suppressOverlays, isPlaying = isPlaying,
+            getAssetBitmap = ::getBitmapForAsset
+        )
+
         // Foreground parallax layers + preset
         val fgArr = scene.optJSONArray("fg") ?: JSONArray()
         for (i in 0 until fgArr.length()) {
             drawPrimitive(canvas, fgArr.optJSONObject(i) ?: continue, proj, localT, prog, sx, sy)
         }
         drawFgPreset(canvas, wf, hf, shot.optString("fg_preset"), localT)
+        // Grease-Pencil / Hand-Drawn FX overlay strokes in world stage coordinates
+        PropsAndFxRenderer.drawFxStrokes(canvas, shot, wf, hf, prog, isPlaying)
         canvas.restore()
 
         // =====================================================================
@@ -395,39 +449,79 @@ class StudioRenderer {
         // Title card
         drawTitleCard(canvas, wf, hf, shot.optJSONObject("title_card"), prog, isPlaying)
 
-        // Transitions in (opening 0.45s of shot) — all 8 transitions!
+        // Subtle Rack-Focus Depth-of-Field Bokeh edge vignette on Close-Up / Macro shots
+        val shotTypeNow = shot.optJSONObject("camera")?.optString("shot_type", "wide").orEmpty()
+        if (!isGreen && shotTypeNow in setOf("close_up", "extreme_close_up", "insert_macro")) {
+            val dofP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    wf * 0.5f, hf * 0.45f, max(wf, hf) * 0.62f,
+                    intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(if (shotTypeNow == "extreme_close_up") 135 else 82, 6, 10, 18)),
+                    floatArrayOf(0f, 0.56f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(0f, 0f, wf, hf, dofP)
+        }
+
+        // Transitions in (opening 0.48s of shot) — REAL previous-frame compositing across all transitions!
         val trans = shot.optString("transition_in", "cut")
-        val tDur = 0.45f
+        val tDur = 0.48f
         if (localT < tDur && trans != "cut") {
             val tp = (localT / tDur).coerceIn(0f, 1f)
-            val paint = Paint()
+            val eTp = AnimationEnhancers.evalCubicBezier(tp, AnimationEnhancers.BezierCurve.EASE_IN_OUT)
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+            val pBmp = prevFrameBmp?.takeIf { !it.isRecycled && it.width == w && it.height == h && lastShotId != "TRANS_GUARD" }
+            val dst = RectF(0f, 0f, wf, hf)
             when (trans) {
-                "fade_black" -> { paint.color = Color.argb(((1f - tp) * 255).toInt(), 0, 0, 0); canvas.drawRect(0f, 0f, wf, hf, paint) }
-                "dissolve" -> { paint.color = Color.argb(((1f - tp) * 165).toInt(), 11, 15, 24); canvas.drawRect(0f, 0f, wf, hf, paint) }
+                "fade_black" -> { paint.color = Color.argb(((1f - eTp) * 255).toInt(), 0, 0, 0); canvas.drawRect(dst, paint) }
+                "dissolve" -> {
+                    if (pBmp != null) {
+                        paint.alpha = ((1f - eTp) * 255).toInt()
+                        canvas.drawBitmap(pBmp, null, dst, paint)
+                    } else {
+                        paint.color = Color.argb(((1f - eTp) * 165).toInt(), 11, 15, 24)
+                        canvas.drawRect(dst, paint)
+                    }
+                }
                 "whip_left" -> {
-                    val alpha = ((1f - tp) * 210).toInt()
+                    if (pBmp != null) {
+                        canvas.save(); canvas.translate(-wf * eTp, 0f); canvas.drawBitmap(pBmp, null, dst, paint); canvas.restore()
+                    }
+                    val alpha = ((1f - tp) * 165).toInt()
                     paint.color = Color.argb(alpha, 9, 13, 22)
-                    canvas.drawRect(0f, 0f, wf * (1f - tp * 0.85f), hf, paint)
-                    paint.color = Color.argb((alpha * 0.45f).toInt(), 255, 255, 255)
-                    for (si in 0..8) canvas.drawRect(0f, si * hf / 9f, wf * (1f - tp), si * hf / 9f + 6f, paint)
+                    canvas.drawRect(0f, 0f, wf * (1f - eTp), hf, paint)
+                    paint.color = Color.argb((alpha * 0.55f).toInt(), 255, 255, 255)
+                    for (si in 0..8) canvas.drawRect(0f, si * hf / 9f, wf * (1f - eTp * 0.9f), si * hf / 9f + 5f, paint)
                 }
                 "whip_right" -> {
-                    val alpha = ((1f - tp) * 210).toInt()
+                    if (pBmp != null) {
+                        canvas.save(); canvas.translate(wf * eTp, 0f); canvas.drawBitmap(pBmp, null, dst, paint); canvas.restore()
+                    }
+                    val alpha = ((1f - tp) * 165).toInt()
                     paint.color = Color.argb(alpha, 9, 13, 22)
-                    canvas.drawRect(wf * tp * 0.85f, 0f, wf, hf, paint)
-                    paint.color = Color.argb((alpha * 0.45f).toInt(), 255, 255, 255)
-                    for (si in 0..8) canvas.drawRect(wf * tp, si * hf / 9f, wf, si * hf / 9f + 6f, paint)
+                    canvas.drawRect(wf * eTp, 0f, wf, hf, paint)
+                    paint.color = Color.argb((alpha * 0.55f).toInt(), 255, 255, 255)
+                    for (si in 0..8) canvas.drawRect(wf * eTp * 0.9f, si * hf / 9f, wf, si * hf / 9f + 5f, paint)
                 }
-                "flash_white" -> { paint.color = Color.argb(((1f - tp) * 240).toInt(), 255, 255, 255); canvas.drawRect(0f, 0f, wf, hf, paint) }
-                "wipe_left" -> { paint.color = Color.BLACK; canvas.drawRect(0f, 0f, wf * (1f - tp), hf, paint) }
+                "flash_white" -> { paint.color = Color.argb(((1f - tp) * 240).toInt(), 255, 255, 255); canvas.drawRect(dst, paint) }
+                "wipe_left" -> {
+                    if (pBmp != null) {
+                        canvas.save(); canvas.clipRect(0f, 0f, wf * (1f - eTp), hf); canvas.drawBitmap(pBmp, null, dst, paint); canvas.restore()
+                    } else {
+                        paint.color = Color.BLACK; canvas.drawRect(0f, 0f, wf * (1f - eTp), hf, paint)
+                    }
+                }
                 "iris_wipe" -> {
-                    val r = (1f - tp) * max(wf, hf) * 0.7f
+                    val r = eTp * max(wf, hf) * 0.78f
                     val path = Path().apply {
                         addRect(0f, 0f, wf, hf, Path.Direction.CW)
-                        addCircle(wf * 0.5f, hf * 0.5f, max(1f, max(wf, hf) * 0.75f - r), Path.Direction.CCW)
+                        addCircle(wf * 0.5f, hf * 0.5f, max(1f, r), Path.Direction.CCW)
                     }
-                    paint.color = Color.BLACK
-                    canvas.drawPath(path, paint)
+                    if (pBmp != null) {
+                        canvas.save(); canvas.clipPath(path); canvas.drawBitmap(pBmp, null, dst, paint); canvas.restore()
+                    } else {
+                        paint.color = Color.BLACK; canvas.drawPath(path, paint)
+                    }
                 }
             }
         }
@@ -452,13 +546,16 @@ class StudioRenderer {
             }
         }
 
-        // Editor gizmos, snap alignment lines & safe-zone guides (never baked into thumbnails or MP4 export!)
+        // Editor gizmos, snap alignment lines, Pose Mode pins & safe-zone guides (never baked into thumbnails or MP4!)
         if (!suppressOverlays) {
             if (snapGuideX != null || snapGuideY != null) {
                 drawSnapGuides(canvas, wf, hf, snapGuideX, snapGuideY)
             }
             if (!isPlaying && timing.index == activeShotIdx) {
                 drawWalkPathArrow(canvas, wf, hf, shot, selectedInstIdx, showGizmos, cam, prog, freezeSelectedAtStart)
+                if (showPoseHandles && selectedInstIdx >= 0) {
+                    drawPoseHandles(canvas, wf, hf, proj, shot, selectedInstIdx, cam, prog)
+                }
             }
             if (!isPlaying && showCamBox && timing.index == activeShotIdx) {
                 drawCamBoxGizmo(canvas, wf, hf, shot)
@@ -1498,6 +1595,178 @@ class StudioRenderer {
         return kotlin.math.hypot((px - ax).toDouble(), (py - ay).toDouble()) <= hitR * 0.85f
     }
 
+    fun hitTestCurveHandle(
+        proj: JSONObject,
+        shotIdx: Int,
+        instIdx: Int,
+        normX: Float,
+        normY: Float,
+        canvasW: Float = 1000f,
+        canvasH: Float = 562f,
+        playTime: Float = 0f
+    ): Boolean {
+        val shots = proj.optJSONArray("shots") ?: return false
+        if (shotIdx !in 0 until shots.length()) return false
+        val shot = shots.getJSONObject(shotIdx)
+        val cast = shot.optJSONArray("cast") ?: return false
+        if (instIdx !in 0 until cast.length()) return false
+        val inst = cast.optJSONObject(instIdx) ?: return false
+        val a = getWalkArrowAnchor(inst)
+        if (a[4] <= 0.5f) return false
+        val (cxN, cyN) = AnimationEnhancers.getPathControlPoint(inst, a[0], a[1], a[2], a[3])
+        val shotStart = ProjectEngine.getShotStartTime(proj, shotIdx)
+        val dur = max(0.5f, shot.optDouble("duration", 4.0).toFloat())
+        val localT = (playTime - shotStart).coerceIn(0f, dur)
+        val prog = (localT / dur).coerceIn(0f, 1f)
+        val cam = computeCamera(shot, localT, prog, canvasW, canvasH)
+        val yOff = 0.045f * canvasH
+        val (sx, sy) = worldToScreen(cxN * canvasW, cyN * canvasH - yOff, cam, canvasW, canvasH)
+        val u = max(0.75f, min(canvasW, canvasH) / 480f)
+        val hitR = max(36f, 26f * u)
+        return kotlin.math.hypot((normX * canvasW - sx).toDouble(), (normY * canvasH - sy).toDouble()) <= hitR
+    }
+
+    fun hitTestPropAtPoint(
+        proj: JSONObject,
+        shotIdx: Int,
+        normX: Float,
+        normY: Float,
+        canvasW: Float = 1000f,
+        canvasH: Float = 562f,
+        playTime: Float = 0f
+    ): Int {
+        val shots = proj.optJSONArray("shots") ?: return -1
+        if (shotIdx !in 0 until shots.length()) return -1
+        val shot = shots.getJSONObject(shotIdx)
+        val props = shot.optJSONArray("props") ?: return -1
+        val shotStart = ProjectEngine.getShotStartTime(proj, shotIdx)
+        val dur = max(0.5f, shot.optDouble("duration", 4.0).toFloat())
+        val localT = (playTime - shotStart).coerceIn(0f, dur)
+        val prog = (localT / dur).coerceIn(0f, 1f)
+        val cam = computeCamera(shot, localT, prog, canvasW, canvasH)
+        val (wx, wy) = screenToWorldNorm(proj, shotIdx, playTime, normX * canvasW, normY * canvasH, canvasW, canvasH)
+        val px = wx * canvasW
+        val py = wy * canvasH
+        val unit = min(canvasW, canvasH) / 720f
+        var best = -1
+        var bestD = Float.MAX_VALUE
+        for (i in props.length() - 1 downTo 0) {
+            val p = props.optJSONObject(i) ?: continue
+            if (p.optBoolean("hidden", false)) continue
+            val tx = p.optDouble("x", 0.5).toFloat() * canvasW
+            val ty = p.optDouble("y", 0.82).toFloat() * canvasH - 42f * unit
+            val sc = p.optDouble("scale", 1.0).toFloat().coerceIn(0.3f, 3.0f) * unit
+            val hitR = max(44f, 82f * sc)
+            val d = kotlin.math.hypot((px - tx).toDouble(), (py - ty).toDouble()).toFloat()
+            if (d <= hitR && d < bestD) { bestD = d; best = i }
+        }
+        return best
+    }
+
+    private fun getPoseHandleScreenPoints(
+        proj: JSONObject,
+        shot: JSONObject,
+        inst: JSONObject,
+        cam: CamState,
+        wf: Float,
+        hf: Float,
+        prog: Float
+    ): Map<String, Pair<Float, Float>> {
+        val sx = inst.optDouble("x", 0.5).toFloat()
+        val sy = inst.optDouble("y", 0.83).toFloat()
+        val ex = inst.optDouble("x1", sx.toDouble()).toFloat()
+        val ey = inst.optDouble("y1", sy.toDouble()).toFloat()
+        val (cxN, cyN) = AnimationEnhancers.getPathControlPoint(inst, sx, sy, ex, ey)
+        val mp = AnimationEnhancers.evalMotionPath(sx, sy, cxN, cyN, ex, ey, prog)
+        val rig = proj.optJSONObject("actors")?.optJSONObject(inst.optString("actor")) ?: JSONObject()
+        val sc = rig.optDouble("scale", 1.0).toFloat() * (min(wf / 1920f, hf / 1080f) * 2.02f)
+        val facing = if (inst.optInt("facing", 1) < 0) -1f else 1f
+        val baseX = mp.x * wf
+        val baseY = mp.y * hf
+        val baseLocal = mapOf(
+            "head" to (0f to -195f),
+            "handL" to (-48f to -95f),
+            "handR" to (48f to -95f),
+            "footL" to (-22f to -8f),
+            "footR" to (22f to -8f)
+        )
+        return baseLocal.mapValues { (name, pt) ->
+            val (ox, oy) = AnimationEnhancers.getPoseHandleOffset(inst, name)
+            worldToScreen(baseX + (pt.first + ox) * sc * facing, baseY + (pt.second + oy) * sc, cam, wf, hf)
+        }
+    }
+
+    fun hitTestPoseHandle(
+        proj: JSONObject,
+        shotIdx: Int,
+        instIdx: Int,
+        normX: Float,
+        normY: Float,
+        canvasW: Float,
+        canvasH: Float,
+        playTime: Float
+    ): String? {
+        val shots = proj.optJSONArray("shots") ?: return null
+        if (shotIdx !in 0 until shots.length()) return null
+        val shot = shots.getJSONObject(shotIdx)
+        val inst = shot.optJSONArray("cast")?.optJSONObject(instIdx) ?: return null
+        val shotStart = ProjectEngine.getShotStartTime(proj, shotIdx)
+        val dur = max(0.5f, shot.optDouble("duration", 4.0).toFloat())
+        val localT = (playTime - shotStart).coerceIn(0f, dur)
+        val prog = (localT / dur).coerceIn(0f, 1f)
+        val cam = computeCamera(shot, localT, prog, canvasW, canvasH)
+        val pts = getPoseHandleScreenPoints(proj, shot, inst, cam, canvasW, canvasH, prog)
+        val px = normX * canvasW; val py = normY * canvasH
+        val u = max(0.75f, min(canvasW, canvasH) / 480f)
+        val hitR = max(28f, 22f * u)
+        var best: String? = null
+        var bestD = hitR
+        pts.forEach { (name, pos) ->
+            val d = kotlin.math.hypot((px - pos.first).toDouble(), (py - pos.second).toDouble()).toFloat()
+            if (d <= bestD) { bestD = d; best = name }
+        }
+        return best
+    }
+
+    private fun drawPoseHandles(
+        canvas: Canvas,
+        wf: Float,
+        hf: Float,
+        proj: JSONObject,
+        shot: JSONObject,
+        instIdx: Int,
+        cam: CamState,
+        prog: Float
+    ) {
+        val inst = shot.optJSONArray("cast")?.optJSONObject(instIdx) ?: return
+        if (inst.optBoolean("hidden", false)) return
+        val pts = getPoseHandleScreenPoints(proj, shot, inst, cam, wf, hf, prog)
+        val u = max(0.75f, min(wf, hf) / 480f)
+        val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f * u; color = Color.parseColor("#0F172A") }
+        val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.0f * u; color = Color.argb(135, 244, 114, 182) }
+        val head = pts["head"]
+        if (head != null) {
+            pts["handL"]?.let { canvas.drawLine(head.first, head.second + 22f * u, it.first, it.second, lp) }
+            pts["handR"]?.let { canvas.drawLine(head.first, head.second + 22f * u, it.first, it.second, lp) }
+            pts["footL"]?.let { canvas.drawLine(head.first, head.second + 42f * u, it.first, it.second, lp) }
+            pts["footR"]?.let { canvas.drawLine(head.first, head.second + 42f * u, it.first, it.second, lp) }
+        }
+        val po = AnimationEnhancers.getPoseOverrides(inst)
+        pts.forEach { (name, pos) ->
+            val pinned = (name == "footL" && po.optBoolean("pin_footL", false)) || (name == "footR" && po.optBoolean("pin_footR", false))
+            fp.color = when {
+                pinned -> Color.parseColor("#22C55E")
+                name == "head" -> Color.parseColor("#FDE047")
+                name.startsWith("hand") -> Color.parseColor("#F472B6")
+                else -> Color.parseColor("#38BDF8")
+            }
+            val r = if (name == "head") 10f * u else 8.5f * u
+            canvas.drawCircle(pos.first, pos.second, r, fp)
+            canvas.drawCircle(pos.first, pos.second, r, sp)
+        }
+    }
+
     private fun drawWalkPathArrow(
         canvas: Canvas,
         wf: Float,
@@ -1518,10 +1787,13 @@ class StudioRenderer {
         if (!showGizmos && !hasPath) return
 
         val yOff = hf * 0.045f
+        val (cxN, cyN) = AnimationEnhancers.getPathControlPoint(inst, a[0], a[1], a[2], a[3])
         val (x0, y0) = worldToScreen(a[0] * wf, a[1] * hf - yOff, cam, wf, hf)
+        val (xc, yc) = worldToScreen(cxN * wf, cyN * hf - yOff, cam, wf, hf)
         val (x1, y1) = worldToScreen(a[2] * wf, a[3] * hf - yOff, cam, wf, hf)
         val u = max(0.75f, min(wf, hf) / 480f)
 
+        val curvePath = Path().apply { moveTo(x0, y0); quadTo(xc, yc, x1, y1) }
         val lineP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE; strokeWidth = 3.2f * u
             color = Color.parseColor("#2DD4BF")
@@ -1532,11 +1804,11 @@ class StudioRenderer {
             style = Paint.Style.STROKE; strokeWidth = 6.5f * u
             color = Color.argb(65, 45, 212, 191); strokeCap = Paint.Cap.ROUND
         }
-        canvas.drawLine(x0, y0, x1, y1, glowP)
-        canvas.drawLine(x0, y0, x1, y1, lineP)
+        canvas.drawPath(curvePath, glowP)
+        canvas.drawPath(curvePath, lineP)
 
-        // Directional arrowhead pointing along walk direction
-        val dx = x1 - x0; val dy = y1 - y0
+        // Directional arrowhead aligned to Bezier tangent near END
+        val dx = x1 - xc; val dy = y1 - yc
         val len = max(1f, kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat())
         val ux = dx / len; val uy = dy / len
         val tipBack = 15f * u
@@ -1557,11 +1829,24 @@ class StudioRenderer {
         val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * u; color = Color.parseColor("#0F172A") }
         canvas.drawCircle(x0, y0, 7.5f * u, sp)
 
-        // Live mid-shot position dot directly on the character when scrubbed past start
+        // Draggable Bezier ARC midpoint handle (pull to curve jumps, swoops & walks!)
+        if (hasPath && showGizmos) {
+            fp.color = Color.parseColor("#0F172A")
+            canvas.drawCircle(xc, yc, 8.8f * u, fp)
+            sp.color = Color.parseColor("#38BDF8"); sp.strokeWidth = 2.0f * u
+            canvas.drawCircle(xc, yc, 8.8f * u, sp)
+            val ap = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#38BDF8"); textSize = 6.2f * u
+                textAlign = Paint.Align.CENTER; isFakeBoldText = true
+            }
+            val afm = ap.fontMetrics
+            canvas.drawText("ARC", xc, yc - (afm.ascent + afm.descent) * 0.5f, ap)
+        }
+
+        // Live mid-shot position dot directly on the Bezier curve when scrubbed past start
         if (hasPath && !freezeSelectedAtStart && prog > 0.03f) {
-            val curWx = (a[0] + (a[2] - a[0]) * prog) * wf
-            val curWy = (a[1] + (a[3] - a[1]) * prog) * hf - yOff
-            val (cx, cy) = worldToScreen(curWx, curWy, cam, wf, hf)
+            val mp = AnimationEnhancers.evalMotionPath(a[0], a[1], cxN, cyN, a[2], a[3], prog)
+            val (cx, cy) = worldToScreen(mp.x * wf, mp.y * hf - yOff, cam, wf, hf)
             fp.color = Color.WHITE
             canvas.drawCircle(cx, cy, 4.5f * u, fp)
             sp.color = Color.parseColor("#0F172A"); sp.strokeWidth = 1.6f * u

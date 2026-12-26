@@ -1,20 +1,21 @@
 # KathaMotion Native — 100% Pure Kotlin + Jetpack Compose Android App
 
-A **zero-WebView**, 100% native Android implementation of **KathaMotion Studio** (`com.kathamotion.studio.nativeapp`, `v3.5.0-native`, `versionCode 15`, Android 7.0–15+, `minSdk 24`, `targetSdk 35`).
+A **zero-WebView**, 100% native Android implementation of **KathaMotion Studio** (`com.kathamotion.studio.nativeapp`, `v4.0.0-native`, `versionCode 16`, Android 7.0–15+, `minSdk 24`, `targetSdk 35`).
 
 ## Architecture
 | Module | Responsibility |
 |---|---|
 | `theme/Theme.kt` | Exact KathaMotion dark palette (`#090c12`, `#111622`, `#171f30`, `#f59e0b`, `#38bdf8`) |
-| `data/ProjectEngine.kt` | `demo_project.json`, `prompts.json`, `libraries.json`, `studio_animations.json` (112 studio + 72 prebuilt + 22 poses = 206 animations), JSON Auto-Fixer, Scoped Merge, Reference Validator, Script → Shots, Undo/Redo, SRT exporter, Projects Library, Vault, and 5-slot manual Restore Checkpoints |
-| `render/StudioRenderer.kt` / `CharacterRenderer.kt` / `CharacterLimbs.kt` | Native Android `Canvas`/`Paint` 2D engine with SVG paths, BG bitmap cache, 15 camera shots, **camera-transformed walk arrow & inverse hit-testing**, 4-view explicit arm solvers, **full Face Editor styles** (7 eyes, 7 noses, 6 ears, 6 brows, 5 lips, 8 face shapes, 7 face marks, `ear_size` morph), onion-skin ghost, smart alignment guides, `9:16` safe-zone overlay, hidden-actor skip, FX, dust puffs & karaoke subtitles |
-| `render/CreatureRenderer.kt` | **4-View Creature Engine** (`front`, `three_quarter`, `side`, `back`) with `CreatureCatalog` (**29 non-human species**: 12 mammals, 5 birds + cobra/snake, 6 horror/myth, 5 sci-fi/fantasy), species-specific gaits (`walk`, `run`, `fly`, `hop`, `slither`, `sit`, `sleep`, `attack`, `happy`, `angry`, `fear`, `idle`), TTS lip-sync jaws/beaks/tongues/fire-breath, traits, custom color swatches & dynamic ground shadows |
-| `audio/NativeAudioSynth.kt` / `OfflineAudioMixer.kt` | Native `AudioTrack` PCM synth, multi-engine `TextToSpeech` with voice search/favorites/pitch/rate & live lip-sync, mic capture, MP3/WAV voiceover, and offline AAC-LC audio mixer |
-| `export/NativeVideoExporter.kt` | Deterministic frame-by-frame **`MediaCodec` H.264 + AAC-LC `MediaMuxer` MP4 encoder** with burn-in subtitles, `Shorts 9:16` preset, `FileProvider` sharing, Storyboard PNG & `.SRT` |
-| `ui/StudioScreen.kt` | Adaptive Compose UI with `Saved` auto-save dot, `🔍` Quick Search, draggable `S/M/L` split divider, floating actor quick bar, camera-aware drag/tap gestures, transport (`-1f`/`+1f`/`Loop`/`Onion`/`Safe`/`Tracks`/`-0.5s`/`+0.5s`), inline `CAP` editor, `+ Cont` shot button, and expandable Multi-Track Timeline Drawer |
-| `ui/InspectorTabs.kt` | `LocalSliderUndo` drag batching, Scene continuity (`Light→All`, `Cam Feel→All`, `Match Prev`), **`Non-Human Characters (29 Species)`** 1-tap spawner & **`Creature Editor`** card (live turnaround, species switcher, trait, size, swatches, action pills), **dedicated Face Editor card** for humans, Rig lock/hide toggles, Audio, AI/JSON, and Export tabs |
-| `ui/AnimationTab.kt` | Dedicated `Anim` tab with `★` Favorites & Recent strip, Copy/Paste/Reverse queue, Saved Combos, step loop (`↻`), and haptic `⋮⋮` drag reordering |
-| `ui/Modals.kt` | Projects & 5-Slot Checkpoints, Unified Vault, Storyboard Grid, Script → Shots, Cast Turnaround Sheet, Master Prompt Builder, Controls Help & **`QuickSearchModal` command palette** (incl. `"SPECIES"` instant spawn for all 29 creatures) |
+| `data/ProjectEngine.kt` | `demo_project.json`, `prompts.json`, `libraries.json`, `studio_animations.json` (206 animations), JSON Auto-Fixer, Scoped Merge, Reference Validator, Script → Shots, Undo/Redo, SRT, Vault & 5-slot Checkpoints |
+| `data/ProjectBundleIO.kt` | Portable **`.kmproj` ZIP backup/restore** (with Zip-Slip guard) + pure-Kotlin **Animated GIF89a LZW encoder** |
+| `render/AnimationEnhancers.kt` | Cubic Bezier speed curve solver, `On 2s`/`On 3s` stepped cadence, Quadratic Bezier motion paths, **analytical 2-bone IK solver**, volume-preserving **squash & stretch**, secondary lag & **8-viseme phoneme lip-sync** |
+| `render/PropsAndFxRenderer.kt` | **24 vector props** (`behind`/`mid`/`front` Z-buckets), custom gallery sticker image props, dynamic hand attachments & **Grease-Pencil FX strokes** (`brush`/`smear`/`spark`/`arrow`) |
+| `render/StudioRenderer.kt` / `CharacterRenderer.kt` / `CharacterLimbs.kt` | Native Android `Canvas` 2D engine with **real previous-frame cross-shot transitions**, close-up rack-focus bokeh, curved Bezier walk arrow + `ARC` handle, **Pose Mode IK joint pins**, 4-view explicit arm solvers, full Face Editor, onion-skin, smart guides & `9:16` safe zones |
+| `render/CreatureRenderer.kt` | **4-View Creature Engine** with **29 non-human species** (30 total w/ `human`), gaits, viseme lip-sync jaws/beaks/fire-breath & squash/stretch |
+| `audio/NativeAudioSynth.kt` / `OfflineAudioMixer.kt` / `VoiceEffectsProcessor.kt` | PCM synth, multi-engine TTS w/ lip-sync, **PCM Voice FX DSP** (`robot`/`ghost`/`demon`/`deity`/`chipmunk`), **WAV/MP3/M4A waveform peak extractor**, & offline AAC-LC mixer |
+| `export/NativeVideoExporter.kt` | **`MediaCodec` H.264 + AAC-LC MP4** (full or **single-shot**), **Green Screen `#00B140`**, **Animated GIF89a**, **PNG Sequence ZIP**, Storyboard PNG & `.SRT` |
+| `ui/StudioScreen.kt` / `ProAnimationPanels.kt` | Adaptive Compose UI w/ `Pose` IK bar, `FX Draw` toolbar, `Proxy` preview, **Graph Curve Editor**, **24-Prop Library**, **Waveform & Draggable Beat Dope Sheet**, pair interactions, mount links & Quick Search |
+| `ui/InspectorTabs.kt` / `AnimationTab.kt` / `Modals.kt` | `LocalSliderUndo`, Scene continuity, Auto-Speaker Cuts, Creature Editor, Face Editor, Anim Favorites/Combos, Voice FX dropdown, Pro Export tab & `QuickSearchModal` |
 
 ## Current Status
 - **100% Native & Zero WebView** — side-by-side install with `com.kathamotion.studio` (`releases/KathaMotion-Studio-v1.0.0.apk`).
