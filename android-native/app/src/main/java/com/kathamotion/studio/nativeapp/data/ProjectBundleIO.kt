@@ -57,6 +57,17 @@ object ProjectBundleIO {
                     zos.closeEntry()
                 }
             }
+            // Bundle custom caption font if active
+            val fontKey = proj.optJSONObject("meta")?.optJSONObject("subtitle")?.optString("font").orEmpty()
+            if (fontKey.startsWith("custom:")) {
+                val fn = File(fontKey.removePrefix("custom:")).name
+                val ff = File(context.filesDir, "custom_fonts/$fn")
+                if (ff.exists() && ff.isFile && ff.length() < 20L * 1024L * 1024L) {
+                    zos.putNextEntry(ZipEntry("fonts/$fn"))
+                    ff.inputStream().use { it.copyTo(zos) }
+                    zos.closeEntry()
+                }
+            }
         }
         Result.success(outFile)
     } catch (e: Exception) {
@@ -66,6 +77,7 @@ object ProjectBundleIO {
     fun importKmproj(context: Context, uri: Uri): Result<JSONObject> {
         return try {
             val mediaDir = File(context.filesDir, "kmproj_media").apply { if (!exists()) mkdirs() }
+            val fontsDir = File(context.filesDir, "custom_fonts").apply { if (!exists()) mkdirs() }
             var projectJsonText: String? = null
             val restoredFiles = mutableMapOf<String, String>()
             context.contentResolver.openInputStream(uri)?.use { raw ->
@@ -83,6 +95,12 @@ object ProjectBundleIO {
                                     val target = File(mediaDir, "${System.currentTimeMillis()}_$base")
                                     FileOutputStream(target).use { zis.copyTo(it) }
                                     restoredFiles[base] = target.absolutePath
+                                }
+                            } else if (name.startsWith("fonts/")) {
+                                val base = File(name).name
+                                if (base.isNotBlank()) {
+                                    val target = File(fontsDir, base)
+                                    FileOutputStream(target).use { zis.copyTo(it) }
                                 }
                             }
                         }

@@ -187,6 +187,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var stageViewPanX by mutableFloatStateOf(0f)
     var stageViewPanY by mutableFloatStateOf(0f)
     var pendingStickerImport by mutableStateOf(false)
+    val customFontsDir: File = File(ctx.filesDir, "custom_fonts").apply { if (!exists()) mkdirs() }
+    var customFonts by mutableStateOf<List<String>>(emptyList())
 
     var savedProjects by mutableStateOf(ProjectEngine.loadLibrary(ctx))
     var vaultItems by mutableStateOf(ProjectEngine.loadVault(ctx))
@@ -203,6 +205,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private var lastSpokenShotId: String? = null
 
     init {
+        renderer.customFontsDir = customFontsDir
+        refreshCustomFonts()
         audio.onTtsReadyCallback = {
             viewModelScope.launch { refreshTtsOptions() }
         }
@@ -3077,10 +3081,87 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             proj = imported
             activeShotIdx = 0; activeInstIdx = 0; playTime = 0f
             renderer.invalidateBgCache()
+            renderer.invalidateFontCache()
+            refreshCustomFonts()
             revision++
             refreshWaveformPeaks()
             showToast("Imported .kmproj project bundle!")
         }.onFailure { showToast("Import failed: ${it.message}") }
+    }
+
+    fun refreshCustomFonts() {
+        customFonts = customFontsDir.listFiles()
+            ?.filter { it.isFile && it.extension.lowercase() in setOf("ttf", "otf", "ttc") }
+            ?.map { it.name }
+            ?.sorted()
+            .orEmpty()
+    }
+
+    fun importCaptionFontUri(uri: Uri) {
+        try {
+            // Query display filename from ContentResolver so uploaded font keeps a clean readable name
+            var displayName = "custom_font.ttf"
+            ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) displayName = c.getString(idx) ?: displayName
+                }
+            }
+            val ext = displayName.substringAfterLast('.', "ttf").lowercase()
+            val safeExt = if (ext in setOf("ttf", "otf", "ttc")) ext else "ttf"
+            val base = displayName.substringBeforeLast('.').replace(Regex("[^a-zA-Z0-9_-]+"), "_").trim('_').ifBlank { "font_${System.currentTimeMillis()}" }
+            val safeName = "$base.$safeExt"
+
+            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (bytes == null || bytes.size < 128) {
+                showToast("Font file is empty or unreadable")
+                return
+            }
+            val target = File(customFontsDir, safeName)
+            target.writeBytes(bytes)
+            // Validate font parses cleanly with Android Typeface before keeping it!
+            val parsed = try {
+                android.graphics.Typeface.createFromFile(target)
+            } catch (_: Exception) {
+                null
+            }
+            if (parsed == null) {
+                target.delete()
+                showToast("Invalid font file — please select a valid .ttf or .otf")
+                return
+            }
+            renderer.invalidateFontCache()
+            refreshCustomFonts()
+            selectCaptionFont("custom:$safeName", autoDisableFakeBold = true)
+            showToast("Uploaded caption font: $base")
+        } catch (e: Exception) {
+            showToast("Font upload failed: ${e.message}")
+        }
+    }
+
+    fun selectCaptionFont(fontKey: String, autoDisableFakeBold: Boolean = false) {
+        mutateProject { p ->
+            val meta = p.optJSONObject("meta") ?: JSONObject().also { p.put("meta", it) }
+            val sub = meta.optJSONObject("subtitle") ?: JSONObject().also { meta.put("subtitle", it) }
+            sub.put("font", fontKey)
+            if (autoDisableFakeBold && fontKey.startsWith("custom:")) {
+                sub.put("bold", false)
+            }
+        }
+        renderer.invalidateFontCache()
+    }
+
+    fun deleteCaptionFont(filename: String) {
+        val safe = File(filename).name
+        val f = File(customFontsDir, safe)
+        if (f.exists()) f.delete()
+        renderer.invalidateFontCache()
+        refreshCustomFonts()
+        val cur = proj.optJSONObject("meta")?.optJSONObject("subtitle")?.optString("font").orEmpty()
+        if (cur == "custom:$safe") {
+            selectCaptionFont("sans_bold")
+        }
+        showToast("Removed font: $safe")
     }
 
     override fun onCleared() {

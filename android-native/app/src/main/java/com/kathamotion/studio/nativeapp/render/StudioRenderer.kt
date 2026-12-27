@@ -30,6 +30,8 @@ class StudioRenderer {
 
     private val inkColor = Color.parseColor("#0B0D12")
     private val imageCache = mutableMapOf<String, Bitmap>()
+    private val fontCache = mutableMapOf<String, Typeface>()
+    var customFontsDir: java.io.File? = null
     private var bgCacheBmp: Bitmap? = null
     private var bgCacheKey: String = ""
     private var bgCacheRev: Int = 0
@@ -65,12 +67,47 @@ class StudioRenderer {
         bgCacheKey = ""
     }
 
+    fun invalidateFontCache() {
+        fontCache.clear()
+    }
+
+    fun resolveCaptionTypeface(fontKey: String): Typeface {
+        if (fontKey.isBlank() || fontKey == "default" || fontKey == "sans_bold") {
+            return Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        fontCache[fontKey]?.let { return it }
+        val tf: Typeface = when {
+            fontKey == "serif_bold" -> Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            fontKey == "mono_bold" -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            fontKey == "condensed" -> Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            fontKey == "casual" -> Typeface.create("casual", Typeface.NORMAL)
+            fontKey.startsWith("custom:") -> {
+                val safeName = fontKey.removePrefix("custom:").substringAfterLast('/').substringAfterLast('\\')
+                val dir = customFontsDir
+                val file = if (dir != null && safeName.isNotBlank()) java.io.File(dir, safeName) else null
+                try {
+                    if (file != null && file.exists() && file.length() > 100L) {
+                        Typeface.createFromFile(file)
+                    } else {
+                        Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                    }
+                } catch (_: Exception) {
+                    Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                }
+            }
+            else -> Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        fontCache[fontKey] = tf
+        return tf
+    }
+
     fun clearCaches() {
         bgCacheBmp?.recycle(); bgCacheBmp = null; bgCacheKey = ""
         prevFrameBmp?.recycle(); prevFrameBmp = null
         grainBmp?.recycle(); grainBmp = null; grainShader = null
         imageCache.values.forEach { it.recycle() }
         imageCache.clear()
+        fontCache.clear()
     }
 
     private fun getBitmapForAsset(proj: JSONObject, key: String): Bitmap? {
@@ -1630,15 +1667,26 @@ class StudioRenderer {
         val pos = subMeta?.optString("pos", "bottom") ?: "bottom"
         val theme = subMeta?.optString("theme", "classic") ?: "classic"
         val karaoke = subMeta?.optBoolean("karaoke", true) ?: true
+        val fontKey = subMeta?.optString("font").orEmpty()
+        val isCustomFont = fontKey.startsWith("custom:")
+        val useFakeBold = subMeta?.optBoolean("bold", !isCustomFont) ?: !isCustomFont
+        val strokeMul = subMeta?.optDouble("stroke", 1.0)?.toFloat()?.coerceIn(0f, 2.5f) ?: 1.0f
+        val activeHex = subMeta?.optString("activeColor").orEmpty()
+        val activeOverride = if (activeHex.isNotBlank()) ProjectEngine.parseColorSafe(activeHex, Color.parseColor("#FDE047")) else null
+        val tf = resolveCaptionTypeface(fontKey)
         val fs = (min(wf, hf) * 0.038f * sizeMul).coerceIn(13f, 46f)
         val yBase = when (pos) { "top" -> hf * 0.14f; "mid" -> hf * 0.56f; else -> hf * 0.89f }
         val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
         if (words.isEmpty()) return
         val activeIdx = (prog * words.size).toInt().coerceIn(0, words.size - 1)
 
-        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = fs; isFakeBoldText = true }
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = fs; typeface = tf; isFakeBoldText = useFakeBold
+        }
         val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = fs; isFakeBoldText = true; style = Paint.Style.STROKE; strokeWidth = max(4f, fs * 0.18f); color = inkColor
+            textSize = fs; typeface = tf; isFakeBoldText = useFakeBold
+            style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+            strokeWidth = max(0f, fs * 0.18f * strokeMul); color = inkColor
         }
         val maxW = wf * 0.84f
         val lines = mutableListOf<List<Pair<Int, String>>>()
@@ -1672,16 +1720,17 @@ class StudioRenderer {
             lw.forEach { (wIdx, w) ->
                 val isAct = karaoke && wIdx == activeIdx
                 if (theme == "yellow_box") {
-                    tp.color = if (isAct) Color.parseColor("#DC2626") else Color.parseColor("#0B0D12")
+                    tp.color = if (isAct) (activeOverride ?: Color.parseColor("#DC2626")) else Color.parseColor("#0B0D12")
                     canvas.drawText(w, xc, yc, tp)
                 } else {
                     tp.color = when {
+                        isAct && activeOverride != null -> activeOverride
                         isAct && theme == "reels_pop" -> Color.parseColor("#38BDF8")
                         isAct && theme == "shorts_pop" -> Color.parseColor("#4ADE80")
                         isAct -> Color.parseColor("#FDE047")
                         else -> Color.parseColor("#F8FAFC")
                     }
-                    canvas.drawText(w, xc, yc, strokeP)
+                    if (strokeP.strokeWidth > 0.2f) canvas.drawText(w, xc, yc, strokeP)
                     canvas.drawText(w, xc, yc, tp)
                 }
                 xc += tp.measureText("$w ")

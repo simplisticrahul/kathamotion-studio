@@ -1084,12 +1084,96 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
         }
 
         InspectorCard("Subtitles Style & Karaoke") {
+            val fontPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) vm.importCaptionFontUri(uri)
+            }
+            val builtInFonts = listOf(
+                "sans_bold" to "Sans Bold (Default)",
+                "serif_bold" to "Serif Bold",
+                "condensed" to "Condensed",
+                "mono_bold" to "Monospace",
+                "casual" to "Casual"
+            )
+            val allFontOptions = builtInFonts + vm.customFonts.map { fn ->
+                "custom:$fn" to "★ ${fn.substringBeforeLast('.')}"
+            }
+            val curFontKey = subMeta.optString("font", "sans_bold").ifBlank { "sans_bold" }
+            val curFontLabel = allFontOptions.firstOrNull { it.first == curFontKey }?.second ?: "Sans Bold (Default)"
+            val isCustomActive = curFontKey.startsWith("custom:")
+
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 KmDropdown("Position", listOf("bottom", "mid", "top"), subMeta.optString("pos", "bottom"), { vm.mutateProject { _ -> subMeta.put("pos", it) } }, Modifier.weight(1f))
                 KmDropdown("Theme", listOf("classic", "shorts_pop", "cinema", "yellow_box", "reels_pop"), subMeta.optString("theme", "classic"), { vm.mutateProject { _ -> subMeta.put("theme", it) } }, Modifier.weight(1f))
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                KmDropdown(
+                    "Caption Font",
+                    allFontOptions.map { it.second },
+                    curFontLabel,
+                    { picked ->
+                        val k = allFontOptions.firstOrNull { it.second == picked }?.first ?: "sans_bold"
+                        vm.selectCaptionFont(k, autoDisableFakeBold = k.startsWith("custom:"))
+                    },
+                    Modifier.weight(1f)
+                )
+                KmButton("+ Font", {
+                    fontPicker.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream", "*/*"))
+                }, teal = true)
+                if (isCustomActive) {
+                    KmButton("Del", { vm.deleteCaptionFont(curFontKey.removePrefix("custom:")) }, danger = true)
+                }
+            }
+            // Live font preview strip (renders Hindi + English in exact caption Typeface!)
+            val previewTf = remember(curFontKey, vm.customFonts, vm.revision) {
+                vm.renderer.resolveCaptionTypeface(curFontKey)
+            }
+            val previewColor = subMeta.optString("activeColor").takeIf { it.isNotBlank() }?.let {
+                try { Color(android.graphics.Color.parseColor(it)) } catch (_: Exception) { Color(0xFFFDE047) }
+            } ?: Color(0xFFFDE047)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(Color(0xFF090D16))
+                    .border(1.dp, KmColors.Border, RoundedCornerShape(7.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Caption Preview",
+                        color = Color(0xFFF8FAFC),
+                        fontSize = 13.sp,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily(previewTf),
+                        fontWeight = if (subMeta.optBoolean("bold", !isCustomActive)) FontWeight.Bold else FontWeight.Normal
+                    )
+                    Text(
+                        "नमस्ते 123",
+                        color = previewColor,
+                        fontSize = 13.sp,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily(previewTf),
+                        fontWeight = if (subMeta.optBoolean("bold", !isCustomActive)) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            }
+            Text("Supports .ttf / .otf / .ttc · Bundled in .kmproj backups & MP4/GIF exports", color = Color(0xFF64748B), fontSize = 8.5.sp)
+
             KmSlider("Sub Size", subMeta.optDouble("size", 1.0).toFloat(), 0.7f..1.5f, String.format(Locale.US, "%.2fx", subMeta.optDouble("size", 1.0))) {
                 vm.mutateProject { _ -> subMeta.put("size", it.toDouble()) }
+            }
+            KmSlider("Outline Width", subMeta.optDouble("stroke", 1.0).toFloat(), 0f..2.2f, String.format(Locale.US, "%.1fx", subMeta.optDouble("stroke", 1.0))) {
+                vm.mutateProject { _ -> subMeta.put("stroke", it.toDouble()) }
+            }
+            FaceColorSwatchRow(
+                "Word",
+                subMeta.optString("activeColor", "#FDE047").ifBlank { "#FDE047" },
+                listOf("#FDE047", "#38BDF8", "#4ADE80", "#F472B6", "#FB923C", "#FFFFFF")
+            ) { hex -> vm.mutateProject { _ -> subMeta.put("activeColor", hex) } }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Fake Bold (keep OFF for bold fonts)", color = KmColors.Text, fontSize = 10.sp)
+                Switch(checked = subMeta.optBoolean("bold", !isCustomActive), onCheckedChange = { vm.mutateProject { _ -> subMeta.put("bold", it) } }, colors = SwitchDefaults.colors(checkedTrackColor = KmColors.Accent2))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Karaoke Word Glow", color = KmColors.Text, fontSize = 10.5.sp)
