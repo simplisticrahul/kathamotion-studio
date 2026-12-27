@@ -1745,10 +1745,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         mutateProject(invalidateBg = true) {
             val sc = curScene() ?: return@mutateProject
             val bg = sc.optJSONArray("bg") ?: JSONArray().also { sc.put("bg", it) }
+            val fg = sc.optJSONArray("fg") ?: JSONArray().also { sc.put("fg", it) }
+            fun route(item: JSONObject) {
+                if (item.optDouble("z", -1.0) >= 1.0) fg.put(item) else bg.put(item)
+            }
             if (prop is JSONArray) {
-                for (i in 0 until prop.length()) prop.optJSONObject(i)?.let { bg.put(ProjectEngine.cloneJson(it)) }
+                for (i in 0 until prop.length()) prop.optJSONObject(i)?.let { route(ProjectEngine.cloneJson(it)) }
             } else if (prop is JSONObject) {
-                bg.put(ProjectEngine.cloneJson(prop))
+                route(ProjectEngine.cloneJson(prop))
             }
         }
         showToast("Added prop: ${propKey.replace('_', ' ')}")

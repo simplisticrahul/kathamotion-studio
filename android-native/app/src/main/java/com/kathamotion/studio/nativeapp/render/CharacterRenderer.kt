@@ -516,22 +516,28 @@ object CharacterRenderer {
             else -> 0f
         }
 
-        // Directional grounded contact shadow (offset opposite rimSide) + soft outer penumbra
+        // Directional grounded contact shadow (skip standing dot when lying/sleeping horizontally)
         val shadowLift = max(0f, -bob * 0.015f).coerceAtMost(0.45f)
         val shDirX = when (rimSide) { "left" -> 10f; "right" -> -10f; else -> 0f } * baseScale
         val shadowRadX = 42f * baseScale * (1f - shadowLift * 0.48f)
         val shPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(((48 * (1f - shadowLift)) * entAlpha).toInt(), 0, 0, 0)
         }
-        canvas.drawOval(
-            RectF(cx + shDirX * 1.15f - shadowRadX * 1.24f, cy - 10f * baseScale, cx + shDirX * 1.15f + shadowRadX * 1.24f, cy + 14.5f * baseScale),
-            shPaint
-        )
-        shPaint.color = Color.argb(((108 * (1f - shadowLift)) * entAlpha).toInt(), 0, 0, 0)
-        canvas.drawOval(
-            RectF(cx + shDirX * 0.65f - shadowRadX * 0.94f, cy - 7.5f * baseScale, cx + shDirX * 0.65f + shadowRadX * 0.94f, cy + 11.2f * baseScale),
-            shPaint
-        )
+        if (spPose == "sleeping_bed" || spPose == "lying_floor") {
+            shPaint.color = Color.argb((64 * entAlpha).toInt(), 0, 0, 0)
+            val shOffY = if (spPose == "sleeping_bed") -94f else -16f
+            canvas.drawOval(RectF(cx - 125f * baseScale, cy + (shOffY - 12f) * baseScale, cx + 195f * baseScale, cy + (shOffY + 14f) * baseScale), shPaint)
+        } else {
+            canvas.drawOval(
+                RectF(cx + shDirX * 1.15f - shadowRadX * 1.24f, cy - 10f * baseScale, cx + shDirX * 1.15f + shadowRadX * 1.24f, cy + 14.5f * baseScale),
+                shPaint
+            )
+            shPaint.color = Color.argb(((108 * (1f - shadowLift)) * entAlpha).toInt(), 0, 0, 0)
+            canvas.drawOval(
+                RectF(cx + shDirX * 0.65f - shadowRadX * 0.94f, cy - 7.5f * baseScale, cx + shDirX * 0.65f + shadowRadX * 0.94f, cy + 11.2f * baseScale),
+                shPaint
+            )
+        }
 
         val po = AnimationEnhancers.getPoseOverrides(inst)
         val sq = AnimationEnhancers.computeSquashStretch(
@@ -543,15 +549,30 @@ object CharacterRenderer {
             manualSquash = po.optDouble("squash", 0.0).toFloat()
         )
         val (headOffX, headOffY) = AnimationEnhancers.getPoseHandleOffset(inst, "head")
+        val isSleepingPose = spPose == "sleeping_bed" || spPose == "lying_floor"
+        val isNightmare = inst.optString("motion").lowercase().contains("nightmare") || inst.optString("expression").lowercase() == "fear"
+        val isDrivingPose = spPose == "driving_seat" || inst.optString("motion").lowercase().contains("driving")
+        val driveRumble = if (isDrivingPose) sin(localT * 19f) * 1.1f else 0f
+
         val layerAlpha = if (entAlpha < 0.99f) canvas.saveLayerAlpha(null, (entAlpha * 255).toInt()) else canvas.save()
-        canvas.translate(cx + (shiv + walkSwayX) * baseScale, cy)
-        canvas.scale(facing * baseScale * mBodyW * sq.scaleX, baseScale * mHeight * sq.scaleY)
+        canvas.translate(cx + (shiv + walkSwayX) * baseScale, cy + driveRumble * baseScale)
+        // Keep sleeping orientation consistent so head rests cleanly on the LEFT pillow matching bedroom/hospital_bed!
+        val effFacing = if (isSleepingPose) 1f else facing
+        canvas.scale(effFacing * baseScale * mBodyW * sq.scaleX, baseScale * mHeight * sq.scaleY)
         if (headOffX != 0f || headOffY != 0f) {
             canvas.rotate((headOffX * 0.18f).coerceIn(-22f, 22f))
         }
-        if (walkRoll != 0f) canvas.rotate((walkRoll * 180.0 / PI).toFloat())
+        if (walkRoll != 0f && !isSleepingPose) canvas.rotate((walkRoll * 180.0 / PI).toFloat())
         when (spPose) {
-            "sleeping_bed", "lying_floor" -> canvas.rotate(86f)
+            "sleeping_bed" -> {
+                // Pivot around torso center: at y=0.81, head lands dead-center on LEFT pillow & body lies flat on mattress under duvet!
+                canvas.translate(92f, -102f)
+                canvas.rotate(-90f)
+            }
+            "lying_floor" -> {
+                canvas.translate(92f, -24f)
+                canvas.rotate(-90f)
+            }
             "falling_air" -> canvas.rotate(sin(localT * 3f) * 18f - 32f)
             "crawling_floor" -> canvas.rotate(62f)
             "lounging_recline" -> canvas.rotate(-22f)
@@ -560,12 +581,14 @@ object CharacterRenderer {
         val bodyRot = inst.optDouble("body_rot", 0.0).toFloat() + mot.optDouble("body_rot", 0.0).toFloat()
         if (bodyRot != 0f) canvas.rotate(bodyRot)
 
-        // Deterministic blink seed per actor
+        // Deterministic blink seed per actor (force peacefully closed eyes when sleeping!)
         var actorSeed = 0
         for (ch in aid) actorSeed = (actorSeed * 31 + ch.code) % 997
         val blinkInt = 2.4f + (actorSeed % 7) * 0.16f
         val blinkOff = 0.75f + (actorSeed % 5) * 0.22f
-        val blinkFactor = if (localT > 0.35f) {
+        val blinkFactor = if (spPose == "sleeping_bed" && !isNightmare) {
+            0f
+        } else if (localT > 0.35f) {
             val cT = (localT + blinkOff) % blinkInt
             when {
                 cT < 0.065f -> 1f - cT / 0.065f

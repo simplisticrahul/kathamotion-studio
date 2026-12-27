@@ -416,6 +416,13 @@ class StudioRenderer {
             }
         }
 
+        // Render any bg[] primitives flagged z >= 1.0 IN FRONT of actors (e.g. saved steering wheels / dashboards / blankets)
+        val bgForFg = scene.optJSONArray("bg") ?: JSONArray()
+        val fgFromBg = (0 until bgForFg.length()).mapNotNull { bgForFg.optJSONObject(it) }
+            .filter { it.optDouble("z", -1.0) >= 1.0 }
+            .sortedBy { it.optDouble("z", 1.0) }
+        fgFromBg.forEach { drawPrimitive(canvas, it, proj, localT, prog, sx, sy) }
+
         // Z-Sorted stage props IN FRONT of actors
         PropsAndFxRenderer.drawShotProps(
             canvas, proj, shot, "front", wf, hf, localT,
@@ -428,6 +435,10 @@ class StudioRenderer {
         for (i in 0 until fgArr.length()) {
             drawPrimitive(canvas, fgArr.optJSONObject(i) ?: continue, proj, localT, prog, sx, sy)
         }
+
+        // Smart view-aware steering wheel/column/dashboard & sleeping blanket overlays
+        drawSmartVehicleAndBedOverlays(canvas, wf, hf, sx, sy, shot, localT, prog)
+
         drawFgPreset(canvas, wf, hf, shot.optString("fg_preset"), localT)
         // Grease-Pencil / Hand-Drawn FX overlay strokes in world stage coordinates
         PropsAndFxRenderer.drawFxStrokes(canvas, shot, wf, hf, prog, isPlaying)
@@ -617,7 +628,9 @@ class StudioRenderer {
         }
 
         for (i in 0 until bgArr.length()) {
-            drawPrimitive(canvas, bgArr.optJSONObject(i) ?: continue, proj, localT, prog, sx, sy)
+            val el = bgArr.optJSONObject(i) ?: continue
+            if (el.optDouble("z", -1.0) >= 1.0) continue
+            drawPrimitive(canvas, el, proj, localT, prog, sx, sy)
         }
     }
 
@@ -884,6 +897,214 @@ class StudioRenderer {
             val rig = proj.optJSONObject("actors")?.optJSONObject(inst.optString("actor"))
             val sc = (rig?.optDouble("scale", 1.0)?.toFloat() ?: 1f) * (min(sx, sy) * 2.02f)
             drawBubble(canvas, px, py - 310f * sc, bTxt, bubble, min(sx, sy))
+        }
+    }
+
+    /**
+     * Smart view-aware foreground overlays for Vehicle Interiors & Bed Scenes:
+     * - Front / 3/4 / Back view inside car_interior_drive (or driving_seat / driving_car):
+     *   draws twin glowing gauges, steering column & 3-spoke steering wheel aligned directly to the driver!
+     * - Side view (`view == "side"` or `ots`/`medium` angle in car_interior_drive):
+     *   draws side-profile dashboard cowl, instrument hood, angled steering column, tilted steering wheel
+     *   rim directly in the driver's hands, AND diagonal seatbelt — mirrored automatically to `facing`!
+     * - Any actor with `sleeping_bed` / `sleep_front` / `sleep_back` / `sleep_nightmare`:
+     *   drapes a shaded duvet/blanket with folded white sheet cleanly OVER torso/legs so head rests on pillow.
+     */
+    private fun drawSmartVehicleAndBedOverlays(
+        canvas: Canvas,
+        wf: Float,
+        hf: Float,
+        sx: Float,
+        sy: Float,
+        shot: JSONObject,
+        localT: Float,
+        prog: Float
+    ) {
+        val sceneName = shot.optString("scene").lowercase()
+        val shotType = shot.optJSONObject("camera")?.optString("shot_type", "wide").orEmpty().lowercase()
+        val isCarScene = sceneName.contains("car") || sceneName.contains("vehicle") || sceneName.contains("drive")
+        val isBusScene = sceneName.contains("bus")
+        val isBedScene = sceneName.contains("bed") || sceneName.contains("hospital") || sceneName.contains("sleep")
+        val cast = shot.optJSONArray("cast") ?: return
+
+        val u = min(sx, sy) * 1.0f
+        val ink = Color.parseColor("#070A10")
+        val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+        }
+
+        // Find primary driver actor (driving_seat / driving_car OR rightmost actor in car scene)
+        var driver: JSONObject? = null
+        for (i in 0 until cast.length()) {
+            val c = cast.optJSONObject(i) ?: continue
+            if (c.optBoolean("hidden", false)) continue
+            val m = c.optString("motion").lowercase()
+            val spPose = c.optString("special_pose").lowercase()
+            if (spPose == "driving_seat" || m.contains("driving") || m.contains("drive")) {
+                driver = c; break
+            }
+        }
+        if (driver == null && isCarScene && cast.length() > 0) {
+            // In Indian RHD front view, default driver is the rightmost visible actor (or only actor)
+            driver = (0 until cast.length())
+                .mapNotNull { cast.optJSONObject(it) }
+                .filter { !it.optBoolean("hidden", false) }
+                .maxByOrNull { it.optDouble("x", 0.5) }
+        }
+
+        if (driver != null && (isCarScene || isBusScene || driver.optString("special_pose") == "driving_seat" || driver.optString("motion").lowercase().contains("driving"))) {
+            val dx0 = driver.optDouble("x", 0.72).toFloat()
+            val dx1 = driver.optDouble("x1", dx0.toDouble()).toFloat()
+            val dy0 = driver.optDouble("y", 0.82).toFloat()
+            val dy1 = driver.optDouble("y1", dy0.toDouble()).toFloat()
+            val wx = (dx0 + (dx1 - dx0) * prog) * wf
+            val wy = (dy0 + (dy1 - dy0) * prog) * hf
+            val view = driver.optString("view", "three_quarter").lowercase()
+            val facing = if (driver.optInt("facing", 1) < 0) -1f else 1f
+            val isSideView = view == "side" || (isCarScene && (shotType == "ots" || shotType == "medium"))
+            val steerTurn = sin(localT * 1.4f) * 8f
+
+            if (isSideView) {
+                // SIDE-VIEW: Steering wheel + angled column + dashboard cowl + seatbelt aligned directly to driver's facing!
+                canvas.save()
+                canvas.translate(wx, wy)
+                canvas.scale(facing, 1f)
+
+                val colBaseX = 248f * u
+                val colBaseY = -125f * u
+                val hubX = 148f * u
+                val hubY = -205f * u
+
+                // Side instrument cowl behind steering wheel
+                fp.color = Color.parseColor("#0F172A")
+                val cowl = Path().apply {
+                    moveTo(205f * u, -245f * u)
+                    quadTo(285f * u, -252f * u, 320f * u, -175f * u)
+                    lineTo(320f * u, 40f * u)
+                    lineTo(200f * u, 40f * u)
+                    close()
+                }
+                canvas.drawPath(cowl, fp)
+                sp.color = Color.parseColor("#334155"); sp.strokeWidth = 4f * u
+                canvas.drawPath(cowl, sp)
+
+                // Glowing blue/amber speedometer edge visible to driver
+                fp.color = Color.argb(110, 56, 189, 248)
+                canvas.drawCircle(216f * u, -214f * u, 16f * u, fp)
+                sp.color = Color.parseColor("#38BDF8"); sp.strokeWidth = 3f * u
+                canvas.drawArc(RectF(204f * u, -228f * u, 228f * u, -200f * u), 120f, 180f, false, sp)
+
+                // Diagonal steering column
+                sp.color = Color.parseColor("#1E293B"); sp.strokeWidth = 24f * u
+                canvas.drawLine(colBaseX, colBaseY, hubX, hubY, sp)
+                sp.color = Color.parseColor("#070A10"); sp.strokeWidth = 4f * u
+                canvas.drawLine(colBaseX, colBaseY - 12f * u, hubX, hubY - 12f * u, sp)
+
+                // Tilted side-profile steering wheel rim RIGHT at driver's hands!
+                canvas.save()
+                canvas.translate(hubX, hubY)
+                canvas.rotate(-26f + steerTurn * 0.35f)
+                sp.color = Color.parseColor("#0F172A"); sp.strokeWidth = 22f * u
+                canvas.drawOval(RectF(-28f * u, -96f * u, 28f * u, 96f * u), sp)
+                sp.color = Color.parseColor("#475569"); sp.strokeWidth = 6f * u
+                canvas.drawOval(RectF(-28f * u, -96f * u, 28f * u, 96f * u), sp)
+                // Side hub + spoke
+                fp.color = Color.parseColor("#1F2937")
+                canvas.drawRoundRect(RectF(-20f * u, -28f * u, 20f * u, 28f * u), 8f * u, 8f * u, fp)
+                sp.color = ink; sp.strokeWidth = 3f * u
+                canvas.drawRoundRect(RectF(-20f * u, -28f * u, 20f * u, 28f * u), 8f * u, 8f * u, sp)
+                canvas.restore()
+
+                // Diagonal seatbelt strap across driver chest
+                sp.color = Color.argb(215, 30, 41, 59); sp.strokeWidth = 14f * u
+                canvas.drawLine(-58f * u, -268f * u, 28f * u, -88f * u, sp)
+                sp.color = Color.parseColor("#475569"); sp.strokeWidth = 2.2f * u
+                canvas.drawLine(-58f * u, -268f * u, 28f * u, -88f * u, sp)
+
+                canvas.restore()
+            } else {
+                // FRONT / 3-4 / BACK VIEW: Twin glowing gauges + steering column + 3-spoke wheel centered directly on driver!
+                val hubX = wx
+                val hubY = wy - 140f * u
+                canvas.save()
+                // Speedometer / RPM glowing binnacle behind wheel
+                fp.color = Color.parseColor("#0B111E")
+                canvas.drawRoundRect(RectF(hubX - 155f * u, hubY - 122f * u, hubX + 155f * u, hubY - 2f * u), 22f * u, 22f * u, fp)
+                sp.color = Color.parseColor("#334155"); sp.strokeWidth = 4f * u
+                canvas.drawRoundRect(RectF(hubX - 155f * u, hubY - 122f * u, hubX + 155f * u, hubY - 2f * u), 22f * u, 22f * u, sp)
+                // Speedometer (left)
+                fp.color = Color.parseColor("#0F172A")
+                canvas.drawCircle(hubX - 72f * u, hubY - 62f * u, 42f * u, fp)
+                sp.color = Color.parseColor("#38BDF8"); sp.strokeWidth = 3.5f * u
+                canvas.drawCircle(hubX - 72f * u, hubY - 62f * u, 42f * u, sp)
+                sp.color = Color.parseColor("#EF4444"); sp.strokeWidth = 3.5f * u
+                canvas.drawLine(hubX - 72f * u, hubY - 62f * u, hubX - 44f * u, hubY - 86f * u, sp)
+                // RPM gauge (right)
+                fp.color = Color.parseColor("#0F172A")
+                canvas.drawCircle(hubX + 72f * u, hubY - 62f * u, 42f * u, fp)
+                sp.color = Color.parseColor("#F59E0B"); sp.strokeWidth = 3.5f * u
+                canvas.drawCircle(hubX + 72f * u, hubY - 62f * u, 42f * u, sp)
+                sp.color = Color.parseColor("#EF4444"); sp.strokeWidth = 3.5f * u
+                canvas.drawLine(hubX + 72f * u, hubY - 62f * u, hubX + 100f * u, hubY - 76f * u, sp)
+
+                // Steering column
+                fp.color = Color.parseColor("#111827")
+                canvas.drawRect(RectF(hubX - 28f * u, hubY + 12f * u, hubX + 28f * u, hubY + 155f * u), fp)
+
+                // Steering wheel (3-spoke, turning subtly with road motion!)
+                canvas.translate(hubX, hubY)
+                canvas.rotate(steerTurn)
+                val wr = 112f * u
+                sp.color = Color.parseColor("#0A0F1A"); sp.strokeWidth = 26f * u
+                canvas.drawCircle(0f, 0f, wr, sp)
+                sp.color = Color.parseColor("#334155"); sp.strokeWidth = 7f * u
+                canvas.drawCircle(0f, 0f, wr, sp)
+                // Top center marker band
+                sp.color = Color.parseColor("#EF4444"); sp.strokeWidth = 10f * u
+                canvas.drawArc(RectF(-wr, -wr, wr, wr), -98f, 16f, false, sp)
+                // 3 sculpted spokes
+                sp.color = Color.parseColor("#1F2937"); sp.strokeWidth = 20f * u
+                canvas.drawLine(-wr + 10f * u, 0f, wr - 10f * u, 0f, sp)
+                canvas.drawLine(0f, 0f, 0f, wr - 10f * u, sp)
+                // Airbag hub
+                fp.color = Color.parseColor("#1E293B")
+                canvas.drawCircle(0f, 0f, 38f * u, fp)
+                sp.color = ink; sp.strokeWidth = 4f * u
+                canvas.drawCircle(0f, 0f, 38f * u, sp)
+                fp.color = Color.parseColor("#94A3B8")
+                canvas.drawCircle(0f, 0f, 10f * u, fp)
+                canvas.restore()
+            }
+        }
+
+        // Cozy draped blanket OVER any sleeping actor (only if the scene doesn't already provide an explicit fg[] blanket!)
+        val hasFgBlanket = (shot.optString("scene").lowercase().let { it.contains("bedroom") || it.contains("hospital") })
+        if (!hasFgBlanket) {
+            for (i in 0 until cast.length()) {
+                val c = cast.optJSONObject(i) ?: continue
+                if (c.optBoolean("hidden", false)) continue
+                val spPose = c.optString("special_pose").lowercase()
+                val m = c.optString("motion").lowercase()
+                if (spPose == "sleeping_bed" || m.startsWith("sleep")) {
+                    val sxN = c.optDouble("x", 0.5).toFloat() * wf
+                    val syN = c.optDouble("y", 0.80).toFloat() * hf
+                    val bCol = if (isBedScene && sceneName.contains("hospital")) Color.parseColor("#7DD3FC") else Color.parseColor("#4338CA")
+                    val bStroke = if (isBedScene && sceneName.contains("hospital")) Color.parseColor("#0369A1") else Color.parseColor("#1E1B4B")
+                    // Draped duvet body covering chest -> feet while leaving head & pillow clear!
+                    fp.color = bCol
+                    val bRect = RectF(sxN - 102f * u, syN - 118f * u, sxN + 258f * u, syN - 22f * u)
+                    canvas.drawRoundRect(bRect, 26f * u, 26f * u, fp)
+                    sp.color = bStroke; sp.strokeWidth = 4.5f * u
+                    canvas.drawRoundRect(bRect, 26f * u, 26f * u, sp)
+                    // Folded crisp white top sheet cuff
+                    fp.color = Color.parseColor("#F1F5F9")
+                    val cuff = RectF(sxN - 110f * u, syN - 120f * u, sxN - 66f * u, syN - 22f * u)
+                    canvas.drawRoundRect(cuff, 14f * u, 14f * u, fp)
+                    sp.color = Color.parseColor("#94A3B8"); sp.strokeWidth = 3f * u
+                    canvas.drawRoundRect(cuff, 14f * u, 14f * u, sp)
+                }
+            }
         }
     }
 

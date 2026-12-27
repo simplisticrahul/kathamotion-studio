@@ -187,16 +187,29 @@ object PropsAndFxRenderer {
                 canvas.drawRoundRect(RectF(-44f, -62f, 44f, -44f), 7f, 7f, fp); canvas.drawRoundRect(RectF(-44f, -62f, 44f, -44f), 7f, 7f, sp)
             }
             "bed" -> {
+                // Sturdy wooden headboard (LEFT) & footboard (RIGHT) + legs
                 fp.color = secondary
-                canvas.drawRoundRect(RectF(-126f, -110f, -104f, 0f), 6f, 6f, fp); canvas.drawRoundRect(RectF(-126f, -110f, -104f, 0f), 6f, 6f, sp)
-                canvas.drawRoundRect(RectF(104f, -68f, 126f, 0f), 6f, 6f, fp); canvas.drawRoundRect(RectF(104f, -68f, 126f, 0f), 6f, 6f, sp)
-                fp.color = primary
-                canvas.drawRoundRect(RectF(-106f, -58f, 106f, -20f), 10f, 10f, fp); canvas.drawRoundRect(RectF(-106f, -58f, 106f, -20f), 10f, 10f, sp)
-                // Pillow + blanket
+                canvas.drawRoundRect(RectF(-132f, -126f, -108f, 0f), 8f, 8f, fp); canvas.drawRoundRect(RectF(-132f, -126f, -108f, 0f), 8f, 8f, sp)
+                canvas.drawRoundRect(RectF(108f, -78f, 132f, 0f), 7f, 7f, fp); canvas.drawRoundRect(RectF(108f, -78f, 132f, 0f), 7f, 7f, sp)
+                // Bed frame rail
+                fp.color = shade(secondary, -10)
+                canvas.drawRoundRect(RectF(-112f, -34f, 112f, -16f), 5f, 5f, fp); canvas.drawRoundRect(RectF(-112f, -34f, 112f, -16f), 5f, 5f, sp)
+                // Mattress lip
+                fp.color = Color.parseColor("#F8FAFC")
+                canvas.drawRoundRect(RectF(-110f, -62f, 110f, -30f), 9f, 9f, fp); canvas.drawRoundRect(RectF(-110f, -62f, 110f, -30f), 9f, 9f, sp)
+                // Layered plump pillows on LEFT headboard side
+                fp.color = Color.parseColor("#E2E8F0")
+                canvas.drawRoundRect(RectF(-106f, -84f, -44f, -52f), 13f, 13f, fp); canvas.drawRoundRect(RectF(-106f, -84f, -44f, -52f), 13f, 13f, sp)
                 fp.color = Color.WHITE
-                canvas.drawRoundRect(RectF(-98f, -74f, -50f, -50f), 10f, 10f, fp); canvas.drawRoundRect(RectF(-98f, -74f, -50f, -50f), 10f, 10f, sp)
-                fp.color = secondary
-                canvas.drawRoundRect(RectF(-40f, -62f, 102f, -22f), 8f, 8f, fp); canvas.drawRoundRect(RectF(-40f, -62f, 102f, -22f), 8f, 8f, sp)
+                canvas.drawRoundRect(RectF(-98f, -80f, -38f, -54f), 12f, 12f, fp); canvas.drawRoundRect(RectF(-98f, -80f, -38f, -54f), 12f, 12f, sp)
+                // Folded white top sheet + stitched duvet/blanket
+                fp.color = primary
+                canvas.drawRoundRect(RectF(-34f, -64f, 108f, -24f), 11f, 11f, fp); canvas.drawRoundRect(RectF(-34f, -64f, 108f, -24f), 11f, 11f, sp)
+                fp.color = Color.parseColor("#F1F5F9")
+                canvas.drawRoundRect(RectF(-38f, -65f, -18f, -24f), 6f, 6f, fp); canvas.drawRoundRect(RectF(-38f, -65f, -18f, -24f), 6f, 6f, sp)
+                val qLine = Paint(sp).apply { strokeWidth = 2.0f; color = shade(primary, -36) }
+                canvas.drawLine(14f, -60f, 14f, -28f, qLine)
+                canvas.drawLine(60f, -60f, 60f, -28f, qLine)
             }
             "table" -> {
                 fp.color = secondary

@@ -1,6 +1,6 @@
 # KathaMotion Native — 100% Pure Kotlin + Jetpack Compose Android App
 
-A **zero-WebView**, 100% native Android implementation of **KathaMotion Studio** (`com.kathamotion.studio.nativeapp`, `v4.0.0-native`, `versionCode 16`, Android 7.0–15+, `minSdk 24`, `targetSdk 35`).
+A **zero-WebView**, 100% native Android implementation of **KathaMotion Studio** (`com.kathamotion.studio.nativeapp`, `v4.1.0-native`, `versionCode 17`, Android 7.0–15+, `minSdk 24`, `targetSdk 35`).
 
 ## Architecture
 | Module | Responsibility |
