@@ -1703,6 +1703,304 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         showToast("Auto-Directed all shots!")
     }
 
+    /**
+     * 1-tap dark folk-horror cinema auto-editor:
+     * Applies 7-act color/vignette arc, alternating horror camera framing,
+     * creeping slow_push zooms, silence-before-scare audio drops, hard whip_zoom + shock_cutin
+     * reveals with horror stings, and mid-shot tension beats—all inside one undoable pass.
+     */
+    fun autoHorrorEdit() {
+        val shots = proj.optJSONArray("shots")
+        if (shots == null || shots.length() == 0) {
+            showToast("Add at least 1 shot first")
+            return
+        }
+        val n = shots.length()
+        val scareRegex = Regex(
+            "डर|भूत|खून|चीख|अचानक|साया|चिल्ला|आत्मा|चुड़ैल|राक्षस|मौत|लाश|खतरा|भयानक|डराव|पीछे|दरवाज़|दरवाज|शैतान|कंकाल|आवाज़|" +
+                "ghost|blood|scream|sudden|shadow|behind|kill|dead|death|monster|demon|horror|terrified|shock|" +
+                "chudail|bhoot|dar\\b|khoon|aatma|shaitan|cheekh|saaya|laash|khatra|rakshasa|nightmare|attack|reveal|3\\s*am|3:00|midnight"
+        )
+        val outdoorRegex = Regex("forest|jungle|highway|road|car|drive|street|well|village|courtyard|rain|night|roof|balcony|mountain|cliff|station|park|beach")
+        val rainRegex = Regex("rain|monsoon|storm|highway|wet")
+        val indoorRegex = Regex("room|bedroom|house|haveli|hospital|office|bpo|corridor|hall|cafe|kitchen|living")
+
+        val scareSet = mutableSetOf<Int>()
+        for (i in 1 until n) {
+            val sh = shots.optJSONObject(i) ?: continue
+            val text = (sh.optString("tts_text") + " " + sh.optString("caption")).lowercase(Locale.US)
+            if (scareRegex.containsMatchIn(text) && (i - 1) !in scareSet) {
+                scareSet.add(i)
+            }
+        }
+        // Always include at least one climax scare on multi-shot stories
+        if (scareSet.isEmpty() && n >= 3) {
+            scareSet.add((n - 2).coerceAtLeast(1))
+        }
+        val silenceSet = mutableSetOf<Int>()
+        scareSet.sorted().forEach { sIdx ->
+            val pre = sIdx - 1
+            if (pre > 0 && pre !in scareSet) silenceSet.add(pre)
+        }
+
+        var scareCount = 0
+        var silenceCount = 0
+
+        mutateProject(invalidateBg = true) { p ->
+            // Global horror look & subtitle polish
+            val meta = p.optJSONObject("meta") ?: JSONObject().also { p.put("meta", it) }
+            meta.put("render_style", "motion_comic_cinema")
+            meta.put("stepped_mode", "on_2s")
+            val sub = meta.optJSONObject("subtitle") ?: JSONObject().also { meta.put("subtitle", it) }
+            sub.put("theme", "cinema")
+            if (sub.optString("pos").isBlank()) sub.put("pos", "bottom")
+            sub.put("stroke", 1.6)
+            sub.put("karaoke", true)
+            sub.put("activeColor", "#DC2626")
+
+            // Ensure verified horror audio & expression presets exist in project dictionaries
+            val sounds = p.optJSONObject("sounds") ?: JSONObject().also { p.put("sounds", it) }
+            fun ensureFromLib(libName: String, target: JSONObject, ids: List<String>) {
+                val src = librariesData.optJSONObject(libName) ?: return
+                ids.forEach { id ->
+                    if (!target.has(id)) src.optJSONObject(id)?.let { target.put(id, ProjectEngine.cloneJson(it)) }
+                }
+            }
+            val bgmDict = sounds.optJSONObject("bgm") ?: JSONObject().also { sounds.put("bgm", it) }
+            val ambDict = sounds.optJSONObject("ambience") ?: JSONObject().also { sounds.put("ambience", it) }
+            val sfxDict = sounds.optJSONObject("sfx") ?: JSONObject().also { sounds.put("sfx", it) }
+            val exprDict = p.optJSONObject("expressions") ?: JSONObject().also { p.put("expressions", it) }
+            ensureFromLib("BGM_PRESET_LIBRARY", bgmDict, listOf("dark_horror_drone", "dread_piano", "santoor_mystery", "lullaby_box", "cinema_suspense_pulse"))
+            ensureFromLib("AMBIENCE_PRESET_LIBRARY", ambDict, listOf("night_forest", "quiet_room", "heavy_rain", "storm_howl"))
+            ensureFromLib("DAILY_SFX_LIBRARY", sfxDict, listOf("sub_boom", "horror_sting", "violin_screech", "heartbeat_fast", "door_creak", "shiver_breath", "gasp", "cinematic_hit"))
+            ensureFromLib("EXPRESSION_PRESET_LIBRARY", exprDict, listOf("fear", "surprised", "eerie", "suspicious"))
+
+            // Ground human proportions & cinema ink style without touching custom hair/outfits
+            val actors = p.optJSONObject("actors")
+            actors?.keys()?.forEach { aid ->
+                val rig = actors.optJSONObject(aid) ?: return@forEach
+                rig.put("render_style", "motion_comic_cinema")
+                val sp = rig.optString("species", "human").ifBlank { "human" }
+                if (sp == "human") rig.put("proportions", "realistic_7.5")
+            }
+
+            var prevCam = ""
+            var scareOrd = 0
+            val dreadBgmCycle = listOf("dark_horror_drone", "santoor_mystery", "lullaby_box", "cinema_suspense_pulse")
+
+            for (i in 0 until n) {
+                val sh = shots.optJSONObject(i) ?: continue
+                val cam = sh.optJSONObject("camera") ?: JSONObject().also { sh.put("camera", it) }
+                val cast = sh.optJSONArray("cast") ?: JSONArray()
+                val scLower = sh.optString("scene").lowercase(Locale.US)
+                val isOutdoor = outdoorRegex.containsMatchIn(scLower)
+                val isRain = rainRegex.containsMatchIn(scLower)
+                val isIndoor = indoorRegex.containsMatchIn(scLower)
+                val isScare = i in scareSet
+                val isSilence = i in silenceSet
+                val isFinal = (i == n - 1 && n >= 2 && !isScare)
+                val isOpening = (i == 0)
+                val isArrival = (i == 1 && n >= 5 && !isScare && !isSilence)
+
+                // Always keep crisp film texture + letterbox
+                val fxArr = JSONArray().apply {
+                    put("letterbox")
+                    put("fog")
+                    put("film_grain")
+                    if (isRain) { put("rain"); put("wet_reflections") }
+                    if (isScare && isOutdoor) put("lightning")
+                }
+                sh.put("fx", fxArr)
+                sh.put("fx_density", if (isScare) 1.25 else 0.95)
+                sh.put("wind", if (isOutdoor) (if (isScare) 4.2 else 2.2) else 0.8)
+
+                // Ambience matched to location
+                val ambId = when {
+                    isRain -> "heavy_rain"
+                    isOutdoor -> if (isScare) "storm_howl" else "night_forest"
+                    else -> "quiet_room"
+                }
+                sh.put("ambience", ambId)
+
+                // Camera angle selection — never repeat consecutive shot_type
+                val nextType = when {
+                    isOpening -> "establishing"
+                    isScare -> listOf("extreme_close_up", "close_up").firstOrNull { it != prevCam } ?: "close_up"
+                    isSilence -> listOf("foreground_peek", "mirror_frame", "dutch", "medium").firstOrNull { it != prevCam } ?: "dutch"
+                    isFinal -> listOf("wide", "high_angle", "mirror_frame").firstOrNull { it != prevCam } ?: "wide"
+                    Regex("car|drive|highway|road").containsMatchIn(scLower) && i % 2 == 1 -> {
+                        if (sh.optString("frame_overlay").isBlank()) sh.put("frame_overlay", "car_windshield")
+                        listOf("pov", "medium", "close_up").firstOrNull { it != prevCam } ?: "pov"
+                    }
+                    cast.length() >= 2 -> listOf("two_shot", "ots", "low_angle", "medium", "dutch", "foreground_peek").firstOrNull { it != prevCam } ?: "ots"
+                    else -> listOf("medium", "low_angle", "dutch", "high_angle", "close_up", "wide").firstOrNull { it != prevCam } ?: "medium"
+                }
+                cam.put("shot_type", nextType)
+
+                // Depth framing preset for wide/medium dread shots
+                if (sh.optString("frame_overlay").isBlank() && sh.optString("fg_preset").isBlank() && (nextType == "wide" || nextType == "medium" || nextType == "establishing")) {
+                    if (isIndoor) sh.put("fg_preset", "curtain_frame")
+                    else if (isOutdoor) sh.put("fg_preset", "tree_branches")
+                }
+
+                // Clear previous beat/light FX before applying role-specific horror beat
+                val sfxCues = JSONArray()
+                when {
+                    isScare -> {
+                        scareCount++
+                        scareOrd++
+                        sh.put("transition_in", if (scareOrd % 2 == 1) "flash_white" else "cut")
+                        sh.put("grade", "midnight_thriller")
+                        sh.put("vignette", 0.78)
+                        sh.put("bloom", 0.24)
+                        sh.put("rim_side", "both")
+                        sh.put("rim_color", "#DC2626")
+                        sh.put("beat_fx", "shock_cutin")
+                        sh.put("light_event", if (isOutdoor) "lightning_flash" else "flicker_cut")
+                        cam.put("zoom0", 1.0)
+                        cam.put("zoom1", 1.28)
+                        cam.put("zoom_ease", "whip_in")
+                        cam.put("cam_feel", "whip_zoom")
+                        cam.put("shake_mode", "whip_zoom")
+                        cam.put("shake", 14)
+                        sh.put("bgm", "dark_horror_drone")
+                        sh.put("bgm_volume", 0.95)
+                        sfxCues.put(JSONObject().put("at", 0.0).put("id", "sub_boom"))
+                        sfxCues.put(JSONObject().put("at", 0.08).put("id", if (scareOrd % 2 == 1) "horror_sting" else "violin_screech"))
+                        if (sh.optString("tts_text").isBlank()) {
+                            sfxCues.put(JSONObject().put("at", 0.25).put("id", "gasp"))
+                            if (sh.optDouble("duration", 0.0) < 2.0) sh.put("duration", 2.2)
+                        }
+                        sh.put("sfx_cues", sfxCues)
+                    }
+                    isSilence -> {
+                        silenceCount++
+                        sh.put("transition_in", "cut")
+                        sh.put("grade", "midnight_thriller")
+                        sh.put("vignette", 0.76)
+                        sh.put("bloom", 0.14)
+                        sh.put("rim_side", if (i % 2 == 0) "left" else "right")
+                        sh.put("rim_color", "#7DD3FC")
+                        sh.put("beat_fx", "tension_pulse")
+                        sh.put("light_event", "flicker_cut")
+                        cam.put("zoom0", 1.04)
+                        cam.put("zoom1", 1.14)
+                        cam.put("zoom_ease", "ease_in_out")
+                        cam.put("cam_feel", "heartbeat_zoom")
+                        cam.put("shake_mode", "heartbeat_zoom")
+                        cam.put("shake", 3)
+                        sh.put("bgm", "silence")
+                        sh.put("bgm_volume", 0.0)
+                        sfxCues.put(JSONObject().put("at", 0.1).put("id", "heartbeat_fast"))
+                        sfxCues.put(JSONObject().put("at", 0.55).put("id", if (isIndoor) "door_creak" else "shiver_breath"))
+                        sh.put("sfx_cues", sfxCues)
+                    }
+                    isFinal -> {
+                        sh.put("transition_in", "dissolve")
+                        sh.put("grade", "midnight_thriller")
+                        sh.put("vignette", 0.80)
+                        sh.put("bloom", 0.16)
+                        sh.put("rim_side", "both")
+                        sh.put("rim_color", "#7DD3FC")
+                        sh.put("beat_fx", "")
+                        sh.put("light_event", "cold_mist_burst")
+                        cam.put("zoom0", 1.12)
+                        cam.put("zoom1", 1.0)
+                        cam.put("zoom_ease", "ease_in_out")
+                        cam.put("cam_feel", "slow_push")
+                        cam.put("shake_mode", "slow_push")
+                        cam.put("shake", 0)
+                        sh.put("bgm", "dread_piano")
+                        sh.put("bgm_volume", 0.65)
+                        sfxCues.put(JSONObject().put("at", 0.15).put("id", "shiver_breath"))
+                        sh.put("sfx_cues", sfxCues)
+                    }
+                    isArrival -> {
+                        sh.put("transition_in", "dissolve")
+                        sh.put("grade", "warm_amber_intimate")
+                        sh.put("vignette", 0.54)
+                        sh.put("bloom", 0.22)
+                        sh.put("rim_side", "right")
+                        sh.put("rim_color", "#F59E0B")
+                        sh.put("beat_fx", "")
+                        sh.put("light_event", "")
+                        cam.put("zoom0", 1.0)
+                        cam.put("zoom1", 1.09)
+                        cam.put("zoom_ease", "ease_in_out")
+                        cam.put("cam_feel", "slow_push")
+                        cam.put("shake_mode", "slow_push")
+                        cam.put("shake", 0)
+                        sh.put("bgm", "santoor_mystery")
+                        sh.put("bgm_volume", 0.72)
+                    }
+                    else -> {
+                        sh.put("transition_in", if (isOpening) "fade_black" else "cut")
+                        sh.put("grade", "midnight_thriller")
+                        sh.put("vignette", 0.72)
+                        sh.put("bloom", 0.18)
+                        sh.put("rim_side", if (i % 2 == 0) "left" else "right")
+                        sh.put("rim_color", "#7DD3FC")
+                        sh.put("beat_fx", if (nextType == "dutch") "tension_pulse" else "")
+                        sh.put("light_event", if (isOpening && isOutdoor) "cold_mist_burst" else "")
+                        val feel = if (nextType == "dutch" || nextType == "low_angle") "handheld" else "slow_push"
+                        cam.put("zoom0", 1.0)
+                        cam.put("zoom1", if (nextType == "close_up") 1.18 else 1.13)
+                        cam.put("zoom_ease", if (feel == "handheld") "linear" else "ease_in_out")
+                        cam.put("cam_feel", feel)
+                        cam.put("shake_mode", feel)
+                        cam.put("shake", if (feel == "handheld") 2 else 0)
+                        sh.put("bgm", dreadBgmCycle[i % dreadBgmCycle.size])
+                        sh.put("bgm_volume", 0.74)
+                        if (isOpening) {
+                            sfxCues.put(JSONObject().put("at", 0.1).put("id", "cinematic_hit"))
+                            sh.put("sfx_cues", sfxCues)
+                        }
+                    }
+                }
+
+                // Cast reactions & mid-shot acting beats so shots >3.5s stay alive
+                val dur = sh.optDouble("duration", 3.5)
+                for (ci in 0 until cast.length()) {
+                    val inst = cast.optJSONObject(ci) ?: continue
+                    val aid = inst.optString("actor")
+                    val rig = actors?.optJSONObject(aid)
+                    val isSpirit = rig?.optString("species") in setOf("ghost", "demon", "zombie", "skeleton")
+                    if (isScare) {
+                        if (isSpirit) {
+                            inst.put("expression", "eerie")
+                            inst.put("look_at", "camera")
+                        } else {
+                            inst.put("expression", if (ci % 2 == 0) "fear" else "surprised")
+                            inst.put("vfx", if (ci % 2 == 0) "shock" else "sweat_drop")
+                            inst.put("look_at", "camera")
+                        }
+                    } else if (isSilence && !isSpirit) {
+                        inst.put("expression", "suspicious")
+                        inst.put("vfx", "sweat_drop")
+                    }
+                    val existingBeats = inst.optJSONArray("beats")
+                    if (dur > 3.5 && (existingBeats == null || existingBeats.length() == 0)) {
+                        val beatExpr = when {
+                            isSpirit -> "eerie"
+                            isScare || isSilence -> "fear"
+                            else -> "suspicious"
+                        }
+                        val beatAt = (((dur * 0.52) * 10).toInt() / 10.0).coerceIn(0.6, (dur - 0.5).coerceAtLeast(0.6))
+                        inst.put("beats", JSONArray().put(
+                            JSONObject()
+                                .put("at", beatAt)
+                                .put("expression", beatExpr)
+                                .put("look_at", "camera")
+                        ))
+                    }
+                }
+                prevCam = nextType
+            }
+        }
+        refreshAllThumbnails()
+        showToast("Horror Edit: $n shots ($scareCount scares, $silenceCount silence drops)")
+    }
+
     fun applyCinemaLook(lookKey: String, scope: String) {
         val look = librariesData.optJSONObject("CINEMA_LOOK_PRESETS")?.optJSONObject(lookKey) ?: return
         mutateProject(invalidateBg = true) { p ->

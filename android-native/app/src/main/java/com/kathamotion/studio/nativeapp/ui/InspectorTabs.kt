@@ -306,12 +306,13 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         InspectorCard("Shot Wiring & Direction", trailing = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                KmButton("Auto-Direct", { vm.autoDirectStory() }, teal = true)
-                KmButton("Speakers", { vm.autoCutToSpeakers() })
-                KmButton("Vault", { vm.activeModal = StudioModal.VAULT })
-            }
+            KmButton("Vault", { vm.activeModal = StudioModal.VAULT })
         }) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                KmButton("Auto-Direct", { vm.autoDirectStory() }, teal = true, modifier = Modifier.weight(1f))
+                KmButton("Horror Edit", { vm.autoHorrorEdit() }, danger = true, modifier = Modifier.weight(1f))
+                KmButton("Speakers", { vm.autoCutToSpeakers() }, modifier = Modifier.weight(1f))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 KmDropdown("Scene", sceneKeys, shot.optString("scene"), { vm.mutateProject(true) { _ -> shot.put("scene", it) } }, Modifier.weight(1f))
                 KmDropdown("Palette", palKeys, shot.optString("palette"), { vm.mutateProject(true) { _ -> shot.put("palette", it) } }, Modifier.weight(1f))
