@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -94,6 +95,21 @@ fun InspectorCard(
     }
 }
 
+private val ALL_HAIR_STYLES = listOf(
+    "pompadour", "short_swept", "sleek_straight", "long_flowing", "long_wavy_layers",
+    "long_bangs", "half_up_waves", "french_bob", "wavy_bob", "curly_bob",
+    "high_ponytail", "side_braid", "twin_braids", "bun", "man_bun",
+    "spiky_fade", "messy_spiky", "afro", "buzz_cut", "mohawk",
+    "flat_top", "old_man_fringe", "hooded", "bald"
+)
+
+private val ALL_OUTFITS = listOf(
+    "shirt", "polo_tee", "tank_top", "hoodie", "jacket", "bomber_jacket",
+    "blazer_casual", "business_suit", "trench_coat", "doctor_coat",
+    "saree", "salwar_suit", "lehenga", "kurta", "dhoti_kurta", "sherwani", "nehru_jacket",
+    "dress", "a_line_dress", "evening_gown", "royal_robe", "wizard_cloak", "lawyer_robe", "hero_cape"
+)
+
 @Composable
 fun KmDropdown(
     label: String,
@@ -123,7 +139,7 @@ fun KmDropdown(
                     Text("▾", color = KmColors.Muted, fontSize = 10.sp)
                 }
             }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.background(KmColors.Panel)) {
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.background(KmColors.Panel).heightIn(max = 320.dp)) {
                 options.forEach { opt ->
                     DropdownMenuItem(
                         text = { Text(opt.ifBlank { "(None)" }, color = KmColors.Text, fontSize = 11.sp) },
@@ -664,7 +680,7 @@ fun RigInspectorTab(vm: StudioViewModel) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     KmDropdown("Condition", listOf("", "rain_soaked", "bandaged", "bruised", "muddy", "sweaty", "dusty"), inst.optString("condition"), { vm.mutateProject { _ -> inst.put("condition", it) } }, Modifier.weight(1f))
-                    KmDropdown("Outfit Override", listOf("", "saree", "salwar_suit", "lehenga", "sherwani", "kurta", "business_suit", "shirt", "jacket", "hoodie", "doctor_coat"), inst.optString("outfit_override"), { vm.mutateProject { _ -> inst.put("outfit_override", it) } }, Modifier.weight(1f))
+                    KmDropdown("Outfit Override", listOf("") + ALL_OUTFITS, inst.optString("outfit_override"), { vm.mutateProject { _ -> inst.put("outfit_override", it) } }, Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     KmButton(if (inst.optInt("facing", 1) >= 0) "Right →" else "← Left", { vm.mutateProject { _ -> inst.put("facing", if (inst.optInt("facing", 1) >= 0) -1 else 1) } }, modifier = Modifier.weight(1f))
@@ -792,10 +808,16 @@ fun RigInspectorTab(vm: StudioViewModel) {
                     }
                 }
 
-                // Dedicated Face Editor (shown expanded for humans!)
-                if (!isCreature) InspectorCard("Face Editor · Eyes, Nose, Ears & Style", initialExpanded = true, trailing = {
+                // Dedicated Face, Hair & Outfit Editor (shown expanded for humans!)
+                if (!isCreature) InspectorCard("Face, Hair & Outfit Editor", initialExpanded = true, trailing = {
                     KmButton("Turnaround", { vm.activeModal = StudioModal.CAST_SHEET }, teal = true)
                 }) {
+                    val hasCustomHair = (rig.optJSONArray("customHair")?.length() ?: 0) > 0 || (rig.optJSONArray("customBackHair")?.length() ?: 0) > 0
+                    val hasCustomOutfit = (rig.optJSONArray("customOutfit")?.length() ?: 0) > 0
+                    val curShotOutfitOverride = inst.optString("outfit_override")
+                    val hairSelected = if (hasCustomHair) "custom (vector)" else rig.optString("hairStyle").ifBlank { "short_swept" }
+                    val outfitSelected = if (hasCustomOutfit) "custom (vector)" else rig.optString("outfit").ifBlank { rig.optString("outfitStyle", "shirt") }
+
                     val previewBmp = remember(actorKey, vm.revision) {
                         vm.renderer.renderCastTurnaround(vm.proj, actorKey, 540, 210)
                     }
@@ -810,6 +832,49 @@ fun RigInspectorTab(vm: StudioViewModel) {
                         contentScale = ContentScale.Crop,
                         alignment = Alignment.TopCenter
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        KmDropdown("Hair Style", ALL_HAIR_STYLES, hairSelected, { vm.setActorHairStyle(actorKey, it) }, Modifier.weight(1f))
+                        KmDropdown("Outfit", ALL_OUTFITS, outfitSelected, { vm.setActorOutfit(actorKey, it) }, Modifier.weight(1f))
+                    }
+                    if (hasCustomHair || hasCustomOutfit || curShotOutfitOverride.isNotBlank()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (hasCustomHair) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().background(KmColors.InputBg, RoundedCornerShape(6.dp)).border(1.dp, KmColors.Accent, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Custom vector hair active (locks preset/color)", color = KmColors.Text, fontSize = 9.5.sp, modifier = Modifier.weight(1f))
+                                    KmButton("Reset Hair", { vm.clearActorCustomHair(actorKey) }, active = true)
+                                }
+                            }
+                            if (hasCustomOutfit) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().background(KmColors.InputBg, RoundedCornerShape(6.dp)).border(1.dp, KmColors.Accent, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Custom vector outfit active (overlays preset)", color = KmColors.Text, fontSize = 9.5.sp, modifier = Modifier.weight(1f))
+                                    KmButton("Reset Outfit", { vm.clearActorCustomOutfit(actorKey) }, active = true)
+                                }
+                            }
+                            if (curShotOutfitOverride.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().background(KmColors.InputBg, RoundedCornerShape(6.dp)).border(1.dp, KmColors.Border, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Shot override active: $curShotOutfitOverride", color = KmColors.Muted, fontSize = 9.5.sp, modifier = Modifier.weight(1f))
+                                    KmButton("Clear", { vm.mutateProject { _ -> inst.remove("outfit_override") } })
+                                }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        KmDropdown("Pattern", listOf("", "stripes", "plaid", "polka", "camo", "indian_border"), rig.optString("pattern"), { vm.mutateProject { _ -> rig.put("pattern", it) } }, Modifier.weight(1f))
+                        KmDropdown("Hat", listOf("", "cap", "beanie", "fedora", "police_cap", "chef_hat", "hard_hat", "grad_cap", "crown", "hijab", "turban", "cowboy", "beret", "witch_hat", "helmet"), rig.optString("hat"), { vm.mutateProject { _ -> rig.put("hat", it) } }, Modifier.weight(1f))
+                        KmDropdown("Footwear", listOf("dress_shoes", "sneakers", "boots", "heels", "sandals", "barefoot"), rig.optString("footwear", "dress_shoes"), { vm.mutateProject { _ -> rig.put("footwear", it) } }, Modifier.weight(1f))
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         KmDropdown(
                             "Face Shape",
@@ -916,6 +981,26 @@ fun RigInspectorTab(vm: StudioViewModel) {
                         selectedHex = rig.optString("hair", "#1A1412"),
                         swatches = listOf("#111014", "#1A1412", "#3B2314", "#7C2D12", "#B45309", "#94A3B8")
                     ) { hex -> vm.mutateProject { _ -> rig.put("hair", hex) } }
+                    FaceColorSwatchRow(
+                        label = "Outfit",
+                        selectedHex = rig.optString("primary", "#2F5478"),
+                        swatches = listOf("#2F5478", "#B91C1C", "#15803D", "#6D28D9", "#D97706", "#0F172A", "#E2E8F0", "#DB2777")
+                    ) { hex -> vm.mutateProject { _ -> rig.put("primary", hex) } }
+                    FaceColorSwatchRow(
+                        label = "Trim/Pant",
+                        selectedHex = rig.optString("secondary", "#1E2533"),
+                        swatches = listOf("#1E2533", "#0F172A", "#334155", "#44403C", "#78350F", "#1E3A8A", "#E5E7EB")
+                    ) { hex -> vm.mutateProject { _ -> rig.put("secondary", hex) } }
+                    FaceColorSwatchRow(
+                        label = "Accent",
+                        selectedHex = rig.optString("accent", "#F59E0B"),
+                        swatches = listOf("#F59E0B", "#FACC15", "#F8FAFC", "#DC2626", "#38BDF8", "#10B981", "#F472B6")
+                    ) { hex -> vm.mutateProject { _ -> rig.put("accent", hex) } }
+                    FaceColorSwatchRow(
+                        label = "Shoes",
+                        selectedHex = rig.optString("shoeColor", "#14161A"),
+                        swatches = listOf("#14161A", "#3B2314", "#78350F", "#475569", "#F8FAFC", "#991B1B")
+                    ) { hex -> vm.mutateProject { _ -> rig.put("shoeColor", hex) } }
 
                     // Quick facial proportion sliders
                     listOf(
@@ -942,22 +1027,13 @@ fun RigInspectorTab(vm: StudioViewModel) {
                         archKeys.forEach { ak -> KmButton(ak, { vm.applyArchetype(ak) }) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        KmDropdown("Hair Style", listOf("pompadour", "sleek_straight", "hooded", "spiky_fade", "afro", "buzz_cut", "long_bangs", "french_bob", "high_ponytail", "bun", "man_bun", "mohawk", "flat_top", "old_man_fringe", "short_swept", "bald"), rig.optString("hairStyle", "short_swept"), { vm.mutateProject { _ -> rig.put("hairStyle", it) } }, Modifier.weight(1f))
-                        KmDropdown("Outfit", listOf("shirt", "saree", "hoodie", "business_suit", "blazer_casual", "jacket", "kurta", "sherwani", "nehru_jacket", "salwar_suit", "lehenga", "dress", "tank_top", "polo_tee"), rig.optString("outfit", "shirt"), { vm.mutateProject { _ -> rig.put("outfit", it) } }, Modifier.weight(1f))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        KmDropdown("Pattern", listOf("", "stripes", "plaid", "polka", "camo", "indian_border"), rig.optString("pattern"), { vm.mutateProject { _ -> rig.put("pattern", it) } }, Modifier.weight(1f))
-                        KmDropdown("Hat", listOf("", "cap", "beanie", "fedora", "police_cap", "chef_hat", "hard_hat", "grad_cap", "crown", "hijab", "turban", "cowboy", "beret", "witch_hat", "helmet"), rig.optString("hat"), { vm.mutateProject { _ -> rig.put("hat", it) } }, Modifier.weight(1f))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        KmDropdown("Footwear", listOf("dress_shoes", "sneakers", "boots", "heels", "sandals", "barefoot"), rig.optString("footwear", "dress_shoes"), { vm.mutateProject { _ -> rig.put("footwear", it) } }, Modifier.weight(1f))
                         KmDropdown("Hand Prop", listOf("", "flashlight", "lantern", "chai_cup", "smartphone", "letter", "umbrella", "diary", "briefcase"), rig.optString("hand_prop"), { vm.mutateProject { _ -> rig.put("hand_prop", it) } }, Modifier.weight(1f))
+                        KmDropdown("Build", listOf("athletic", "slim", "feminine", "broad"), rig.optString("build", "athletic"), { vm.mutateProject { _ -> rig.put("build", it) } }, Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        KmDropdown("Build", listOf("athletic", "slim", "feminine", "broad"), rig.optString("build", "athletic"), { vm.mutateProject { _ -> rig.put("build", it) } }, Modifier.weight(1f))
                         KmDropdown("Age", listOf("young_adult", "child", "teen", "middle_aged", "elderly"), rig.optString("age", "young_adult"), { vm.mutateProject { _ -> rig.put("age", it) } }, Modifier.weight(1f))
+                        KmDropdown("Render Style", listOf("motion_comic_cinema", "graphic_novel", "noir_ink", "lineless_painterly", "silhouette"), rig.optString("render_style", "motion_comic_cinema"), { vm.mutateProject { _ -> rig.put("render_style", it) } }, Modifier.weight(1f))
                     }
-                    KmDropdown("Render Style", listOf("motion_comic_cinema", "graphic_novel", "noir_ink", "lineless_painterly", "silhouette"), rig.optString("render_style", "motion_comic_cinema"), { vm.mutateProject { _ -> rig.put("render_style", it) } })
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
                         KmDropdown("Voice Preset", listOf("") + voiceKeys, rig.optString("voice_preset"), { if (it.isNotBlank()) vm.applyVoicePreset(it) }, Modifier.weight(1f))
                         KmButton("🔊 Test", { vm.testTtsVoice("Hello, this is ${rig.optString("name", "your actor")}.", rig.optString("tts_voice").ifBlank { null }) }, teal = true)

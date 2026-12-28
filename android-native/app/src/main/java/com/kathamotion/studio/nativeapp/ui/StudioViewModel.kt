@@ -2403,11 +2403,82 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         seekTo(start + at + 0.02f)
     }
 
+    fun setActorHairStyle(actorKey: String, style: String) {
+        var clearedCustom = false
+        mutateProject { p ->
+            val rig = p.optJSONObject("actors")?.optJSONObject(actorKey) ?: return@mutateProject
+            if ((rig.optJSONArray("customHair")?.length() ?: 0) > 0 || (rig.optJSONArray("customBackHair")?.length() ?: 0) > 0) {
+                clearedCustom = true
+            }
+            rig.remove("customHair")
+            rig.remove("customBackHair")
+            rig.put("hairStyle", style)
+        }
+        showToast(if (clearedCustom) "Hair: $style (replaced custom vector hair)" else "Hair: $style")
+    }
+
+    fun clearActorCustomHair(actorKey: String) {
+        mutateProject { p ->
+            val rig = p.optJSONObject("actors")?.optJSONObject(actorKey) ?: return@mutateProject
+            rig.remove("customHair")
+            rig.remove("customBackHair")
+            val cur = rig.optString("hairStyle")
+            if (cur.isBlank() || cur == "custom") rig.put("hairStyle", "short_swept")
+        }
+        showToast("Cleared custom vector hair")
+    }
+
+    fun setActorOutfit(actorKey: String, outfit: String, clearShotOverride: Boolean = true) {
+        var clearedCustom = false
+        var clearedOverride = false
+        mutateProject { p ->
+            val rig = p.optJSONObject("actors")?.optJSONObject(actorKey) ?: return@mutateProject
+            if ((rig.optJSONArray("customOutfit")?.length() ?: 0) > 0) {
+                clearedCustom = true
+            }
+            rig.remove("customOutfit")
+            rig.remove("outfitStyle")
+            rig.put("outfit", outfit)
+            if (clearShotOverride) {
+                val inst = curInst()
+                if (inst != null && inst.optString("actor") == actorKey && inst.optString("outfit_override").isNotBlank()) {
+                    inst.remove("outfit_override")
+                    clearedOverride = true
+                }
+            }
+        }
+        val notes = buildList {
+            if (clearedCustom) add("replaced custom outfit")
+            if (clearedOverride) add("cleared shot override")
+        }
+        showToast(if (notes.isEmpty()) "Outfit: $outfit" else "Outfit: $outfit (${notes.joinToString(", ")})")
+    }
+
+    fun clearActorCustomOutfit(actorKey: String) {
+        mutateProject { p ->
+            val rig = p.optJSONObject("actors")?.optJSONObject(actorKey) ?: return@mutateProject
+            rig.remove("customOutfit")
+            val fallback = rig.optString("outfit").ifBlank { rig.optString("outfitStyle", "shirt") }
+            rig.remove("outfitStyle")
+            rig.put("outfit", fallback)
+        }
+        showToast("Cleared custom vector outfit")
+    }
+
     fun applyArchetype(archKey: String) {
         val preset = librariesData.optJSONObject("ARCHETYPES")?.optJSONObject(archKey) ?: return
         val inst = curInst() ?: return
         mutateProject { p ->
             val rig = p.optJSONObject("actors")?.optJSONObject(inst.optString("actor")) ?: return@mutateProject
+            if (preset.has("hairStyle")) {
+                rig.remove("customHair")
+                rig.remove("customBackHair")
+            }
+            if (preset.has("outfit") || preset.has("outfitStyle")) {
+                rig.remove("customOutfit")
+                rig.remove("outfitStyle")
+                if (inst.optString("outfit_override").isNotBlank()) inst.remove("outfit_override")
+            }
             preset.keys().forEach { k ->
                 rig.put(k, when (val v = preset.get(k)) {
                     is JSONObject -> ProjectEngine.cloneJson(v)

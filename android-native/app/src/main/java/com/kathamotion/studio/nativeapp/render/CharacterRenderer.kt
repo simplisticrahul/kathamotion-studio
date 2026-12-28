@@ -233,7 +233,8 @@ object CharacterRenderer {
         val lipStyle = rig.optString("lip_style").ifBlank { rig.optString("lipStyle", "natural") }
         val faceMark = rig.optString("face_mark").ifBlank { rig.optString("faceMark", "") }
         val footwear = rig.optString("footwear", "dress_shoes")
-        val outfit = inst.optString("outfit_override").ifBlank { rig.optString("outfit").ifBlank { rig.optString("outfitStyle", "shirt") } }
+        val outfitOverride = inst.optString("outfit_override")
+        val outfit = outfitOverride.ifBlank { rig.optString("outfit").ifBlank { rig.optString("outfitStyle", "shirt") } }
         val pattern = rig.optString("pattern")
         val hatStyle = rig.optString("hat")
         val mustacheKind = rig.optString("mustacheStyle").ifBlank { rig.optString("mustache") }
@@ -245,8 +246,8 @@ object CharacterRenderer {
         val customBackHair = rig.optJSONArray("customBackHair")
         val customFace = rig.optJSONArray("customFace")
         val customOutfit = rig.optJSONArray("customOutfit")
-        val hasCustomOutfit = customOutfit != null && customOutfit.length() > 0
-        val hStyle = if (hasCustomHair) "custom" else rig.optString("hairStyle", "short_swept")
+        val hasCustomOutfit = outfitOverride.isBlank() && customOutfit != null && customOutfit.length() > 0
+        val hStyle = if (hasCustomHair) "custom" else rig.optString("hairStyle").ifBlank { "short_swept" }
 
         // Age tier & face shape proportion multipliers matching web engine
         val ageStr = rig.optString("age", "young_adult").lowercase()
