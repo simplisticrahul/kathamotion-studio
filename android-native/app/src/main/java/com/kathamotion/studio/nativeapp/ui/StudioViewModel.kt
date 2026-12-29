@@ -47,7 +47,7 @@ enum class InspectorTab(val label: String) {
 }
 
 enum class StudioModal {
-    NONE, PROJECTS, VAULT, STORYBOARD, SCRIPT_GEN, CAST_SHEET, PROMPT_BUILDER, SHORTCUTS, QUICK_SEARCH
+    NONE, PROJECTS, VAULT, STORYBOARD, SCRIPT_GEN, CAST_SHEET, PROMPT_BUILDER, SHORTCUTS, QUICK_SEARCH, NEW_WIZARD
 }
 
 data class SavedAnimCombo(
@@ -168,6 +168,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     @Volatile private var cancelExportFlag = false
 
     var toastMsg by mutableStateOf<String?>(null)
+    var toastShowUndo by mutableStateOf(false)
+    var lastUndoLabel by mutableStateOf("")
+    var activeVisualPicker by mutableStateOf<String?>(null) // hair | outfit | expression | look | room | null
+    var canvasSelectionMode by mutableStateOf("actor") // actor | prop | bg
+    var recentDropdownMap by mutableStateOf(loadRecentDropdowns())
     var voFileName by mutableStateOf<String?>(null)
     var isRecordingMic by mutableStateOf(false)
     var recordingShotId by mutableStateOf<String?>(null)
@@ -195,7 +200,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     val shotThumbnails = mutableStateMapOf<String, Bitmap>()
 
     private val historyStack = ArrayDeque<String>()
+    private val historyLabels = ArrayDeque<String>()
     private val redoStack = ArrayDeque<String>()
+    private val redoLabels = ArrayDeque<String>()
     private var isSliderEditing = false
     private var sliderDragBaseline: String? = null
     private var playJob: Job? = null
@@ -444,12 +451,43 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun showToast(msg: String) {
+    private fun loadRecentDropdowns(): Map<String, List<String>> {
+        return try {
+            val raw = uxPrefs.getString("recent_dropdowns", "").orEmpty()
+            if (raw.isBlank()) return emptyMap()
+            val obj = JSONObject(raw)
+            val out = mutableMapOf<String, List<String>>()
+            obj.keys().forEach { k ->
+                val arr = obj.optJSONArray(k) ?: return@forEach
+                out[k] = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }.take(4)
+            }
+            out
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun recordDropdownPick(label: String, value: String) {
+        if (label.isBlank() || value.isBlank()) return
+        val next = recentDropdownMap.toMutableMap()
+        val list = (listOf(value) + (next[label] ?: emptyList()).filter { it != value }).take(4)
+        next[label] = list
+        recentDropdownMap = next
+        val obj = JSONObject()
+        next.forEach { (k, vs) -> obj.put(k, JSONArray(vs)) }
+        uxPrefs.edit().putString("recent_dropdowns", obj.toString()).apply()
+    }
+
+    fun showToast(msg: String, showUndo: Boolean = false) {
         toastMsg = msg
+        toastShowUndo = showUndo && historyStack.size >= 2
         toastJob?.cancel()
         toastJob = viewModelScope.launch {
-            delay(2400)
-            if (toastMsg == msg) toastMsg = null
+            delay(if (toastShowUndo) 4200 else 2400)
+            if (toastMsg == msg) {
+                toastMsg = null
+                toastShowUndo = false
+            }
         }
     }
 
@@ -521,20 +559,43 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private fun syncHistoryCounts() {
         historyCount = max(0, historyStack.size - 1)
         redoCount = redoStack.size
+        lastUndoLabel = if (historyLabels.size >= 2) historyLabels.lastOrNull().orEmpty() else ""
     }
 
-    private fun pushHistorySnapshot() {
+    private fun pushHistorySnapshot(label: String = "") {
         val snap = proj.toString()
-        if (historyStack.lastOrNull() == snap) return
+        if (historyStack.lastOrNull() == snap) {
+            if (label.isNotBlank() && historyLabels.isNotEmpty()) {
+                historyLabels.removeLast()
+                historyLabels.addLast(label)
+                lastUndoLabel = label
+            }
+            return
+        }
         historyStack.addLast(snap)
-        while (historyStack.size > 30) historyStack.removeFirst()
+        historyLabels.addLast(label)
+        while (historyStack.size > 30) {
+            historyStack.removeFirst()
+            if (historyLabels.isNotEmpty()) historyLabels.removeFirst()
+        }
         redoStack.clear()
+        redoLabels.clear()
         syncHistoryCounts()
+    }
+
+    fun markLastHistoryLabel(label: String) {
+        if (historyLabels.isNotEmpty()) {
+            historyLabels.removeLast()
+            historyLabels.addLast(label)
+            lastUndoLabel = label
+        }
     }
 
     fun undo(): Boolean {
         if (historyStack.size < 2) { showToast("Nothing to undo"); return false }
+        val undoneLbl = if (historyLabels.isNotEmpty()) historyLabels.removeLast() else ""
         redoStack.addLast(historyStack.removeLast())
+        redoLabels.addLast(undoneLbl)
         proj = JSONObject(historyStack.last())
         activeShotIdx = activeShotIdx.coerceIn(0, max(0, (proj.optJSONArray("shots")?.length() ?: 1) - 1))
         loopBeatIdx = -1
@@ -544,14 +605,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         syncHistoryCounts()
         scheduleAutosave()
         refreshAllThumbnails()
-        showToast("Undone")
+        showToast(if (undoneLbl.isNotBlank()) "Undone: $undoneLbl" else "Undone")
         return true
     }
 
     fun redo(): Boolean {
         if (redoStack.isEmpty()) { showToast("Nothing to redo"); return false }
         val snap = redoStack.removeLast()
+        val lbl = if (redoLabels.isNotEmpty()) redoLabels.removeLast() else ""
         historyStack.addLast(snap)
+        historyLabels.addLast(lbl)
         proj = JSONObject(snap)
         activeShotIdx = activeShotIdx.coerceIn(0, max(0, (proj.optJSONArray("shots")?.length() ?: 1) - 1))
         loopBeatIdx = -1
@@ -561,7 +624,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         syncHistoryCounts()
         scheduleAutosave()
         refreshAllThumbnails()
-        showToast("Redone")
+        showToast(if (lbl.isNotBlank()) "Redone: $lbl" else "Redone")
         return true
     }
 
@@ -960,7 +1023,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             playTime = ProjectEngine.getShotStartTime(p, activeShotIdx)
         }
         refreshAllThumbnails()
-        showToast("Deleted shot")
+        markLastHistoryLabel("Delete Shot")
+        showToast("Deleted shot", showUndo = true)
     }
 
     fun moveShot(from: Int, to: Int) {
@@ -1551,11 +1615,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // =========================================================================
     // MISSING FEATURES PORTED FROM WEB ENGINE (v2.2.0)
     // =========================================================================
-    fun selectActorAtPoint(normX: Float, normY: Float, canvasW: Float = 1000f, canvasH: Float = 562f) {
+    fun selectActorAtPoint(normX: Float, normY: Float, canvasW: Float = 1000f, canvasH: Float = 562f): Boolean {
         val hit = renderer.findActorAtPoint(proj, activeShotIdx, normX, normY, playTime, canvasW, canvasH)
-        if (hit >= 0 && hit != activeInstIdx) {
-            activeInstIdx = hit
+        if (hit >= 0) {
+            if (hit != activeInstIdx) activeInstIdx = hit
+            canvasSelectionMode = "actor"
+            return true
         }
+        canvasSelectionMode = "bg"
+        return false
     }
 
     fun panCameraBy(dxPx: Float, dyPx: Float) {
@@ -1700,7 +1768,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         refreshAllThumbnails()
-        showToast("Auto-Directed all shots!")
+        markLastHistoryLabel("Auto-Direct")
+        showToast("Auto-Directed all shots!", showUndo = true)
     }
 
     /**
@@ -1998,7 +2067,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         refreshAllThumbnails()
-        showToast("Horror Edit: $n shots ($scareCount scares, $silenceCount silence drops)")
+        markLastHistoryLabel("Horror Edit")
+        showToast("Horror Edit: $n shots ($scareCount scares, $silenceCount silence drops)", showUndo = true)
     }
 
     fun applyCinemaLook(lookKey: String, scope: String) {
@@ -3531,6 +3601,306 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             selectCaptionFont("sans_bold")
         }
         showToast("Removed font: $safe")
+    }
+
+    // =========================================================================
+    // v4.4.0-native EASE-OF-USE SUITE
+    // =========================================================================
+
+    fun autoGenreEdit(genre: String) {
+        if (genre == "horror") {
+            autoHorrorEdit()
+            return
+        }
+        val shots = proj.optJSONArray("shots")
+        if (shots == null || shots.length() == 0) {
+            showToast("Add at least 1 shot first")
+            return
+        }
+        val n = shots.length()
+        mutateProject(invalidateBg = true) { p ->
+            val meta = p.optJSONObject("meta") ?: JSONObject().also { p.put("meta", it) }
+            meta.put("render_style", "motion_comic_cinema")
+            val sub = meta.optJSONObject("subtitle") ?: JSONObject().also { meta.put("subtitle", it) }
+            sub.put("karaoke", true)
+
+            val sounds = p.optJSONObject("sounds") ?: JSONObject().also { p.put("sounds", it) }
+            fun ensureFromLib(libName: String, target: JSONObject, ids: List<String>) {
+                val src = librariesData.optJSONObject(libName) ?: return
+                ids.forEach { id -> if (!target.has(id)) src.optJSONObject(id)?.let { target.put(id, ProjectEngine.cloneJson(it)) } }
+            }
+            val bgmDict = sounds.optJSONObject("bgm") ?: JSONObject().also { sounds.put("bgm", it) }
+            val ambDict = sounds.optJSONObject("ambience") ?: JSONObject().also { sounds.put("ambience", it) }
+            val sfxDict = sounds.optJSONObject("sfx") ?: JSONObject().also { sounds.put("sfx", it) }
+            val exprDict = p.optJSONObject("expressions") ?: JSONObject().also { p.put("expressions", it) }
+
+            val cfgBgm: List<String>
+            val cfgAmb: String
+            val cfgSfx: String
+            val cfgGrades: List<String>
+            val cfgFx: List<String>
+            val cfgRim: String
+            val cfgShots: List<String>
+            val cfgFeel: String
+            val cfgEase: String
+            val cfgTrans: String
+            val cfgExprs: List<String>
+
+            when (genre) {
+                "drama" -> {
+                    meta.put("stepped_mode", "smooth")
+                    sub.put("activeColor", "#FDE047")
+                    cfgBgm = listOf("emotional_drama_strings", "sad_solo_piano", "bansuri_emotional", "romantic_guitar")
+                    cfgAmb = "quiet_room"; cfgSfx = "emotional_swell"
+                    cfgGrades = listOf("warm_amber_intimate", "golden_hour", "warm_storybook")
+                    cfgFx = listOf("letterbox", "dust_motes", "sunbeams")
+                    cfgRim = "#FBBF24"; cfgShots = listOf("wide", "medium", "ots", "close_up", "two_shot")
+                    cfgFeel = "slow_push"; cfgEase = "ease_in_out"; cfgTrans = "dissolve"
+                    cfgExprs = listOf("loving", "sad", "neutral", "tired")
+                }
+                "comedy" -> {
+                    meta.put("stepped_mode", "on_2s")
+                    sub.put("theme", "shorts_pop"); sub.put("activeColor", "#FDE047")
+                    cfgBgm = listOf("comedy_pluck", "happy_morning", "lofi_study")
+                    cfgAmb = "cafe_chatter"; cfgSfx = "pop_bubble"
+                    cfgGrades = listOf("warm_storybook", "golden_hour")
+                    cfgFx = listOf("dust_motes")
+                    cfgRim = "#FDE047"; cfgShots = listOf("wide", "two_shot", "medium", "close_up", "low_angle")
+                    cfgFeel = "steady"; cfgEase = "overshoot"; cfgTrans = "whip_left"
+                    cfgExprs = listOf("amused", "laughing", "surprised", "excited")
+                }
+                "crime" -> {
+                    meta.put("stepped_mode", "on_2s")
+                    sub.put("theme", "cinema"); sub.put("activeColor", "#38BDF8")
+                    cfgBgm = listOf("detective_noir", "cinema_suspense_pulse", "tense_chase")
+                    cfgAmb = "office_hum"; cfgSfx = "cinematic_hit"
+                    cfgGrades = listOf("noir", "midnight_thriller", "sterile_cold")
+                    cfgFx = listOf("letterbox", "film_grain", "fog")
+                    cfgRim = "#7DD3FC"; cfgShots = listOf("establishing", "dutch", "ots", "insert_macro", "close_up", "medium")
+                    cfgFeel = "handheld"; cfgEase = "linear"; cfgTrans = "cut"
+                    cfgExprs = listOf("suspicious", "determined", "confused", "angry")
+                }
+                else -> { // mythology
+                    meta.put("stepped_mode", "smooth")
+                    sub.put("theme", "cinema"); sub.put("activeColor", "#FDE047")
+                    cfgBgm = listOf("meditation_tanpura", "epic_heroic", "village_folk", "victory_fanfare")
+                    cfgAmb = "park_breeze"; cfgSfx = "temple_bell"
+                    cfgGrades = listOf("golden_hour", "warm_amber_intimate")
+                    cfgFx = listOf("letterbox", "sunbeams", "dust_motes", "fireflies")
+                    cfgRim = "#F59E0B"; cfgShots = listOf("establishing", "low_angle", "wide", "medium", "close_up")
+                    cfgFeel = "slow_push"; cfgEase = "ease_in_out"; cfgTrans = "dissolve"
+                    cfgExprs = listOf("determined", "excited", "neutral", "happy")
+                }
+            }
+            ensureFromLib("BGM_PRESET_LIBRARY", bgmDict, cfgBgm)
+            ensureFromLib("AMBIENCE_PRESET_LIBRARY", ambDict, listOf(cfgAmb))
+            ensureFromLib("DAILY_SFX_LIBRARY", sfxDict, listOf(cfgSfx, "idea_ding", "boing_spring"))
+            ensureFromLib("EXPRESSION_PRESET_LIBRARY", exprDict, cfgExprs)
+
+            var prevCam = ""
+            for (i in 0 until n) {
+                val sh = shots.optJSONObject(i) ?: continue
+                val cam = sh.optJSONObject("camera") ?: JSONObject().also { sh.put("camera", it) }
+                val nextType = cfgShots.drop(i % cfgShots.size).firstOrNull { it != prevCam } ?: cfgShots.first { it != prevCam }
+                cam.put("shot_type", nextType)
+                cam.put("cam_feel", if (genre == "crime" && i % 2 == 1) "heartbeat_zoom" else cfgFeel)
+                cam.put("shake_mode", cam.optString("cam_feel"))
+                cam.put("zoom_ease", cfgEase)
+                cam.put("zoom0", 1.0)
+                cam.put("zoom1", if (nextType == "close_up") 1.15 else 1.08)
+                sh.put("grade", cfgGrades[i % cfgGrades.size])
+                sh.put("rim_color", cfgRim)
+                sh.put("rim_side", if (i % 2 == 0) "left" else "right")
+                sh.put("vignette", if (genre == "crime") 0.62 else if (genre == "comedy") 0.20 else 0.42)
+                sh.put("fx", JSONArray(cfgFx))
+                sh.put("bgm", cfgBgm[i % cfgBgm.size])
+                sh.put("bgm_volume", if (genre == "comedy") 0.55 else 0.72)
+                sh.put("ambience", cfgAmb)
+                sh.put("transition_in", if (i == 0) "fade_black" else if (genre == "comedy" && i % 2 == 1) "whip_right" else cfgTrans)
+                if (i == 0 || (genre == "comedy" && i % 2 == 1) || (genre == "mythology" && i == n - 1)) {
+                    sh.put("sfx_cues", JSONArray().put(JSONObject().put("at", 0.12).put("id", if (genre == "comedy" && i > 0) "idea_ding" else cfgSfx)))
+                }
+                prevCam = nextType
+            }
+        }
+        refreshAllThumbnails()
+        val lbl = "${humanizeId(genre)} Edit"
+        markLastHistoryLabel(lbl)
+        showToast("$lbl applied to $n shots", showUndo = true)
+    }
+
+    fun applyShotLookToAll() = copyShotLookScope(sameSceneOnly = false)
+    fun applyShotLookToSameScene() = copyShotLookScope(sameSceneOnly = true)
+
+    private fun copyShotLookScope(sameSceneOnly: Boolean) {
+        val src = curShot() ?: return
+        val srcScene = src.optString("scene")
+        val keys = listOf("grade", "vignette", "bloom", "rim_side", "rim_color", "fx_density", "wind", "fg_preset", "frame_overlay", "practical_light")
+        var count = 0
+        mutateProject(invalidateBg = true) { p ->
+            val arr = p.optJSONArray("shots") ?: return@mutateProject
+            for (i in 0 until arr.length()) {
+                val dst = arr.optJSONObject(i) ?: continue
+                if (sameSceneOnly && dst.optString("scene") != srcScene) continue
+                keys.forEach { k -> if (src.has(k)) dst.put(k, src.get(k)) }
+                src.optJSONArray("fx")?.let { dst.put("fx", JSONArray(it.toString())) }
+                count++
+            }
+        }
+        refreshAllThumbnails()
+        val scope = if (sameSceneOnly) "same-scene" else "all"
+        markLastHistoryLabel("Copy Look → $scope")
+        showToast("Copied look/FX to $count $scope shots", showUndo = true)
+    }
+
+    fun applyShotAudioToAll() {
+        val src = curShot() ?: return
+        val bgm = src.optString("bgm", "silence")
+        val bgmVol = src.optDouble("bgm_volume", 0.7)
+        val amb = src.optString("ambience")
+        var count = 0
+        mutateProject { p ->
+            val arr = p.optJSONArray("shots") ?: return@mutateProject
+            for (i in 0 until arr.length()) {
+                val dst = arr.optJSONObject(i) ?: continue
+                dst.put("bgm", bgm)
+                dst.put("bgm_volume", bgmVol)
+                if (amb.isNotBlank()) dst.put("ambience", amb)
+                count++
+            }
+        }
+        markLastHistoryLabel("Copy Audio → All")
+        showToast("Applied BGM & Ambience to $count shots", showUndo = true)
+    }
+
+    fun shiftSelectedPropLayer() {
+        val shot = curShot() ?: return
+        val arr = shot.optJSONArray("props") ?: return
+        if (selectedPropIdx !in 0 until arr.length()) return
+        val obj = arr.optJSONObject(selectedPropIdx) ?: return
+        val order = listOf("behind", "mid", "front")
+        val cur = obj.optString("z_layer", "behind").ifBlank { "behind" }
+        val next = order[(order.indexOf(cur) + 1) % order.size]
+        mutateProject { _ -> obj.put("z_layer", next) }
+        showToast("Prop layer: ${humanizeId(next)}")
+    }
+
+    fun flipSelectedProp() {
+        val shot = curShot() ?: return
+        val arr = shot.optJSONArray("props") ?: return
+        if (selectedPropIdx !in 0 until arr.length()) return
+        val obj = arr.optJSONObject(selectedPropIdx) ?: return
+        mutateProject { _ -> obj.put("flipX", !obj.optBoolean("flipX", false)) }
+    }
+
+    fun scaleSelectedProp(delta: Float) {
+        val shot = curShot() ?: return
+        val arr = shot.optJSONArray("props") ?: return
+        if (selectedPropIdx !in 0 until arr.length()) return
+        val obj = arr.optJSONObject(selectedPropIdx) ?: return
+        val next = (obj.optDouble("scale", 1.0).toFloat() + delta).coerceIn(0.3f, 2.8f)
+        mutateProject { _ -> obj.put("scale", next.toDouble()) }
+    }
+
+    fun previewActiveShotWithAudio() {
+        bgmOn = true
+        sfxOn = true
+        ttsOn = true
+        loopShot = true
+        val start = ProjectEngine.getShotStartTime(proj, activeShotIdx)
+        seekTo(start)
+        if (!isPlaying) startPlayback()
+        showToast("Previewing Shot ${activeShotIdx + 1} w/ Audio")
+    }
+
+    fun createProjectFromWizard(
+        title: String,
+        genre: String,
+        aspect: String,
+        inputMode: String,
+        rawScript: String,
+        rawJson: String,
+        templateKey: String,
+        autoEdit: Boolean,
+        fitTts: Boolean,
+        karaoke: Boolean
+    ) {
+        val cleanTitle = title.trim().ifBlank { "New KathaMotion Story" }
+        val defaultSceneId = curShot()?.optString("scene")?.takeIf { it.isNotBlank() }
+            ?: proj.optJSONObject("scenes")?.keys()?.let { if (it.hasNext()) it.next() else "" }.orEmpty()
+        val defaultGrade = when (genre) {
+            "horror" -> "midnight_thriller"
+            "drama" -> "warm_amber_intimate"
+            "comedy" -> "warm_storybook"
+            "crime" -> "noir"
+            "mythology" -> "golden_hour"
+            else -> "motion_comic_teal_amber"
+        }
+        when (inputMode) {
+            "json" -> {
+                if (rawJson.isBlank()) { showToast("Paste JSON first"); return }
+                jsonText = rawJson
+                val ok = applyJsonText(autoFix = true, appendMode = false)
+                if (!ok) return
+            }
+            "script" -> {
+                if (rawScript.isBlank()) { showToast("Paste at least 1 script line"); return }
+                runScriptToShots(rawScript, defaultSceneId, defaultGrade, replaceAll = true)
+            }
+            else -> {
+                val baseLines = when (templateKey) {
+                    "rainy_cafe_drama" -> """
+                        Narrator: बारिश की एक शांत शाम को वो दोनों फिर उसी कैफे में मिले।
+                        Meera: इतने साल हो गए... मुझे लगा तुम लौट कर नहीं आओगे।
+                        Aditya: मैंने हर शहर में तुम्हें ढूँढा, पर सुकून यहीं मिला।
+                        Narrator: और खिड़की के बाहर बारिश ने मानो पुराने ज़ख्म धो दिए।
+                    """.trimIndent()
+                    "chai_shop_comedy" -> """
+                        Narrator: सुबह-सुबह शर्मा जी की चाय दुकान पर बड़ा बवाल मच गया।
+                        Aditya: भैया, बिना चीनी की चाय बोली थी, ये तो शरबत है!
+                        Meera: अरे रुको, वो मेरा कप था, तुमने गलती से उठा लिया!
+                        Narrator: और उस दिन पूरे मोहल्ले ने हँसते-हँसते चाय पी।
+                    """.trimIndent()
+                    else -> """
+                        Narrator: रात के ठीक तीन बज रहे थे और पुरानी हवेली का दरवाज़ा अपने आप खुल गया।
+                        Aditya: कौन है वहाँ? बाहर आओ!
+                        Narrator: अंधेरे में अचानक किसी की ठंडी साँस उसकी गर्दन के पास महसूस हुई।
+                        Meera: भागो यहाँ से... पीछे मुड़कर बिल्कुल मत देखना!
+                        Narrator: और अगले ही पल खिड़की के शीशे में एक लाल आँखों वाला साया दिख गया।
+                    """.trimIndent()
+                }
+                val roomId = when (templateKey) {
+                    "rainy_cafe_drama" -> "rainy_cafe_window"
+                    "chai_shop_comedy" -> "cafe_table"
+                    else -> "haunted_mansion"
+                }
+                val targetScene = if (librariesData.optJSONObject("ROOM_TEMPLATES")?.has(roomId) == true) {
+                    loadRoomTemplate(roomId)
+                    curShot()?.optString("scene").orEmpty().ifBlank { defaultSceneId }
+                } else defaultSceneId
+                runScriptToShots(baseLines, targetScene, defaultGrade, replaceAll = true)
+            }
+        }
+        mutateProject(invalidateBg = true) { p ->
+            val meta = p.optJSONObject("meta") ?: JSONObject().also { p.put("meta", it) }
+            meta.put("title", cleanTitle)
+            meta.put("aspect", aspect)
+            val sub = meta.optJSONObject("subtitle") ?: JSONObject().also { meta.put("subtitle", it) }
+            sub.put("karaoke", karaoke)
+        }
+        if (autoEdit && genre != "custom") {
+            autoGenreEdit(genre)
+        }
+        if (fitTts) {
+            fitAllShotDurationsToTts()
+        }
+        activeModal = StudioModal.NONE
+        activeShotIdx = 0
+        playTime = 0f
+        refreshExportSlug()
+        refreshAllThumbnails()
+        markLastHistoryLabel("New Video Wizard")
+        showToast("Created \"$cleanTitle\"!", showUndo = true)
     }
 
     override fun onCleared() {

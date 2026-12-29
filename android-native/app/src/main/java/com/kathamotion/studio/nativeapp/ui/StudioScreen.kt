@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -218,16 +219,35 @@ fun StudioScreen(
             Surface(
                 shape = RoundedCornerShape(99.dp),
                 color = Color(0xFF1E293B),
-                border = BorderStroke(1.dp, KmColors.Accent2),
+                border = BorderStroke(1.dp, if (vm.toastShowUndo) KmColors.Accent else KmColors.Accent2),
                 shadowElevation = 8.dp
             ) {
-                Text(
-                    vm.toastMsg.orEmpty(),
-                    color = Color(0xFFF8FAFC),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        vm.toastMsg.orEmpty(),
+                        color = Color(0xFFF8FAFC),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2
+                    )
+                    if (vm.toastShowUndo && vm.historyCount > 0) {
+                        Text(
+                            "UNDO",
+                            color = KmColors.Bg,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(KmColors.Accent)
+                                .clickable { vm.undo() }
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -295,16 +315,19 @@ private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
                     Modifier
                         .clip(RoundedCornerShape(99.dp))
                         .background(if (sAct) KmColors.Accent else Color.Transparent)
-                        .clickable { vm.isSimpleMode = true }
+                        .clickable {
+                            vm.isSimpleMode = true
+                            if (vm.activeTab == InspectorTab.JSON) vm.activeTab = InspectorTab.SCENE
+                        }
                         .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) { Text("Simple", color = if (sAct) KmColors.Bg else KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+                ) { Text("Easy", color = if (sAct) KmColors.Bg else KmColors.Muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold) }
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(99.dp))
                         .background(if (!sAct) KmColors.Accent else Color.Transparent)
                         .clickable { vm.isSimpleMode = false }
                         .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) { Text("Pro", color = if (!sAct) KmColors.Bg else KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+                ) { Text("Pro", color = if (!sAct) KmColors.Bg else KmColors.Muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold) }
             }
         }
 
@@ -313,13 +336,19 @@ private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            KmButton("+ New", { vm.activeModal = StudioModal.NEW_WIZARD }, primary = true)
             KmButton("🔍 Search", { vm.activeModal = StudioModal.QUICK_SEARCH }, teal = true)
             KmButton("Projects", { vm.activeModal = StudioModal.PROJECTS })
             KmButton("Vault", { vm.activeModal = StudioModal.VAULT })
             KmButton("Storyboard", { vm.activeModal = StudioModal.STORYBOARD })
             KmButton("Script → Shots", { vm.activeModal = StudioModal.SCRIPT_GEN }, teal = true)
+            val undoBtnLbl = when {
+                vm.lastUndoLabel.isNotBlank() && vm.historyCount > 0 -> "Undo: ${vm.lastUndoLabel.take(12)}"
+                vm.historyCount > 0 -> "Undo ${vm.historyCount}"
+                else -> "Undo"
+            }
             KmButton(
-                if (vm.historyCount > 0) "Undo ${vm.historyCount}" else "Undo",
+                undoBtnLbl,
                 { if (!vm.undo()) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
             )
             KmButton(
@@ -430,6 +459,12 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                     .aspectRatio(if (isVert) 9f / 16f else 16f / 9f)
                     .clip(RoundedCornerShape(9.dp))
                     .border(1.dp, Color(0xFF26334D), RoundedCornerShape(9.dp))
+            )
+            CanvasFloatingQuickBar(
+                vm = vm,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp, start = 10.dp, end = 10.dp)
             )
         }
 
@@ -549,24 +584,31 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 KmButton(if (vm.isPlaying) "Pause" else "Play", { vm.togglePlay() }, primary = true)
-                KmButton("-1f", { vm.stepFrame(-1) })
-                KmButton("+1f", { vm.stepFrame(1) })
+                KmButton("▶ Shot", { vm.previewActiveShotWithAudio() }, teal = true)
+                if (!vm.isSimpleMode) {
+                    KmButton("-1f", { vm.stepFrame(-1) })
+                    KmButton("+1f", { vm.stepFrame(1) })
+                }
                 KmButton("Prev", { vm.prevShot() })
                 KmButton("Next", { vm.nextShot() })
                 KmButton("Loop", { vm.toggleLoopShot() }, active = vm.loopShot)
-                KmButton("Onion", { vm.showOnionSkin = !vm.showOnionSkin }, teal = vm.showOnionSkin)
-                KmButton("Safe", { vm.showSafeZones = !vm.showSafeZones }, active = vm.showSafeZones)
-                KmButton("Tracks", { vm.showMultiTrack = !vm.showMultiTrack }, teal = vm.showMultiTrack)
+                if (!vm.isSimpleMode) {
+                    KmButton("Onion", { vm.showOnionSkin = !vm.showOnionSkin }, teal = vm.showOnionSkin)
+                    KmButton("Safe", { vm.showSafeZones = !vm.showSafeZones }, active = vm.showSafeZones)
+                    KmButton("Tracks", { vm.showMultiTrack = !vm.showMultiTrack }, teal = vm.showMultiTrack)
+                }
                 KmButton("-0.5s", { vm.nudgeShotDuration(-0.5f) })
                 KmButton("+0.5s", { vm.nudgeShotDuration(0.5f) })
                 KmButton("BGM", { vm.bgmOn = !vm.bgmOn; vm.syncAudioSettings() }, active = vm.bgmOn)
                 KmButton("SFX", { vm.sfxOn = !vm.sfxOn; vm.syncAudioSettings() }, active = vm.sfxOn)
                 KmButton("TTS", { vm.ttsOn = !vm.ttsOn; vm.syncAudioSettings() }, active = vm.ttsOn)
                 KmButton("Sub", { vm.showCaptions = !vm.showCaptions }, active = vm.showCaptions)
-                KmButton("Guides", { vm.showGuides = !vm.showGuides }, active = vm.showGuides)
-                KmButton("Pose", { vm.poseMode = !vm.poseMode; if (vm.poseMode) vm.fxDrawMode = false }, teal = vm.poseMode)
-                KmButton("FX Draw", { vm.fxDrawMode = !vm.fxDrawMode; if (vm.fxDrawMode) vm.poseMode = false }, active = vm.fxDrawMode)
-                KmButton("Proxy", { vm.proxyPreview = !vm.proxyPreview }, active = vm.proxyPreview)
+                if (!vm.isSimpleMode) {
+                    KmButton("Guides", { vm.showGuides = !vm.showGuides }, active = vm.showGuides)
+                    KmButton("Pose", { vm.poseMode = !vm.poseMode; if (vm.poseMode) vm.fxDrawMode = false }, teal = vm.poseMode)
+                    KmButton("FX Draw", { vm.fxDrawMode = !vm.fxDrawMode; if (vm.fxDrawMode) vm.poseMode = false }, active = vm.fxDrawMode)
+                    KmButton("Proxy", { vm.proxyPreview = !vm.proxyPreview }, active = vm.proxyPreview)
+                }
                 KmButton("Full", { vm.isFullscreen = true })
             }
             if (vm.poseMode) PoseModeBar(vm)
@@ -673,7 +715,10 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                     val hitPropIdx = if (activePoseHandle == null && !draggingEnd && !draggingCurve && vm.stageTool == "select") {
                         vm.renderer.hitTestPropAtPoint(vm.proj, vm.activeShotIdx, downNx, downNy, cw, chH, ptAtDown)
                     } else -1
-                    if (hitPropIdx >= 0) vm.selectedPropIdx = hitPropIdx
+                    if (hitPropIdx >= 0) {
+                        vm.selectedPropIdx = hitPropIdx
+                        vm.canvasSelectionMode = "prop"
+                    }
 
                     vm.isDraggingWalkArrow = draggingEnd
 
@@ -801,14 +846,27 @@ private fun InspectorPane(
             .background(KmColors.Panel)
             .border(0.5.dp, KmColors.Border)
     ) {
+        val visibleTabs = if (vm.isSimpleMode) {
+            InspectorTab.entries.filter { it != InspectorTab.JSON }
+        } else {
+            InspectorTab.entries
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(KmColors.PanelDark)
                 .border(0.5.dp, KmColors.Border)
         ) {
-            InspectorTab.entries.forEach { tab ->
+            visibleTabs.forEach { tab ->
                 val active = vm.activeTab == tab
+                val displayLbl = if (vm.isSimpleMode) when (tab) {
+                    InspectorTab.SCENE -> "Look"
+                    InspectorTab.RIG -> "Cast"
+                    InspectorTab.ANIM -> "Anim"
+                    InspectorTab.AUDIO -> "Voice"
+                    InspectorTab.EXPORT -> "Export"
+                    else -> tab.label
+                } else tab.label
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -817,14 +875,14 @@ private fun InspectorPane(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        tab.label,
+                        displayLbl,
                         color = if (active) KmColors.Accent else KmColors.Muted,
-                        fontSize = 9.5.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp),
+                        modifier = Modifier.padding(vertical = 9.dp, horizontal = 2.dp),
                         maxLines = 1
                     )
-                    Box(Modifier.fillMaxWidth().height(2.dp).background(if (active) KmColors.Accent else Color.Transparent))
+                    Box(Modifier.fillMaxWidth().height(2.5.dp).background(if (active) KmColors.Accent else Color.Transparent))
                 }
             }
         }
@@ -878,8 +936,9 @@ private fun TimelineBar(vm: StudioViewModel) {
                 KmButton("Del", { vm.deleteCurrentShot() }, danger = true)
             }
         }
+        val tlHaptics = LocalHapticFeedback.current
         LazyRow(
-            modifier = Modifier.fillMaxWidth().height(90.dp).padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().height(92.dp).padding(horizontal = 10.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -894,21 +953,48 @@ private fun TimelineBar(vm: StudioViewModel) {
                     (0 until c.length()).sumOf { c.optJSONObject(it)?.optJSONArray("beats")?.length() ?: 0 }
                 } ?: 0)
                 val sfxCnt = sh.optJSONArray("sfx_cues")?.length() ?: 0
+                var dragAccumX by remember(sid) { mutableStateOf(0f) }
+                var isReordering by remember(sid) { mutableStateOf(false) }
 
                 Column(
                     modifier = Modifier
-                        .width(148.dp)
-                        .height(80.dp)
+                        .width(150.dp)
+                        .height(82.dp)
                         .clip(RoundedCornerShape(7.dp))
-                        .background(if (active) Color(0xFF1E283C) else KmColors.Panel2)
-                        .border(2.dp, if (active) KmColors.Accent else KmColors.Border, RoundedCornerShape(7.dp))
+                        .background(if (isReordering) Color(0xFF283548) else if (active) Color(0xFF1E283C) else KmColors.Panel2)
+                        .border(if (isReordering) 2.5.dp else 2.dp, if (isReordering) KmColors.Accent2 else if (active) KmColors.Accent else KmColors.Border, RoundedCornerShape(7.dp))
                         .clickable { vm.jumpToShot(idx) }
+                        .pointerInput(sid, idx, shotList.size) {
+                            val stepPx = 110f * density
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    isReordering = true
+                                    dragAccumX = 0f
+                                    tlHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    vm.jumpToShot(idx)
+                                },
+                                onDragEnd = { isReordering = false; dragAccumX = 0f },
+                                onDragCancel = { isReordering = false; dragAccumX = 0f },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    dragAccumX += dragAmount.x
+                                    val cur = vm.activeShotIdx
+                                    if (dragAccumX > stepPx && cur < shotList.lastIndex) {
+                                        vm.moveShot(cur, cur + 1)
+                                        dragAccumX -= stepPx
+                                    } else if (dragAccumX < -stepPx && cur > 0) {
+                                        vm.moveShot(cur, cur - 1)
+                                        dragAccumX += stepPx
+                                    }
+                                }
+                            )
+                        }
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("SHOT ${idx + 1}$micBadge${if (beats > 0) " ◆$beats" else ""}${if (sfxCnt > 0) " ♪$sfxCnt" else ""}", color = if (active) Color(0xFFFDE68A) else KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
-                        Text(String.format(Locale.US, "%.1fs", dur), color = KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                        Text("SHOT ${idx + 1}$micBadge${if (beats > 0) " ◆$beats" else ""}${if (sfxCnt > 0) " ♪$sfxCnt" else ""}", color = if (active) Color(0xFFFDE68A) else KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(String.format(Locale.US, "%.1fs", dur), color = KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                     if (thumb != null) {
                         Image(
@@ -921,9 +1007,9 @@ private fun TimelineBar(vm: StudioViewModel) {
                         Box(
                             Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF05070C)),
                             contentAlignment = Alignment.Center
-                        ) { Text("No preview", color = Color(0xFF475569), fontSize = 8.sp) }
+                        ) { Text("No preview", color = Color(0xFF475569), fontSize = 8.5.sp) }
                     }
-                    Text("${sh.optString("scene")} • $camType", color = KmColors.Text, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${humanizeId(sh.optString("scene"))} • ${humanizeId(camType)}", color = KmColors.Text, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

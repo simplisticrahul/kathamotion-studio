@@ -95,7 +95,7 @@ fun InspectorCard(
     }
 }
 
-private val ALL_HAIR_STYLES = listOf(
+internal val ALL_HAIR_STYLES = listOf(
     "pompadour", "short_swept", "sleek_straight", "long_flowing", "long_wavy_layers",
     "long_bangs", "half_up_waves", "french_bob", "wavy_bob", "curly_bob",
     "high_ponytail", "side_braid", "twin_braids", "bun", "man_bun",
@@ -103,7 +103,7 @@ private val ALL_HAIR_STYLES = listOf(
     "flat_top", "old_man_fringe", "hooded", "bald"
 )
 
-private val ALL_OUTFITS = listOf(
+internal val ALL_OUTFITS = listOf(
     "shirt", "polo_tee", "tank_top", "hoodie", "jacket", "bomber_jacket",
     "blazer_casual", "business_suit", "trench_coat", "doctor_coat",
     "saree", "salwar_suit", "lehenga", "kurta", "dhoti_kurta", "sherwani", "nehru_jacket",
@@ -119,32 +119,63 @@ fun KmDropdown(
     modifier: Modifier = Modifier
 ) {
     var open by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
+    val showSearch = options.size >= 10
+    val filtered = remember(options, search, showSearch) {
+        val q = search.trim().lowercase(Locale.US)
+        if (!showSearch || q.isEmpty()) options
+        else options.filter { it.lowercase(Locale.US).contains(q) || humanizeId(it).lowercase(Locale.US).contains(q) }
+    }
     Column(modifier = modifier) {
         if (label.isNotEmpty()) Text(label, color = KmColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         Box {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { open = true },
+                    .clickable { search = ""; open = true },
                 color = KmColors.InputBg,
                 shape = RoundedCornerShape(6.dp),
                 border = BorderStroke(1.dp, KmColors.Border)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(selected.ifBlank { "(None)" }, color = KmColors.Text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Text("▾", color = KmColors.Muted, fontSize = 10.sp)
+                    Text(humanizeId(selected), color = KmColors.Text, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text("▾", color = KmColors.Muted, fontSize = 10.5.sp)
                 }
             }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.background(KmColors.Panel).heightIn(max = 320.dp)) {
-                options.forEach { opt ->
+            DropdownMenu(
+                expanded = open,
+                onDismissRequest = { open = false; search = "" },
+                modifier = Modifier.background(KmColors.Panel).heightIn(max = 360.dp)
+            ) {
+                if (showSearch) {
+                    Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        KmTextField("Search $label…", search, { search = it })
+                    }
+                }
+                if (filtered.isEmpty()) {
                     DropdownMenuItem(
-                        text = { Text(opt.ifBlank { "(None)" }, color = KmColors.Text, fontSize = 11.sp) },
-                        onClick = { onSelect(opt); open = false }
+                        text = { Text("No matches", color = KmColors.Muted, fontSize = 11.sp) },
+                        onClick = { }
                     )
+                } else {
+                    filtered.forEach { opt ->
+                        val isSel = opt == selected
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    humanizeId(opt),
+                                    color = if (isSel) Color(0xFFFDE68A) else KmColors.Text,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            onClick = { onSelect(opt); open = false; search = "" }
+                        )
+                    }
                 }
             }
         }
@@ -313,6 +344,14 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
                 KmButton("Horror Edit", { vm.autoHorrorEdit() }, danger = true, modifier = Modifier.weight(1f))
                 KmButton("Speakers", { vm.autoCutToSpeakers() }, modifier = Modifier.weight(1f))
             }
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                KmButton("Drama", { vm.autoGenreEdit("drama") })
+                KmButton("Comedy", { vm.autoGenreEdit("comedy") })
+                KmButton("Crime", { vm.autoGenreEdit("crime") })
+                KmButton("Myth", { vm.autoGenreEdit("mythology") })
+                KmButton("Fit TTS", { vm.fitShotDurationToTts(vm.activeShotIdx) }, teal = true)
+                KmButton("▶ Shot", { vm.previewActiveShotWithAudio() }, active = true)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 KmDropdown("Scene", sceneKeys, shot.optString("scene"), { vm.mutateProject(true) { _ -> shot.put("scene", it) } }, Modifier.weight(1f))
                 KmDropdown("Palette", palKeys, shot.optString("palette"), { vm.mutateProject(true) { _ -> shot.put("palette", it) } }, Modifier.weight(1f))
@@ -382,10 +421,10 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
         }
 
         InspectorCard("Cinema Looks & Weather Presets") {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {
                 KmDropdown("Cinema Look (7)", lookKeys, selectedLook, { selectedLook = it }, Modifier.weight(1f))
-                KmButton("Shot", { vm.applyCinemaLook(selectedLook, "shot") }, teal = true)
-                KmButton("Scene", { vm.applyCinemaLook(selectedLook, "scene") })
+                KmButton("Grid", { vm.activeVisualPicker = "look" }, teal = true)
+                KmButton("Shot", { vm.applyCinemaLook(selectedLook, "shot") })
                 KmButton("All", { vm.applyCinemaLook(selectedLook, "all") }, primary = true)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
@@ -395,32 +434,40 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
         }
 
         InspectorCard("Rooms (37), Props (62) & Scene Layers", initialExpanded = false) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {
                 KmDropdown("Room Template", roomKeys, selectedRoom, { selectedRoom = it }, Modifier.weight(1f))
-                KmButton("Load Room", { if (selectedRoom.isNotBlank()) vm.loadRoomTemplate(selectedRoom) }, primary = true)
+                KmButton("Grid", { vm.activeVisualPicker = "room" }, teal = true)
+                KmButton("Load", { if (selectedRoom.isNotBlank()) vm.loadRoomTemplate(selectedRoom) }, primary = true)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
                 KmDropdown("Quick Prop", propKeys, selectedProp, { selectedProp = it }, Modifier.weight(1f))
                 KmButton("+ Prop", { if (selectedProp.isNotBlank()) vm.insertQuickProp(selectedProp) }, teal = true)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
-                KmTextField("New Scene Name", newSceneName, { newSceneName = it }, modifier = Modifier.weight(1f))
-                KmButton("+ Scene", { vm.addNewScene(newSceneName); newSceneName = "" })
-            }
-            val bgArr = scene?.optJSONArray("bg")
-            if (bgArr != null && bgArr.length() > 0) {
-                Text("Scene Layers (${bgArr.length()})", color = KmColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                for (i in 0 until minOf(bgArr.length(), 15)) {
-                    val el = bgArr.optJSONObject(i) ?: continue
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("${i + 1}. ${el.optString("type")} ${el.optString("fill")}", color = KmColors.Text, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                        KmButton("×", { vm.deleteSceneLayer(i) }, danger = true)
+            if (!vm.isSimpleMode) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                    KmTextField("New Scene Name", newSceneName, { newSceneName = it }, modifier = Modifier.weight(1f))
+                    KmButton("+ Scene", { vm.addNewScene(newSceneName); newSceneName = "" })
+                }
+                val bgArr = scene?.optJSONArray("bg")
+                if (bgArr != null && bgArr.length() > 0) {
+                    Text("Scene Layers (${bgArr.length()})", color = KmColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    for (i in 0 until minOf(bgArr.length(), 15)) {
+                        val el = bgArr.optJSONObject(i) ?: continue
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${i + 1}. ${el.optString("type")} ${el.optString("fill")}", color = KmColors.Text, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                            KmButton("×", { vm.deleteSceneLayer(i) }, danger = true)
+                        }
                     }
                 }
             }
         }
 
-        InspectorCard("Atmosphere, Lighting & FX") {
+        InspectorCard("Atmosphere, Lighting & FX", trailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                KmButton("→ Scene", { vm.applyShotLookToSameScene() })
+                KmButton("→ All", { vm.applyShotLookToAll() }, teal = true)
+            }
+        }) {
             KmDropdown(
                 "Color Grade",
                 listOf("", "motion_comic_teal_amber", "warm_storybook", "warm_amber_intimate", "midnight_thriller", "sterile_cold", "golden_hour", "flashback_sepia", "noir"),
@@ -431,26 +478,28 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
                 KmDropdown("Rim Side", listOf("right", "left", "both", "none"), shot.optString("rim_side", "right"), { vm.mutateProject { _ -> shot.put("rim_side", it) } }, Modifier.weight(1f))
                 KmDropdown("Light Event", listOf("", "lightning_flash", "headlight_sweep", "flicker_cut", "sun_flare_swell", "cold_mist_burst"), shot.optString("light_event"), { vm.mutateProject { _ -> shot.put("light_event", it) } }, Modifier.weight(1f))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                KmDropdown("Practical Light", listOf("", "spotlight", "fire_flicker", "tv_glow", "police_flash"), shot.optString("practical_light"), { vm.mutateProject { _ -> shot.put("practical_light", it) } }, Modifier.weight(1f))
-                KmDropdown("World Extras", listOf("", "passing_cars", "flying_birds", "stray_dog", "crowd_walkers", "drifting_clouds"), shot.optString("world_extras"), { vm.mutateProject { _ -> shot.put("world_extras", it) } }, Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                KmDropdown("FG Preset", listOf("", "indoor_table", "tree_branches", "curtain_frame", "city_railing", "crowd_shoulders", "desk_monitor"), shot.optString("fg_preset"), { vm.mutateProject { _ -> shot.put("fg_preset", it) } }, Modifier.weight(1f))
-                KmDropdown("Beat FX", listOf("", "shock_cutin", "romantic_bokeh", "memory_dream", "tension_pulse"), shot.optString("beat_fx"), { vm.mutateProject { _ -> shot.put("beat_fx", it) } }, Modifier.weight(1f))
-            }
-            KmDropdown("Frame Overlay", listOf("", "car_windshield", "car_backseat_pov", "side_mirror", "first_person_walk", "doorway_peek", "window_frame", "phone_screen"), shot.optString("frame_overlay"), { vm.mutateProject { _ -> shot.put("frame_overlay", it) } })
-            KmSlider("Vignette", shot.optDouble("vignette", 0.36).toFloat(), 0f..0.85f, String.format(Locale.US, "%.2f", shot.optDouble("vignette", 0.36))) {
-                vm.mutateProject { _ -> shot.put("vignette", it.toDouble()) }
-            }
-            KmSlider("Bloom", shot.optDouble("bloom", 0.0).toFloat(), 0f..1f, String.format(Locale.US, "%.2f", shot.optDouble("bloom", 0.0))) {
-                vm.mutateProject { _ -> shot.put("bloom", it.toDouble()) }
-            }
-            KmSlider("FX Density", shot.optDouble("fx_density", 1.0).toFloat(), 0.3f..2.5f, String.format(Locale.US, "%.1fx", shot.optDouble("fx_density", 1.0))) {
-                vm.mutateProject { _ -> shot.put("fx_density", it.toDouble()) }
-            }
-            KmSlider("Wind", shot.optDouble("wind", 0.6).toFloat(), 0f..2.5f, String.format(Locale.US, "%.1f", shot.optDouble("wind", 0.6))) {
-                vm.mutateProject { _ -> shot.put("wind", it.toDouble()) }
+            if (!vm.isSimpleMode) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    KmDropdown("Practical Light", listOf("", "spotlight", "fire_flicker", "tv_glow", "police_flash"), shot.optString("practical_light"), { vm.mutateProject { _ -> shot.put("practical_light", it) } }, Modifier.weight(1f))
+                    KmDropdown("World Extras", listOf("", "passing_cars", "flying_birds", "stray_dog", "crowd_walkers", "drifting_clouds"), shot.optString("world_extras"), { vm.mutateProject { _ -> shot.put("world_extras", it) } }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    KmDropdown("FG Preset", listOf("", "indoor_table", "tree_branches", "curtain_frame", "city_railing", "crowd_shoulders", "desk_monitor"), shot.optString("fg_preset"), { vm.mutateProject { _ -> shot.put("fg_preset", it) } }, Modifier.weight(1f))
+                    KmDropdown("Beat FX", listOf("", "shock_cutin", "romantic_bokeh", "memory_dream", "tension_pulse"), shot.optString("beat_fx"), { vm.mutateProject { _ -> shot.put("beat_fx", it) } }, Modifier.weight(1f))
+                }
+                KmDropdown("Frame Overlay", listOf("", "car_windshield", "car_backseat_pov", "side_mirror", "first_person_walk", "doorway_peek", "window_frame", "phone_screen"), shot.optString("frame_overlay"), { vm.mutateProject { _ -> shot.put("frame_overlay", it) } })
+                KmSlider("Vignette", shot.optDouble("vignette", 0.36).toFloat(), 0f..0.85f, String.format(Locale.US, "%.2f", shot.optDouble("vignette", 0.36))) {
+                    vm.mutateProject { _ -> shot.put("vignette", it.toDouble()) }
+                }
+                KmSlider("Bloom", shot.optDouble("bloom", 0.0).toFloat(), 0f..1f, String.format(Locale.US, "%.2f", shot.optDouble("bloom", 0.0))) {
+                    vm.mutateProject { _ -> shot.put("bloom", it.toDouble()) }
+                }
+                KmSlider("FX Density", shot.optDouble("fx_density", 1.0).toFloat(), 0.3f..2.5f, String.format(Locale.US, "%.1fx", shot.optDouble("fx_density", 1.0))) {
+                    vm.mutateProject { _ -> shot.put("fx_density", it.toDouble()) }
+                }
+                KmSlider("Wind", shot.optDouble("wind", 0.6).toFloat(), 0f..2.5f, String.format(Locale.US, "%.1f", shot.optDouble("wind", 0.6))) {
+                    vm.mutateProject { _ -> shot.put("wind", it.toDouble()) }
+                }
             }
             val fxList = listOf("letterbox", "rain", "fog", "heat_haze", "dust_motes", "sunbeams", "fireflies", "petals", "snow", "film_grain", "speed_lines", "lens_flare", "wet_reflections", "lightning")
             val activeFx = mutableSetOf<String>()
@@ -669,6 +718,7 @@ fun RigInspectorTab(vm: StudioViewModel) {
                         if (vm.proj.optJSONObject("expressions")?.has(ex) == true) vm.mutateProject { _ -> inst.put("expression", ex) }
                         else vm.applyExpressionPreset(ex)
                     }, Modifier.weight(1f))
+                    KmButton("Grid", { vm.activeVisualPicker = "expression" }, teal = true)
                     KmDropdown("Motion", motionKeys, inst.optString("motion"), { vm.mutateProject { _ -> inst.put("motion", it) } }, Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -836,6 +886,10 @@ fun RigInspectorTab(vm: StudioViewModel) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         KmDropdown("Hair Style", ALL_HAIR_STYLES, hairSelected, { vm.setActorHairStyle(actorKey, it) }, Modifier.weight(1f))
                         KmDropdown("Outfit", ALL_OUTFITS, outfitSelected, { vm.setActorOutfit(actorKey, it) }, Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        KmButton("Hair Grid (24)", { vm.activeVisualPicker = "hair" }, teal = true, modifier = Modifier.weight(1f))
+                        KmButton("Outfit Grid (24)", { vm.activeVisualPicker = "outfit" }, teal = true, modifier = Modifier.weight(1f))
                     }
                     if (hasCustomHair || hasCustomOutfit || curShotOutfitOverride.isNotBlank()) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1063,7 +1117,7 @@ fun RigInspectorTab(vm: StudioViewModel) {
                     )
                 }
 
-                InspectorCard("Body Morph Sliders", initialExpanded = false, trailing = {
+                if (!vm.isSimpleMode) InspectorCard("Body Morph Sliders", initialExpanded = false, trailing = {
                     KmButton("Reset", { vm.resetMorph() })
                 }) {
                     listOf("height", "body_w", "shoulders", "waist", "limbs", "head_size").forEach { mk ->
@@ -1134,16 +1188,17 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
     ) {
         InspectorCard("Shot Audio & Preset Libraries") {
             KmDropdown("Shot BGM", bgmKeys, shot.optString("bgm", "silence"), { vm.mutateProject { _ -> shot.put("bgm", it) } })
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                KmButton("Apply BGM → All", { vm.applyBgmToAll() }, modifier = Modifier.weight(1f))
-                KmButton("Silence Beat", { vm.mutateProject { _ -> shot.put("bgm", "silence") } }, modifier = Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                KmButton("BGM → All", { vm.applyBgmToAll() }, modifier = Modifier.weight(1f))
+                KmButton("Audio → All", { vm.applyShotAudioToAll() }, teal = true, modifier = Modifier.weight(1f))
+                KmButton("Silence", { vm.mutateProject { _ -> shot.put("bgm", "silence") } })
             }
             KmDropdown("Apply BGM Preset (25)", bgmPresets, "", { if (it.isNotBlank()) vm.applyBgmPreset(it) })
             KmDropdown("Apply Ambience (16)", ambPresets, "", { if (it.isNotBlank()) vm.applyAmbPreset(it) })
             KmDropdown("Add & Test SFX (44)", sfxPresets, "", { if (it.isNotBlank()) vm.addSfxCueToShot(it) })
         }
 
-        InspectorCard("4-Channel Mixer & VU") {
+        if (!vm.isSimpleMode) InspectorCard("4-Channel Mixer & VU") {
             LinearProgressIndicator(
                 progress = { vm.vuLevel.coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)),
@@ -1378,6 +1433,14 @@ fun JsonInspectorTab(vm: StudioViewModel, onPickJsonFile: () -> Unit) {
                 KmButton("Master", { vm.activeModal = StudioModal.PROMPT_BUILDER }, teal = true)
             }
         }) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                KmButton("Horror AI Editor", {
+                    vm.copyToClipboard(stepPrompts?.optString("p_horror").orEmpty(), "Copied Horror Editor Prompt!")
+                }, danger = true)
+                KmButton("Blueprint V6", {
+                    vm.copyToClipboard(stepPrompts?.optString("p_blueprint").orEmpty(), "Copied V6 Blueprint Prompt!")
+                }, teal = true)
+            }
             steps.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     row.forEach { (k, lbl) ->
@@ -1448,12 +1511,34 @@ fun ExportInspectorTab(vm: StudioViewModel, onPickWatermark: () -> Unit) {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(9.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        val durSec = vm.totalDuration().coerceAtLeast(1f)
+        val estMb = ((vm.exportBitrateMbps.toFloat() * durSec) / 8f * 1.1f).coerceAtLeast(0.4f)
+        val estSec = (durSec * (if (vm.exportRes >= 1080) 1.8f else 0.9f) * (vm.exportFps / 24f)).toInt().coerceAtLeast(3)
         InspectorCard("1-Click Quality Presets") {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                KmButton("Draft 720p", { vm.setExportPreset(720, 30, 5, "Fast Draft 720p") }, active = vm.exportRes == 720 && vm.exportFps == 30, modifier = Modifier.weight(1f))
-                KmButton("YT 1080p", { vm.setExportPreset(1080, 30, 12, "YouTube 1080p") }, active = vm.exportRes == 1080 && vm.exportFps == 30 && vm.proj.optJSONObject("meta")?.optString("aspect") != "9:16", modifier = Modifier.weight(1f))
-                KmButton("Shorts 9:16", { vm.applyShorts916Preset() }, active = vm.proj.optJSONObject("meta")?.optString("aspect") == "9:16" && vm.exportRes == 1080, modifier = Modifier.weight(1f))
-                KmButton("60fps", { vm.setExportPreset(1080, 60, 18, "Silky 60fps Cinema") }, active = vm.exportFps == 60, modifier = Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                KmButton("YouTube 16:9 HD", {
+                    vm.mutateProject(true) { p ->
+                        val m = p.optJSONObject("meta") ?: JSONObject().also { p.put("meta", it) }
+                        m.put("aspect", "16:9")
+                    }
+                    vm.setExportPreset(1080, 30, 12, "YouTube 1080p HD")
+                }, active = vm.exportRes == 1080 && vm.exportFps == 30 && vm.proj.optJSONObject("meta")?.optString("aspect") != "9:16", modifier = Modifier.weight(1f))
+                KmButton("Reels / Shorts 9:16", { vm.applyShorts916Preset() }, active = vm.proj.optJSONObject("meta")?.optString("aspect") == "9:16" && vm.exportRes == 1080, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                KmButton("Fast Draft 720p", { vm.setExportPreset(720, 24, 5, "Fast Draft 720p") }, active = vm.exportRes == 720 && vm.exportFps == 24, modifier = Modifier.weight(1f))
+                if (!vm.isSimpleMode) {
+                    KmButton("Silky 60fps", { vm.setExportPreset(1080, 60, 18, "Silky 60fps Cinema") }, active = vm.exportFps == 60, modifier = Modifier.weight(1f))
+                }
+            }
+            Surface(color = KmColors.InputBg, shape = RoundedCornerShape(7.dp), border = BorderStroke(1.dp, KmColors.Border)) {
+                Text(
+                    String.format(Locale.US, "Video: %.1fs  •  Est. Size: ~%.1f MB  •  Est. Render: ~%ds  (%dp @ %dfps)", durSec, estMb, estSec, vm.exportRes, vm.exportFps),
+                    color = Color(0xFFFDE68A),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
+                )
             }
         }
 
@@ -1463,10 +1548,12 @@ fun ExportInspectorTab(vm: StudioViewModel, onPickWatermark: () -> Unit) {
             }
         }) {
             KmTextField("File Name", vm.exportFileName, { vm.exportFileName = it })
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                KmDropdown("Resolution", listOf("480p", "720p", "1080p"), "${vm.exportRes}p", { vm.exportRes = it.removeSuffix("p").toIntOrNull() ?: 720 }, Modifier.weight(1f))
-                KmDropdown("FPS", listOf("24", "30", "60"), "${vm.exportFps}", { vm.exportFps = it.toIntOrNull() ?: 30 }, Modifier.weight(1f))
-                KmDropdown("Bitrate", listOf("5 Mbps", "8 Mbps", "12 Mbps", "18 Mbps"), "${vm.exportBitrateMbps} Mbps", { vm.exportBitrateMbps = it.substringBefore(" ").toIntOrNull() ?: 8 }, Modifier.weight(1f))
+            if (!vm.isSimpleMode) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    KmDropdown("Resolution", listOf("480p", "720p", "1080p"), "${vm.exportRes}p", { vm.exportRes = it.removeSuffix("p").toIntOrNull() ?: 720 }, Modifier.weight(1f))
+                    KmDropdown("FPS", listOf("24", "30", "60"), "${vm.exportFps}", { vm.exportFps = it.toIntOrNull() ?: 30 }, Modifier.weight(1f))
+                    KmDropdown("Bitrate", listOf("5 Mbps", "8 Mbps", "12 Mbps", "18 Mbps"), "${vm.exportBitrateMbps} Mbps", { vm.exportBitrateMbps = it.substringBefore(" ").toIntOrNull() ?: 8 }, Modifier.weight(1f))
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Bake Audio (BGM + SFX + TTS / Mic)", color = KmColors.Text, fontSize = 10.5.sp)
@@ -1516,7 +1603,7 @@ fun ExportInspectorTab(vm: StudioViewModel, onPickWatermark: () -> Unit) {
             }
         }
 
-        InspectorCard("Pro Formats, Green Screen & .kmproj") {
+        if (!vm.isSimpleMode) InspectorCard("Pro Formats, Green Screen & .kmproj") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Chroma Green Screen (#00B140)", color = KmColors.Text, fontSize = 10.5.sp)
                 Switch(checked = vm.greenScreenExport, onCheckedChange = { vm.greenScreenExport = it }, colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF00B140)))

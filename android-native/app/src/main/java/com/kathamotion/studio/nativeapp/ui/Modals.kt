@@ -56,6 +56,10 @@ fun StudioModals(vm: StudioViewModel) {
         StudioModal.PROMPT_BUILDER -> PromptBuilderModal(vm)
         StudioModal.SHORTCUTS -> HelpModal(vm)
         StudioModal.QUICK_SEARCH -> QuickSearchModal(vm)
+        StudioModal.NEW_WIZARD -> NewVideoWizardModal(vm)
+    }
+    if (vm.activeVisualPicker != null) {
+        VisualPickerModal(vm)
     }
 }
 
