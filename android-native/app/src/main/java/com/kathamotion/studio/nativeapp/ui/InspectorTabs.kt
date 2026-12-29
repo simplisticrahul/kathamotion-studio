@@ -349,7 +349,8 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
                 KmButton("Comedy", { vm.autoGenreEdit("comedy") })
                 KmButton("Crime", { vm.autoGenreEdit("crime") })
                 KmButton("Myth", { vm.autoGenreEdit("mythology") })
-                KmButton("Fit TTS", { vm.fitShotDurationToTts(vm.activeShotIdx) }, teal = true)
+                KmButton(if (vm.isFittingTts) "⏳ WAV…" else "Fit All WAV", { vm.fitAllShotDurationsToTts() }, primary = true)
+                KmButton("Fit Shot", { vm.fitShotDurationToTts(vm.activeShotIdx) }, teal = true)
                 KmButton("▶ Shot", { vm.previewActiveShotWithAudio() }, active = true)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1382,10 +1383,28 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
                 KmButton("Stop", { vm.audio.stopTts() })
                 KmButton("⚙ System", { vm.openTtsSettings() })
             }
-            // 7. Auto Fit Shot Duration to spoken TTS length
+            // 7. 1-Click Generate & Fit All TTS WAVs onto timeline + Downloads/KathaMotion/
+            KmButton(
+                if (vm.isFittingTts) vm.ttsGenProgress.ifBlank { "Generating TTS WAV…" } else "Generate & Fit All TTS (WAV)",
+                { vm.fitAllShotDurationsToTts() },
+                primary = true,
+                modifier = Modifier.fillMaxWidth()
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                KmButton(if (vm.isFittingTts) "Measuring…" else "Fit Shot to TTS", { vm.fitShotDurationToTts(vm.activeShotIdx) }, modifier = Modifier.weight(1f))
-                KmButton("Fit All Shots", { vm.fitAllShotDurationsToTts() }, modifier = Modifier.weight(1f))
+                KmButton(if (vm.isFittingTts) "Working…" else "Fit This Shot", { vm.fitShotDurationToTts(vm.activeShotIdx) }, teal = true, modifier = Modifier.weight(1f))
+                if (vm.ttsWavCount > 0) {
+                    KmButton("Clear WAVs (${vm.ttsWavCount})", { vm.clearGeneratedTtsWavs() }, danger = true)
+                }
+            }
+            if (vm.ttsWavCount > 0 || vm.lastMasterTtsWavPath != null) {
+                Surface(color = KmColors.InputBg, shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, KmColors.Ok)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("🔊 ${vm.ttsWavCount} shot WAV(s) attached to timeline (used in preview & MP4 export)", color = Color(0xFF86EFAC), fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                        vm.lastMasterTtsWavPath?.let { mp ->
+                            Text("Master WAV: $mp", color = KmColors.Muted, fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             }
         }
 

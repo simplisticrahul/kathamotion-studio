@@ -5,9 +5,11 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -46,6 +48,7 @@ object OfflineAudioMixer {
             val wave = String(bytes, 8, 4)
             if (riff != "RIFF" || wave != "WAVE") return null
 
+            var audioFormat = 1 // 1 = PCM, 3 = IEEE float
             var channels = 1
             var srcRate = targetRate
             var bitsPerSample = 16
@@ -54,54 +57,137 @@ object OfflineAudioMixer {
             var pos = 12
             while (pos + 8 <= bytes.size) {
                 val chunkId = String(bytes, pos, 4)
-                val chunkSize = bb.getInt(pos + 4)
-                if (chunkSize < 0) break
+                val rawChunkSize = bb.getInt(pos + 4)
                 val body = pos + 8
+                val avail = (bytes.size - body).coerceAtLeast(0)
                 when (chunkId) {
-                    "fmt " -> if (chunkSize >= 16 && body + 16 <= bytes.size) {
-                        channels = bb.getShort(body + 2).toInt().coerceAtLeast(1)
+                    "fmt " -> if (rawChunkSize >= 16 && body + 16 <= bytes.size) {
+                        audioFormat = bb.getShort(body).toInt() and 0xFFFF
+                        channels = (bb.getShort(body + 2).toInt() and 0xFFFF).coerceAtLeast(1)
                         srcRate = bb.getInt(body + 4).coerceAtLeast(8000)
-                        bitsPerSample = bb.getShort(body + 14).toInt()
+                        bitsPerSample = bb.getShort(body + 14).toInt() and 0xFFFF
                     }
                     "data" -> {
                         dataOffset = body
-                        dataSize = min(chunkSize, bytes.size - body)
+                        // Many Android TTS engines write 0 or 0xFFFFFFFF (-1) in streaming WAV headers!
+                        dataSize = if (rawChunkSize <= 0 || rawChunkSize > avail) avail else rawChunkSize
                         break
                     }
                 }
-                pos = body + chunkSize + (chunkSize and 1)
+                if (rawChunkSize < 0) break
+                val step = rawChunkSize + (rawChunkSize and 1)
+                if (step <= 0) break
+                pos = body + step
             }
             if (dataOffset < 0 || dataSize <= 0) return null
 
-            val frameCount = when (bitsPerSample) {
-                16 -> dataSize / (2 * channels)
-                8 -> dataSize / channels
+            val frameCount = when {
+                audioFormat == 3 && bitsPerSample == 32 -> dataSize / (4 * channels)
+                bitsPerSample == 16 -> dataSize / (2 * channels)
+                bitsPerSample == 24 -> dataSize / (3 * channels)
+                bitsPerSample == 8 -> dataSize / channels
                 else -> return null
             }
             if (frameCount <= 0) return null
             val srcMono = FloatArray(frameCount)
-            if (bitsPerSample == 16) {
-                for (i in 0 until frameCount) {
-                    var sum = 0f
-                    val base = dataOffset + i * channels * 2
-                    for (ch in 0 until channels) {
-                        sum += bb.getShort(base + ch * 2).toFloat() / 32768f
+            when {
+                audioFormat == 3 && bitsPerSample == 32 -> {
+                    for (i in 0 until frameCount) {
+                        var sum = 0f
+                        val base = dataOffset + i * channels * 4
+                        for (ch in 0 until channels) sum += bb.getFloat(base + ch * 4).coerceIn(-1f, 1f)
+                        srcMono[i] = sum / channels
                     }
-                    srcMono[i] = sum / channels
                 }
-            } else {
-                for (i in 0 until frameCount) {
-                    var sum = 0f
-                    val base = dataOffset + i * channels
-                    for (ch in 0 until channels) {
-                        sum += ((bytes[base + ch].toInt() and 0xFF) - 128) / 128f
+                bitsPerSample == 16 -> {
+                    for (i in 0 until frameCount) {
+                        var sum = 0f
+                        val base = dataOffset + i * channels * 2
+                        for (ch in 0 until channels) sum += bb.getShort(base + ch * 2).toFloat() / 32768f
+                        srcMono[i] = sum / channels
                     }
-                    srcMono[i] = sum / channels
+                }
+                bitsPerSample == 24 -> {
+                    for (i in 0 until frameCount) {
+                        var sum = 0f
+                        val base = dataOffset + i * channels * 3
+                        for (ch in 0 until channels) {
+                            val b0 = bytes[base + ch * 3].toInt() and 0xFF
+                            val b1 = bytes[base + ch * 3 + 1].toInt() and 0xFF
+                            val b2 = bytes[base + ch * 3 + 2].toInt()
+                            val sample = (b2 shl 16) or (b1 shl 8) or b0
+                            sum += sample / 8388608f
+                        }
+                        srcMono[i] = sum / channels
+                    }
+                }
+                else -> {
+                    for (i in 0 until frameCount) {
+                        var sum = 0f
+                        val base = dataOffset + i * channels
+                        for (ch in 0 until channels) sum += ((bytes[base + ch].toInt() and 0xFF) - 128) / 128f
+                        srcMono[i] = sum / channels
+                    }
                 }
             }
             resampleLinear(srcMono, srcRate, targetRate)
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /** Robust reader: parses WAV directly, then falls back to MediaExtractor/MediaCodec if needed. */
+    fun readAudioFileToMonoFloat(context: Context, file: File, targetRate: Int = SAMPLE_RATE): FloatArray? {
+        if (!file.exists() || file.length() <= 44L) return null
+        return readWavToMonoFloat(file, targetRate) ?: decodeAudioToMonoFloat(context, file = file, targetRate = targetRate)
+    }
+
+    fun getAudioDurationSec(context: Context, file: File): Double? {
+        if (!file.exists() || file.length() <= 44L) return null
+        val mmr = MediaMetadataRetriever()
+        return try {
+            mmr.setDataSource(file.absolutePath)
+            val ms = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: return null
+            if (ms > 0L) ms / 1000.0 else null
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { mmr.release() } catch (_: Exception) {}
+        }
+    }
+
+    /** Writes standard 16-bit mono PCM RIFF/WAVE audio to [outFile]. */
+    fun writeMonoFloatToWav(samples: FloatArray, sampleRate: Int, outFile: File): Boolean {
+        return try {
+            outFile.parentFile?.mkdirs()
+            val dataSize = samples.size * 2
+            val totalSize = 36 + dataSize
+            val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+                put("RIFF".toByteArray(Charsets.US_ASCII))
+                putInt(totalSize)
+                put("WAVE".toByteArray(Charsets.US_ASCII))
+                put("fmt ".toByteArray(Charsets.US_ASCII))
+                putInt(16) // PCM fmt chunk size
+                putShort(1) // PCM format
+                putShort(1) // mono
+                putInt(sampleRate)
+                putInt(sampleRate * 2) // byte rate
+                putShort(2) // block align
+                putShort(16) // bits per sample
+                put("data".toByteArray(Charsets.US_ASCII))
+                putInt(dataSize)
+            }
+            val pcmBytes = ByteBuffer.allocate(dataSize).order(ByteOrder.LITTLE_ENDIAN)
+            for (s in samples) {
+                pcmBytes.putShort((s.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+            }
+            FileOutputStream(outFile).use { fos ->
+                fos.write(header.array())
+                fos.write(pcmBytes.array())
+            }
+            outFile.exists() && outFile.length() == (44L + dataSize)
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -288,13 +374,17 @@ object OfflineAudioMixer {
             val startIdx = (cursorSec * SAMPLE_RATE).toInt().coerceIn(0, totalSamples - 1)
             val endIdx = min(totalSamples, ((cursorSec + dur) * SAMPLE_RATE).toInt())
 
-            // Per-shot voice clip (mic > synthesized TTS) when no global voiceover overrides it
+            // Per-shot voice clip (mic > pre-generated TTS WAV > synthesized TTS) when no global voiceover overrides it
             var shotVoicePcm: FloatArray? = null
             if (globalVoPcm == null) {
                 val micFile = audio.shotMicFiles[shId]
+                val pregenTtsFile = audio.shotTtsFiles[shId]
                 if (micFile != null && micFile.exists()) {
                     onStatus("Mixing mic clip for Shot ${si + 1}...")
                     shotVoicePcm = decodeAudioToMonoFloat(context, file = micFile)
+                } else if (pregenTtsFile != null && pregenTtsFile.exists() && pregenTtsFile.length() > 44L) {
+                    onStatus("Using generated TTS WAV for Shot ${si + 1}...")
+                    shotVoicePcm = readAudioFileToMonoFloat(context, pregenTtsFile, SAMPLE_RATE)
                 } else if (includeTts && audio.ttsReady) {
                     val sp = sh.optString("speaker")
                     val txt = sh.optString("tts_text").ifBlank { sh.optString("caption") }.trim()
@@ -315,9 +405,9 @@ object OfflineAudioMixer {
                         }
                         onStatus("Synthesizing TTS for Shot ${si + 1}/${shots.length()}...")
                         val wavFile = File(context.cacheDir, "tts_exp_${si}_${System.currentTimeMillis()}.wav")
-                        val ok = audio.synthesizeLineToFile(txt, actorPitch, actorRate, actorVoice, wavFile, timeoutMs = 12_000L)
+                        val ok = audio.synthesizeLineToFile(txt, actorPitch, actorRate, actorVoice, wavFile, timeoutMs = 18_000L)
                         if (ok && wavFile.exists()) {
-                            shotVoicePcm = readWavToMonoFloat(wavFile, SAMPLE_RATE)
+                            shotVoicePcm = readAudioFileToMonoFloat(context, wavFile, SAMPLE_RATE)
                         }
                         try { wavFile.delete() } catch (_: Exception) {}
                     }

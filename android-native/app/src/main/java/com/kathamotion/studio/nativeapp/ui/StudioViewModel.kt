@@ -137,6 +137,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var ttsFavoritesOnly by mutableStateOf(false)
     var favoriteVoices by mutableStateOf(audio.favoriteVoices)
     var isFittingTts by mutableStateOf(false)
+    var ttsGenProgress by mutableStateOf("")
+    var ttsWavCount by mutableIntStateOf(0)
+    var lastMasterTtsWavPath by mutableStateOf<String?>(null)
 
     // Dedicated Animations & FX Sequencer Tab state
     var animSearchQuery by mutableStateOf("")
@@ -378,75 +381,218 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         return Triple(actorVoice, actorPitch, actorRate)
     }
 
+    private fun resolveActorVoiceFxForShot(sh: JSONObject): String {
+        val explicit = sh.optString("voice_fx")
+        if (explicit.isNotBlank()) return explicit
+        val sp = sh.optString("speaker")
+        val actorsObj = proj.optJSONObject("actors")
+        if (actorsObj != null && sp.isNotBlank()) {
+            for (k in actorsObj.keys()) {
+                val rig = actorsObj.optJSONObject(k) ?: continue
+                if (k.equals(sp, ignoreCase = true) || rig.optString("name").equals(sp, ignoreCase = true)) {
+                    return rig.optString("voice_fx")
+                }
+            }
+        }
+        return ""
+    }
+
+    private fun ttsOutputDir(): File {
+        val safeSlug = exportFileName.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "project" }
+        return File(ctx.filesDir, "generated_tts/$safeSlug").apply { if (!exists()) mkdirs() }
+    }
+
+    fun clearGeneratedTtsWavs() {
+        audio.clearShotTtsFiles()
+        ttsWavCount = 0
+        lastMasterTtsWavPath = null
+        refreshWaveformPeaks()
+        showToast("Cleared generated TTS WAVs")
+    }
+
     fun fitShotDurationToTts(shotIdx: Int) {
-        if (!audio.ttsReady) { showToast("TTS engine not ready yet"); return }
         if (isFittingTts) return
         val shots = proj.optJSONArray("shots") ?: return
         if (shotIdx !in 0 until shots.length()) return
         val sh = shots.optJSONObject(shotIdx) ?: return
+        val shId = sh.optString("id", "shot_$shotIdx")
         val txt = sh.optString("tts_text").ifBlank { sh.optString("caption") }.trim()
         if (txt.isEmpty()) { showToast("No dialogue text in Shot ${shotIdx + 1}"); return }
         val (voice, pitch, rate) = resolveActorVoiceForShot(sh)
         isFittingTts = true
-        showToast("Measuring TTS duration…")
+        ttsGenProgress = "Generating WAV for Shot ${shotIdx + 1}…"
+        showToast(ttsGenProgress)
         viewModelScope.launch {
-            val durSec = withContext(Dispatchers.Default) {
-                val tmp = File(ctx.cacheDir, "fit_tts_${System.currentTimeMillis()}.wav")
-                val ok = audio.synthesizeLineToFile(txt, pitch, rate, voice, tmp, 12_000L)
-                val pcm = if (ok && tmp.exists()) OfflineAudioMixer.readWavToMonoFloat(tmp) else null
-                try { tmp.delete() } catch (_: Exception) {}
-                if (pcm != null && pcm.isNotEmpty()) {
-                    val raw = pcm.size.toDouble() / OfflineAudioMixer.SAMPLE_RATE.toDouble()
-                    ceil((raw + 0.50) * 10.0) / 10.0
-                } else null
+            val (savedFile, rawSec, err) = withContext(Dispatchers.Default) {
+                val outFile = File(ttsOutputDir(), "${shId}.wav")
+                val ok = audio.synthesizeLineToFile(txt, pitch, rate, voice, outFile, 18_000L)
+                if (!ok) {
+                    Triple(null, null, audio.lastSynthError.ifBlank { "TTS failed" })
+                } else {
+                    val pcm = OfflineAudioMixer.readAudioFileToMonoFloat(ctx, outFile, OfflineAudioMixer.SAMPLE_RATE)
+                    val sec = if (pcm != null && pcm.isNotEmpty()) {
+                        pcm.size.toDouble() / OfflineAudioMixer.SAMPLE_RATE.toDouble()
+                    } else {
+                        OfflineAudioMixer.getAudioDurationSec(ctx, outFile)
+                    }
+                    if (sec != null && sec > 0.05) Triple(outFile, sec, "")
+                    else Triple(null, null, "Could not decode WAV duration")
+                }
             }
             isFittingTts = false
-            if (durSec != null) {
-                val clamped = durSec.coerceIn(1.5, 25.0)
-                mutateProject { _ -> sh.put("duration", clamped) }
-                showToast("Shot ${shotIdx + 1} fitted to ${String.format("%.1f", clamped)}s")
+            ttsGenProgress = ""
+            if (savedFile != null && rawSec != null) {
+                audio.shotTtsFiles[shId] = savedFile
+                ttsWavCount = audio.shotTtsFiles.size
+                val fitted = (ceil((rawSec + 0.40) * 10.0) / 10.0).coerceIn(1.2, 30.0)
+                mutateProject { p ->
+                    p.optJSONArray("shots")?.optJSONObject(shotIdx)?.put("duration", fitted)
+                }
+                refreshWaveformPeaks()
+                refreshAllThumbnails()
+                markLastHistoryLabel("Fit Shot TTS")
+                showToast("Shot ${shotIdx + 1}: WAV ready & fitted to ${String.format(Locale.US, "%.1fs", fitted)}", showUndo = true)
             } else {
-                showToast("Could not synthesize shot TTS")
+                showToast("Shot ${shotIdx + 1} failed: $err")
             }
         }
     }
 
+    /**
+     * 1-Click: Synthesizes every spoken shot into a persistent per-shot WAV attached directly to
+     * the timeline, adjusts each shot's duration to match the exact audio length, updates live
+     * waveform/playback/MP4 export, AND saves a stitched full-timeline WAV in Downloads/KathaMotion/.
+     */
     fun fitAllShotDurationsToTts() {
-        if (!audio.ttsReady) { showToast("TTS engine not ready yet"); return }
         if (isFittingTts) return
         val shots = proj.optJSONArray("shots") ?: return
-        if (shots.length() == 0) return
+        if (shots.length() == 0) { showToast("Add at least 1 shot first"); return }
+        if (isPlaying) pausePlayback()
         isFittingTts = true
-        showToast("Fitting all ${shots.length()} shots to TTS…")
+        val n = shots.length()
+        ttsGenProgress = "Starting TTS WAV generation (0/$n)…"
+        showToast("Generating & fitting all TTS audio…")
         viewModelScope.launch {
-            val results = withContext(Dispatchers.Default) {
-                val out = mutableListOf<Pair<Int, Double>>()
-                for (i in 0 until shots.length()) {
+            data class FitResult(
+                val fitted: List<Pair<Int, Double>>,
+                val generatedCount: Int,
+                val failedCount: Int,
+                val firstErr: String,
+                val masterSavedPath: String?
+            )
+            val result = withContext(Dispatchers.Default) {
+                val outDir = ttsOutputDir()
+                val sr = OfflineAudioMixer.SAMPLE_RATE
+                val fitted = mutableListOf<Pair<Int, Double>>()
+                val perShotPcm = mutableMapOf<Int, FloatArray>()
+                val shotDurationsFinal = DoubleArray(n) { i ->
+                    max(0.5, shots.optJSONObject(i)?.optDouble("duration", 3.0) ?: 3.0)
+                }
+                var okCount = 0
+                var failCount = 0
+                var firstErr = ""
+
+                for (i in 0 until n) {
                     val sh = shots.optJSONObject(i) ?: continue
+                    val shId = sh.optString("id", "shot_$i")
                     val sp = sh.optString("speaker")
                     val txt = sh.optString("tts_text").ifBlank { sh.optString("caption") }.trim()
                     if (txt.isEmpty() || sp.equals("NONE", ignoreCase = true)) continue
+
+                    withContext(Dispatchers.Main) {
+                        ttsGenProgress = "Generating TTS WAV ${i + 1}/$n…"
+                    }
                     val (voice, pitch, rate) = resolveActorVoiceForShot(sh)
-                    val tmp = File(ctx.cacheDir, "fit_all_${i}_${System.currentTimeMillis()}.wav")
-                    val ok = audio.synthesizeLineToFile(txt, pitch, rate, voice, tmp, 12_000L)
-                    val pcm = if (ok && tmp.exists()) OfflineAudioMixer.readWavToMonoFloat(tmp) else null
-                    try { tmp.delete() } catch (_: Exception) {}
-                    if (pcm != null && pcm.isNotEmpty()) {
-                        val raw = pcm.size.toDouble() / OfflineAudioMixer.SAMPLE_RATE.toDouble()
-                        out.add(i to (ceil((raw + 0.50) * 10.0) / 10.0).coerceIn(1.5, 25.0))
+                    val outFile = File(outDir, "${shId}.wav")
+                    val ok = audio.synthesizeLineToFile(txt, pitch, rate, voice, outFile, 18_000L)
+                    if (!ok) {
+                        failCount++
+                        if (firstErr.isBlank()) firstErr = "Shot ${i + 1}: ${audio.lastSynthError}"
+                        continue
+                    }
+                    val dryPcm = OfflineAudioMixer.readAudioFileToMonoFloat(ctx, outFile, sr)
+                    val rawSec = if (dryPcm != null && dryPcm.isNotEmpty()) {
+                        dryPcm.size.toDouble() / sr.toDouble()
+                    } else {
+                        OfflineAudioMixer.getAudioDurationSec(ctx, outFile)
+                    }
+                    if (rawSec == null || rawSec <= 0.05) {
+                        failCount++
+                        if (firstErr.isBlank()) firstErr = "Shot ${i + 1}: invalid WAV"
+                        continue
+                    }
+
+                    // Keep dry WAV per shot so OfflineAudioMixer never double-applies voice_fx on MP4 export
+                    audio.shotTtsFiles[shId] = outFile
+                    val durFitted = (ceil((rawSec + 0.40) * 10.0) / 10.0).coerceIn(1.2, 30.0)
+                    fitted.add(i to durFitted)
+                    shotDurationsFinal[i] = durFitted
+                    okCount++
+
+                    if (dryPcm != null) {
+                        val fxName = resolveActorVoiceFxForShot(sh)
+                        val fxPcm = if (fxName.isNotBlank() && fxName != "normal") {
+                            val asShort = ShortArray(dryPcm.size) { k -> (dryPcm[k].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
+                            val processed = com.kathamotion.studio.nativeapp.audio.VoiceEffectsProcessor.applyVoiceFx(asShort, sr, fxName)
+                            FloatArray(processed.size) { k -> processed[k] / 32768f }
+                        } else dryPcm
+                        perShotPcm[i] = fxPcm
                     }
                 }
-                out
+
+                // Stitch all generated shots into one full-timeline master WAV saved to Downloads/KathaMotion/
+                var savedMaster: String? = null
+                if (perShotPcm.isNotEmpty()) {
+                    val totalSec = shotDurationsFinal.sum().coerceAtLeast(0.5)
+                    val totalSamples = (totalSec * sr).toInt().coerceAtLeast(1)
+                    val masterMix = FloatArray(totalSamples)
+                    var cursor = 0.0
+                    val leadPad = (sr * 0.08).toInt()
+                    for (i in 0 until n) {
+                        val shDur = shotDurationsFinal[i]
+                        val clip = perShotPcm[i]
+                        if (clip != null) {
+                            val dstStart = (cursor * sr).toInt() + leadPad
+                            val avail = (totalSamples - dstStart).coerceAtLeast(0)
+                            val copyLen = minOf(clip.size, avail)
+                            for (k in 0 until copyLen) {
+                                masterMix[dstStart + k] = (masterMix[dstStart + k] + clip[k]).coerceIn(-1f, 1f)
+                            }
+                        }
+                        cursor += shDur
+                    }
+                    val safeSlug = exportFileName.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "kathamotion" }
+                    val tmpMaster = File(outDir, "${safeSlug}_tts_timeline.wav")
+                    if (OfflineAudioMixer.writeMonoFloatToWav(masterMix, sr, tmpMaster)) {
+                        savedMaster = try {
+                            NativeVideoExporter.saveFileToDownloadsPublic(ctx, tmpMaster, "${safeSlug}_tts_timeline.wav", "audio/wav")
+                        } catch (_: Exception) {
+                            tmpMaster.absolutePath
+                        }
+                    }
+                }
+                FitResult(fitted, okCount, failCount, firstErr, savedMaster)
             }
+
             isFittingTts = false
-            if (results.isNotEmpty()) {
+            ttsGenProgress = ""
+            ttsWavCount = audio.shotTtsFiles.size
+            if (result.masterSavedPath != null) lastMasterTtsWavPath = result.masterSavedPath
+
+            if (result.fitted.isNotEmpty()) {
                 mutateProject { p ->
                     val arr = p.optJSONArray("shots") ?: return@mutateProject
-                    results.forEach { (i, d) -> arr.optJSONObject(i)?.put("duration", d) }
+                    result.fitted.forEach { (i, d) -> arr.optJSONObject(i)?.put("duration", d) }
                 }
-                showToast("Fitted ${results.size} shots to spoken TTS length!")
+                playTime = ProjectEngine.getShotStartTime(proj, activeShotIdx)
+                refreshWaveformPeaks()
+                refreshAllThumbnails()
+                markLastHistoryLabel("Fit All TTS WAV")
+                val failNote = if (result.failedCount > 0) " (${result.failedCount} skipped)" else ""
+                val wavNote = if (result.masterSavedPath != null) " · Master WAV saved" else ""
+                showToast("Fitted ${result.generatedCount} shots to TTS$failNote$wavNote!", showUndo = true)
             } else {
-                showToast("No spoken TTS lines could be measured")
+                showToast(if (result.firstErr.isNotBlank()) "TTS failed — ${result.firstErr}" else "No spoken TTS lines found")
             }
         }
     }
@@ -843,12 +989,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                 }
-                // Fire Voice / TTS
+                // Fire Voice / TTS (priority: Mic clip > Generated TTS WAV > Live TTS)
+                if (audio.isShotTtsPlaying()) audio.pulseShotTtsLipSync()
                 if (lastSpokenShotId != shId) {
                     lastSpokenShotId = shId
                     if (audio.shotMicFiles.containsKey(shId)) {
-                        audio.stopTts(); audio.playShotMic(shId)
+                        audio.stopTts(); audio.stopShotTts(); audio.playShotMic(shId)
+                    } else if (ttsOn && voFileName == null && audio.shotTtsFiles.containsKey(shId)) {
+                        audio.stopTts(); audio.stopShotMic()
+                        audio.playShotTts(shId, (tInfo.localT * 1000f).toInt().coerceAtLeast(0))
                     } else if (ttsOn && voFileName == null) {
+                        audio.stopShotTts()
                         val sp = sh.optString("speaker")
                         val txt = sh.optString("tts_text").ifBlank { sh.optString("caption") }
                         if (txt.isNotBlank() && !sp.equals("NONE", ignoreCase = true)) {
@@ -881,6 +1032,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         audio.stopBgm()
         audio.stopTts()
         audio.stopShotMic()
+        audio.stopShotTts()
         audio.pauseVoiceover()
         vuLevel = 0f
     }
@@ -3405,10 +3557,51 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun refreshWaveformPeaks() {
         viewModelScope.launch(Dispatchers.Default) {
             val voPath = proj.optJSONObject("meta")?.optString("voiceover_path").orEmpty()
-            val peaks = if (voPath.isNotBlank()) {
+            var peaks = if (voPath.isNotBlank()) {
                 com.kathamotion.studio.nativeapp.audio.VoiceEffectsProcessor.extractWaveformPeaks(voPath, 96)
             } else {
                 FloatArray(0)
+            }
+            if (peaks.isEmpty() && audio.shotTtsFiles.isNotEmpty()) {
+                val shots = proj.optJSONArray("shots")
+                val totalSec = ProjectEngine.getTotalDuration(proj).coerceAtLeast(0.5f)
+                if (shots != null && shots.length() > 0) {
+                    val bins = 96
+                    val out = FloatArray(bins)
+                    var cursor = 0.0
+                    for (si in 0 until shots.length()) {
+                        val sh = shots.optJSONObject(si) ?: continue
+                        val shId = sh.optString("id", "shot_$si")
+                        val dur = max(0.5, sh.optDouble("duration", 3.0))
+                        val f = audio.shotTtsFiles[shId]
+                        if (f != null && f.exists()) {
+                            val pcm = OfflineAudioMixer.readAudioFileToMonoFloat(ctx, f, OfflineAudioMixer.SAMPLE_RATE)
+                            if (pcm != null && pcm.isNotEmpty()) {
+                                val startBin = ((cursor / totalSec) * bins).toInt().coerceIn(0, bins - 1)
+                                val endBin = (((cursor + dur) / totalSec) * bins).toInt().coerceIn(startBin + 1, bins)
+                                val span = (endBin - startBin).coerceAtLeast(1)
+                                for (b in startBin until endBin) {
+                                    val frac0 = (b - startBin).toFloat() / span
+                                    val frac1 = (b - startBin + 1).toFloat() / span
+                                    val i0 = (frac0 * pcm.size).toInt().coerceIn(0, pcm.size - 1)
+                                    val i1 = (frac1 * pcm.size).toInt().coerceIn(i0 + 1, pcm.size)
+                                    var pk = 0f
+                                    var idx = i0
+                                    val step = max(1, (i1 - i0) / 64)
+                                    while (idx < i1) {
+                                        val v = kotlin.math.abs(pcm[idx])
+                                        if (v > pk) pk = v
+                                        idx += step
+                                    }
+                                    out[b] = max(out[b], pk)
+                                }
+                            }
+                        }
+                        cursor += dur
+                    }
+                    val mx = out.maxOrNull() ?: 0f
+                    if (mx > 0.01f) peaks = FloatArray(bins) { (out[it] / mx).coerceIn(0.04f, 1f) }
+                }
             }
             val finalPeaks = if (peaks.isNotEmpty()) peaks else {
                 com.kathamotion.studio.nativeapp.audio.VoiceEffectsProcessor.estimateProjectWaveform(

@@ -949,6 +949,7 @@ private fun TimelineBar(vm: StudioViewModel) {
                 val camType = sh.optJSONObject("camera")?.optString("shot_type") ?: "wide"
                 val dur = sh.optDouble("duration", 3.0)
                 val micBadge = if (vm.audio.shotMicFiles.containsKey(sid)) " 🎙" else ""
+                val ttsBadge = if (vm.audio.shotTtsFiles.containsKey(sid)) " 🔊" else ""
                 val beats = (sh.optJSONArray("cast")?.let { c ->
                     (0 until c.length()).sumOf { c.optJSONObject(it)?.optJSONArray("beats")?.length() ?: 0 }
                 } ?: 0)
@@ -993,7 +994,7 @@ private fun TimelineBar(vm: StudioViewModel) {
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("SHOT ${idx + 1}$micBadge${if (beats > 0) " ◆$beats" else ""}${if (sfxCnt > 0) " ♪$sfxCnt" else ""}", color = if (active) Color(0xFFFDE68A) else KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("SHOT ${idx + 1}$micBadge$ttsBadge${if (beats > 0) " ◆$beats" else ""}${if (sfxCnt > 0) " ♪$sfxCnt" else ""}", color = if (active) Color(0xFFFDE68A) else KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         Text(String.format(Locale.US, "%.1fs", dur), color = KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                     if (thumb != null) {

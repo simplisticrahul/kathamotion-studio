@@ -87,14 +87,19 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
     @Volatile var onTtsReadyCallback: (() -> Unit)? = null
 
     private val synthLatches = ConcurrentHashMap<String, Pair<CountDownLatch, BooleanArray>>()
+    private val ttsSynthLock = Any()
+    @Volatile var lastSynthError: String = ""
+        private set
 
     private var tts: TextToSpeech? = createTtsInstance(currentEnginePkg)
     private var micRecorder: MediaRecorder? = null
     private var micPlayer: MediaPlayer? = null
+    private var shotTtsPlayer: MediaPlayer? = null
     private var voPlayer: MediaPlayer? = null
     var voUri: Uri? = null
         private set
     val shotMicFiles = mutableMapOf<String, File>()
+    val shotTtsFiles = ConcurrentHashMap<String, File>()
 
     private fun createTtsInstance(enginePkg: String): TextToSpeech {
         return if (enginePkg.isNotBlank()) {
@@ -317,15 +322,29 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
     }
 
     fun getLiveLipSyncLevel(): Float? {
-        if (!isTtsSpeaking()) return null
+        if (!isTtsSpeaking() && !isShotTtsPlaying()) return null
         val elapsedMs = (System.currentTimeMillis() - liveTtsPulseAtMs).coerceAtLeast(0L)
         val decay = exp(-elapsedMs / 240.0).toFloat()
         return (liveTtsPulse * decay + 0.14f).coerceIn(0f, 1f)
     }
 
+    private fun findBestOfflineVoiceForLang(langPrefix: String): Voice? {
+        val eng = tts ?: return null
+        return try {
+            val all = eng.voices.orEmpty()
+            val matches = all.filter { it.locale?.language?.equals(langPrefix, ignoreCase = true) == true }
+            matches.firstOrNull { !it.isNetworkConnectionRequired && it.locale.country.equals("IN", ignoreCase = true) }
+                ?: matches.firstOrNull { !it.isNetworkConnectionRequired }
+                ?: matches.firstOrNull()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /**
      * Synthesizes a single dialogue line to a WAV file synchronously (call from a background dispatcher!).
-     * Used for baking real TTS audio into MP4 export AND "Fit Shot Duration to TTS".
+     * Serialized via ttsSynthLock, auto-selects Hindi voice for Devanagari text, retries with an
+     * offline voice if needed, and records clear diagnostics in [lastSynthError].
      */
     fun synthesizeLineToFile(
         text: String,
@@ -333,36 +352,114 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         rate: Float = ttsRate,
         voiceNameOverride: String? = null,
         outFile: File,
-        timeoutMs: Long = 12_000L
+        timeoutMs: Long = 18_000L
     ): Boolean {
-        if (!ttsReady || text.isBlank()) return false
-        val eng = tts ?: return false
-        val chosenVoice = if (!voiceNameOverride.isNullOrBlank()) voiceNameOverride else selectedVoiceName
-        if (chosenVoice.isNotBlank()) {
-            applyVoiceInternal(chosenVoice)
-        } else if (selectedLocaleTag.isNotBlank()) {
-            try { eng.language = Locale.forLanguageTag(selectedLocaleTag) } catch (_: Exception) {}
+        lastSynthError = ""
+        val cleanText = text.trim()
+        if (cleanText.isEmpty()) {
+            lastSynthError = "Empty dialogue text"
+            return false
         }
-        eng.setPitch(pitch.coerceIn(0.6f, 1.8f))
-        eng.setSpeechRate(rate.coerceIn(0.5f, 1.8f))
+        // Wait briefly if engine is still initializing
+        val waitStart = System.currentTimeMillis()
+        while (!ttsReady && System.currentTimeMillis() - waitStart < 3_000L) {
+            try { Thread.sleep(80) } catch (_: Exception) { break }
+        }
+        if (!ttsReady) {
+            lastSynthError = "TTS engine not ready yet"
+            return false
+        }
+        val eng = tts ?: run {
+            lastSynthError = "TTS engine unavailable"
+            return false
+        }
 
-        val uid = "kmsynth_${System.nanoTime()}"
-        val latch = CountDownLatch(1)
-        val okFlag = booleanArrayOf(false)
-        synthLatches[uid] = latch to okFlag
-        return try {
-            val params = Bundle()
-            val res = eng.synthesizeToFile(text, params, outFile, uid)
-            if (res != TextToSpeech.SUCCESS) {
-                synthLatches.remove(uid)
-                return false
+        val hasDevanagari = cleanText.any { it in '\u0900'..'\u097F' }
+        val targetLang = if (hasDevanagari) "hi" else ""
+
+        synchronized(ttsSynthLock) {
+            return try {
+                outFile.parentFile?.mkdirs()
+                if (outFile.exists()) try { outFile.delete() } catch (_: Exception) {}
+                try { eng.stop() } catch (_: Exception) {}
+                installProgressListener()
+
+                fun applyVoiceAttempt(voiceName: String, langFallback: String): Boolean {
+                    if (voiceName.isNotBlank()) {
+                        val applied = applyVoiceInternal(voiceName)
+                        if (applied) return true
+                    }
+                    if (langFallback.isNotBlank()) {
+                        val offV = findBestOfflineVoiceForLang(langFallback)
+                        if (offV != null) {
+                            try { eng.voice = offV; return true } catch (_: Exception) {}
+                        }
+                        try {
+                            val r = eng.setLanguage(if (langFallback == "hi") Locale("hi", "IN") else Locale.forLanguageTag(langFallback))
+                            if (r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED) return true
+                        } catch (_: Exception) {}
+                    }
+                    return false
+                }
+
+                fun runOnce(useVoice: String, langFallback: String): Boolean {
+                    applyVoiceAttempt(useVoice, langFallback)
+                    eng.setPitch(pitch.coerceIn(0.6f, 1.8f))
+                    eng.setSpeechRate(rate.coerceIn(0.5f, 1.8f))
+                    if (outFile.exists()) try { outFile.delete() } catch (_: Exception) {}
+
+                    val uid = "kmsynth_${System.nanoTime()}"
+                    val latch = CountDownLatch(1)
+                    val okFlag = booleanArrayOf(false)
+                    synthLatches[uid] = latch to okFlag
+                    val params = Bundle().apply {
+                        putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, uid)
+                    }
+                    val res = eng.synthesizeToFile(cleanText, params, outFile, uid)
+                    if (res != TextToSpeech.SUCCESS) {
+                        synthLatches.remove(uid)
+                        lastSynthError = "synthesizeToFile error ($res)"
+                        return false
+                    }
+                    val completed = latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+                    synthLatches.remove(uid)
+                    if (!completed) {
+                        try { eng.stop() } catch (_: Exception) {}
+                        lastSynthError = "TTS timed out (${timeoutMs / 1000}s)"
+                        return false
+                    }
+                    val size = if (outFile.exists()) outFile.length() else 0L
+                    if (!okFlag[0] || size <= 44L) {
+                        lastSynthError = if (size <= 44L) "Engine produced empty audio ($size bytes)" else "TTS engine reported synthesis error"
+                        return false
+                    }
+                    return true
+                }
+
+                val requestedVoice = if (!voiceNameOverride.isNullOrBlank()) voiceNameOverride else selectedVoiceName
+                val reqIsHindi = requestedVoice.contains("hi", ignoreCase = true) || selectedLocaleTag.startsWith("hi", ignoreCase = true)
+                val firstVoice = if (hasDevanagari && !reqIsHindi) "" else requestedVoice
+                val firstLang = if (hasDevanagari) "hi" else selectedLocaleTag
+
+                if (runOnce(firstVoice, firstLang)) {
+                    lastSynthError = ""
+                    return true
+                }
+
+                // Retry once with an installed offline local voice matching language (handles offline HD voices)
+                val fallbackLang = if (hasDevanagari) "hi" else (Locale.getDefault().language.ifBlank { "en" })
+                val offVoice = findBestOfflineVoiceForLang(fallbackLang)
+                if (offVoice != null && offVoice.name != firstVoice) {
+                    if (runOnce(offVoice.name, fallbackLang)) {
+                        lastSynthError = ""
+                        return true
+                    }
+                }
+                false
+            } catch (e: Exception) {
+                lastSynthError = e.message ?: "TTS exception"
+                false
             }
-            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-            synthLatches.remove(uid)
-            okFlag[0] && outFile.exists() && outFile.length() > 44
-        } catch (_: Exception) {
-            synthLatches.remove(uid)
-            false
         }
     }
 
@@ -705,6 +802,49 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         micPlayer = null
     }
 
+    // Per-shot generated TTS WAV playback (exact timeline sync!)
+    fun playShotTts(shotId: String, seekMs: Int = 0): Boolean {
+        stopShotTts()
+        val f = shotTtsFiles[shotId] ?: return false
+        if (!f.exists() || f.length() <= 44L) return false
+        return try {
+            val mp = MediaPlayer().apply {
+                setDataSource(f.absolutePath)
+                setVolume(masterVol, masterVol)
+                prepare()
+                if (seekMs in 1 until duration) seekTo(seekMs)
+                start()
+            }
+            shotTtsPlayer = mp
+            liveTtsPulse = 0.72f
+            liveTtsPulseAtMs = System.currentTimeMillis()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun isShotTtsPlaying(): Boolean = try { shotTtsPlayer?.isPlaying == true } catch (_: Exception) { false }
+
+    fun pulseShotTtsLipSync() {
+        if (isShotTtsPlaying()) {
+            liveTtsPulse = 0.45f + abs(sin(System.currentTimeMillis() / 90.0)).toFloat() * 0.45f
+            liveTtsPulseAtMs = System.currentTimeMillis()
+        }
+    }
+
+    fun stopShotTts() {
+        try { shotTtsPlayer?.stop() } catch (_: Exception) {}
+        try { shotTtsPlayer?.release() } catch (_: Exception) {}
+        shotTtsPlayer = null
+    }
+
+    fun clearShotTtsFiles() {
+        stopShotTts()
+        shotTtsFiles.values.forEach { f -> try { if (f.exists()) f.delete() } catch (_: Exception) {} }
+        shotTtsFiles.clear()
+    }
+
     // External Voiceover Track (MP3/WAV)
     fun loadVoiceover(uri: Uri): Float? {
         clearVoiceover()
@@ -746,6 +886,7 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         stopTts()
         stopMicRecording()
         stopShotMic()
+        stopShotTts()
         clearVoiceover()
         try { tts?.shutdown() } catch (_: Exception) {}
     }
