@@ -850,10 +850,13 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
         } catch (t: Throwable) {
             val errP = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 color = android.graphics.Color.parseColor("#FCA5A5")
-                textSize = 26f
+                textSize = 22f
             }
             nativeC.drawColor(android.graphics.Color.parseColor("#111827"))
-            nativeC.drawText("Render error: ${t.javaClass.simpleName}: ${t.message?.take(60).orEmpty()}", 24f, hInt * 0.5f, errP)
+            val msg = "Render error: ${t.javaClass.simpleName}: ${t.message.orEmpty()}"
+            msg.chunked(46).take(4).forEachIndexed { idx, line ->
+                nativeC.drawText(line, 16f, hInt * 0.35f + idx * 28f, errP)
+            }
         }
         val ms = (System.nanoTime() - t0) / 1_000_000f
         if (!vm.isSimpleMode) {
