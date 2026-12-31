@@ -67,6 +67,12 @@ object PropCatalog {
         PropPreset("gift_box", "Gift Box", "🎁", "Objects & FX", "front", 0.8, "#E11D48", "#FACC15")
     )
 
+    val HAND_PROPS = listOf(
+        "", "smartphone", "flashlight", "lantern", "chai_cup", "letter",
+        "diary", "book", "briefcase", "umbrella", "sword", "shield",
+        "staff", "plate_food", "gift_box"
+    )
+
     private val byId = ALL.associateBy { it.id }
     fun find(id: String): PropPreset? = byId[id.lowercase()]
 }
@@ -154,15 +160,61 @@ object PropsAndFxRenderer {
         }
     }
 
-    /** Anchored prop rendering for dynamic per-shot hand props. */
+    /** Anchored prop rendering for dynamic per-shot hand props (expects origin at palm center, upright space). */
     fun drawHandAttachment(canvas: Canvas, kind: String, localT: Float) {
         if (kind.isBlank()) return
         val preset = PropCatalog.find(kind)
         val primary = preset?.let { Color.parseColor(it.primary) } ?: Color.parseColor("#E2E8F0")
         val secondary = preset?.let { Color.parseColor(it.secondary) } ?: Color.parseColor("#F59E0B")
         canvas.save()
-        canvas.scale(0.32f, 0.32f)
-        canvas.translate(0f, 22f)
+        when (kind) {
+            "sword" -> {
+                canvas.rotate(28f)
+                canvas.scale(0.40f, 0.40f)
+                canvas.translate(0f, -2f)
+            }
+            "staff" -> {
+                canvas.rotate(14f)
+                canvas.scale(0.42f, 0.42f)
+                canvas.translate(0f, 52f)
+            }
+            "shield" -> {
+                canvas.scale(0.44f, 0.44f)
+                canvas.translate(0f, 54f)
+            }
+            "plate_food" -> {
+                canvas.scale(0.44f, 0.44f)
+                canvas.translate(0f, 2f)
+            }
+            "gift_box" -> {
+                canvas.scale(0.42f, 0.42f)
+                canvas.translate(0f, 6f)
+            }
+            "book" -> {
+                canvas.scale(0.38f, 0.38f)
+                canvas.translate(0f, 34f)
+            }
+            "chai_cup" -> {
+                canvas.scale(0.40f, 0.40f)
+                canvas.translate(0f, 20f)
+            }
+            "lantern" -> {
+                canvas.scale(0.38f, 0.38f)
+                canvas.translate(0f, 80f)
+            }
+            "phone" -> {
+                canvas.scale(0.38f, 0.38f)
+                canvas.translate(0f, 28f)
+            }
+            "umbrella" -> {
+                canvas.scale(0.50f, 0.50f)
+                canvas.translate(0f, 4f)
+            }
+            else -> {
+                canvas.scale(0.36f, 0.36f)
+                canvas.translate(0f, 26f)
+            }
+        }
         drawPropVector(canvas, kind, primary, secondary, localT)
         canvas.restore()
     }

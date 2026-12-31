@@ -1083,8 +1083,17 @@ fun RigInspectorTab(vm: StudioViewModel) {
                         archKeys.forEach { ak -> KmButton(ak, { vm.applyArchetype(ak) }) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        KmDropdown("Hand Prop", listOf("", "flashlight", "lantern", "chai_cup", "smartphone", "letter", "umbrella", "diary", "briefcase"), rig.optString("hand_prop"), { vm.mutateProject { _ -> rig.put("hand_prop", it) } }, Modifier.weight(1f))
+                        KmDropdown("Hand Prop", com.kathamotion.studio.nativeapp.render.PropCatalog.HAND_PROPS, rig.optString("hand_prop"), { vm.mutateProject { _ -> rig.put("hand_prop", it) } }, Modifier.weight(1f))
                         KmDropdown("Build", listOf("athletic", "slim", "feminine", "broad"), rig.optString("build", "athletic"), { vm.mutateProject { _ -> rig.put("build", it) } }, Modifier.weight(1f))
+                    }
+                    if (rig.optString("hand_prop").isNotBlank()) {
+                        HandPropTransformControls(
+                            vm = vm,
+                            target = rig,
+                            fallback = null,
+                            forActor = true,
+                            propLabel = rig.optString("hand_prop")
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         KmDropdown("Age", listOf("young_adult", "child", "teen", "middle_aged", "elderly"), rig.optString("age", "young_adult"), { vm.mutateProject { _ -> rig.put("age", it) } }, Modifier.weight(1f))

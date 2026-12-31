@@ -368,7 +368,9 @@ fun PropsLibrarySection(vm: StudioViewModel, onPickSticker: () -> Unit) {
     // Per-shot Dynamic Hand Attachment & Mount/Rider link for active actor
     val inst = vm.curInst()
     if (inst != null) {
-        val handItems = listOf("") + PropCatalog.ALL.map { it.id }
+        val handItems = PropCatalog.HAND_PROPS
+        val actorRig = vm.proj.optJSONObject("actors")?.optJSONObject(inst.optString("actor"))
+        val effectiveProp = inst.optString("hand_prop_override").ifBlank { actorRig?.optString("hand_prop").orEmpty() }
         val cast = shot.optJSONArray("cast") ?: JSONArray()
         val partnerIds = mutableListOf("")
         for (ci in 0 until cast.length()) {
@@ -391,6 +393,15 @@ fun PropsLibrarySection(vm: StudioViewModel, onPickSticker: () -> Unit) {
                     Modifier.weight(1f)
                 )
             }
+            if (effectiveProp.isNotBlank()) {
+                HandPropTransformControls(
+                    vm = vm,
+                    target = inst,
+                    fallback = actorRig,
+                    forActor = false,
+                    propLabel = effectiveProp
+                )
+            }
             if (inst.optString("mount_actor").isNotBlank()) {
                 KmSlider(
                     "Seat Height",
@@ -401,6 +412,89 @@ fun PropsLibrarySection(vm: StudioViewModel, onPickSticker: () -> Unit) {
                     vm.mutateProject(recordHistory = false) { _ -> inst.put("mount_y_offset", (v * 1000).toInt() / 1000.0) }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Shared controls for hand-held prop size, rotation, X/Y offset, hand side & gravity upright lock.
+ * When editing per-shot (`forActor = false`), reads fallback defaults from the actor rig.
+ */
+@Composable
+fun HandPropTransformControls(
+    vm: StudioViewModel,
+    target: JSONObject,
+    fallback: JSONObject? = null,
+    forActor: Boolean = false,
+    propLabel: String = ""
+) {
+    val curScale = (if (target.has("hand_prop_scale")) target.optDouble("hand_prop_scale", 1.0)
+        else fallback?.optDouble("hand_prop_scale", 1.0) ?: 1.0).toFloat().coerceIn(0.3f, 3.0f)
+    val curRot = (if (target.has("hand_prop_rot")) target.optDouble("hand_prop_rot", 0.0)
+        else fallback?.optDouble("hand_prop_rot", 0.0) ?: 0.0).toFloat().coerceIn(-180f, 180f)
+    val curX = (if (target.has("hand_prop_x")) target.optDouble("hand_prop_x", 0.0)
+        else fallback?.optDouble("hand_prop_x", 0.0) ?: 0.0).toFloat().coerceIn(-60f, 60f)
+    val curY = (if (target.has("hand_prop_y")) target.optDouble("hand_prop_y", 0.0)
+        else fallback?.optDouble("hand_prop_y", 0.0) ?: 0.0).toFloat().coerceIn(-60f, 60f)
+    val curHand = target.optString("hand_prop_hand")
+        .ifBlank { fallback?.optString("hand_prop_hand").orEmpty() }
+        .ifBlank { "R" }.uppercase()
+    val curUpright = if (target.has("hand_prop_upright")) target.optBoolean("hand_prop_upright", true)
+        else fallback?.optBoolean("hand_prop_upright", true) ?: true
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(7.dp))
+            .background(KmColors.InputBg)
+            .border(1.dp, KmColors.Border, RoundedCornerShape(7.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                if (propLabel.isNotBlank()) "Hand Prop · $propLabel" else "Hand Prop Adjust",
+                color = KmColors.Accent2,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+            KmButton("Reset", { vm.resetHandPropTransform(forActor = forActor) })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+            KmButton(
+                "Right Hand",
+                { vm.mutateProject { _ -> target.put("hand_prop_hand", "R") } },
+                active = curHand != "L",
+                modifier = Modifier.weight(1f)
+            )
+            KmButton(
+                "Left Hand",
+                { vm.mutateProject { _ -> target.put("hand_prop_hand", "L") } },
+                active = curHand == "L",
+                modifier = Modifier.weight(1f)
+            )
+            KmButton(
+                if (curUpright) "Upright ON" else "Arm Lock",
+                { vm.mutateProject { _ -> target.put("hand_prop_upright", !curUpright) } },
+                teal = curUpright,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        KmSlider("Prop Size", curScale, 0.3f..3.0f, String.format(Locale.US, "%.2fx", curScale)) { v ->
+            vm.mutateProject(recordHistory = false) { _ -> target.put("hand_prop_scale", (v * 100).toInt() / 100.0) }
+        }
+        KmSlider("Prop Rotate", curRot, -180f..180f, "${curRot.toInt()}°") { v ->
+            vm.mutateProject(recordHistory = false) { _ -> target.put("hand_prop_rot", v.toInt().toDouble()) }
+        }
+        KmSlider("Prop X", curX, -60f..60f, "${curX.toInt()}") { v ->
+            vm.mutateProject(recordHistory = false) { _ -> target.put("hand_prop_x", v.toInt().toDouble()) }
+        }
+        KmSlider("Prop Y", curY, -60f..60f, "${curY.toInt()}") { v ->
+            vm.mutateProject(recordHistory = false) { _ -> target.put("hand_prop_y", v.toInt().toDouble()) }
         }
     }
 }

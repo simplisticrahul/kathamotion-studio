@@ -2408,7 +2408,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     inst.put("x1", (x0 + dir * 0.32).coerceIn(0.08, 0.92))
                 }
             }
-            // Auto-attach matching chore hand prop
+            // Auto-attach matching chore hand prop (use high-detail smartphone hand prop for phone actions)
+            val isPhoneAction = actionKey in setOf("check_phone", "phone_call_ear", "take_selfie", "talking_phone", "scrolling_phone")
+            if (isPhoneAction) {
+                inst.put("hand_prop_override", "smartphone")
+            }
             val rig = p.optJSONObject("actors")?.optJSONObject(inst.optString("actor"))
             if (rig != null) {
                 val atts = rig.optJSONArray("attachments") ?: JSONArray()
@@ -2417,10 +2421,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     val a = atts.optJSONObject(i) ?: continue
                     if (!a.optBoolean("_choreProp", false)) kept.put(a)
                 }
-                val cProps = librariesData.optJSONObject("CHORE_PROPS")?.optJSONArray(actionKey)
-                if (cProps != null) {
-                    for (i in 0 until cProps.length()) {
-                        cProps.optJSONObject(i)?.let { kept.put(ProjectEngine.cloneJson(it)) }
+                if (!isPhoneAction) {
+                    val cProps = librariesData.optJSONObject("CHORE_PROPS")?.optJSONArray(actionKey)
+                    if (cProps != null) {
+                        for (i in 0 until cProps.length()) {
+                            cProps.optJSONObject(i)?.let { kept.put(ProjectEngine.cloneJson(it)) }
+                        }
                     }
                 }
                 rig.put("attachments", kept)
@@ -2433,6 +2439,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun clearChoreHandProp() {
         val inst = curInst() ?: return
         mutateProject { p ->
+            inst.remove("hand_prop_override")
             val rig = p.optJSONObject("actors")?.optJSONObject(inst.optString("actor")) ?: return@mutateProject
             val atts = rig.optJSONArray("attachments") ?: return@mutateProject
             val kept = JSONArray()
@@ -2443,6 +2450,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             rig.put("attachments", kept)
         }
         showToast("Cleared hand prop")
+    }
+
+    fun resetHandPropTransform(forActor: Boolean = false) {
+        val inst = curInst() ?: return
+        mutateProject { p ->
+            val target = if (forActor) p.optJSONObject("actors")?.optJSONObject(inst.optString("actor")) else inst
+            target?.apply {
+                remove("hand_prop_scale")
+                remove("hand_prop_rot")
+                remove("hand_prop_x")
+                remove("hand_prop_y")
+                remove("hand_prop_hand")
+                remove("hand_prop_upright")
+            }
+        }
+        showToast("Reset hand prop size & rotation")
     }
 
     fun applyPosePreset(poseKey: String) {
