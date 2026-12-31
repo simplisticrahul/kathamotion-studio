@@ -423,37 +423,48 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         ttsGenProgress = "Generating WAV for Shot ${shotIdx + 1}…"
         showToast(ttsGenProgress)
         viewModelScope.launch {
-            val (savedFile, rawSec, err) = withContext(Dispatchers.Default) {
+            data class SingleFit(val file: File?, val rawSec: Double?, val wordTimings: JSONArray?, val err: String)
+            val res = withContext(Dispatchers.Default) {
                 val outFile = File(ttsOutputDir(), "${shId}.wav")
                 val ok = audio.synthesizeLineToFile(txt, pitch, rate, voice, outFile, 18_000L)
                 if (!ok) {
-                    Triple(null, null, audio.lastSynthError.ifBlank { "TTS failed" })
+                    SingleFit(null, null, null, audio.lastSynthError.ifBlank { "TTS failed" })
                 } else {
-                    val pcm = OfflineAudioMixer.readAudioFileToMonoFloat(ctx, outFile, OfflineAudioMixer.SAMPLE_RATE)
+                    val sr = OfflineAudioMixer.SAMPLE_RATE
+                    val pcm = OfflineAudioMixer.readAudioFileToMonoFloat(ctx, outFile, sr)
                     val sec = if (pcm != null && pcm.isNotEmpty()) {
-                        pcm.size.toDouble() / OfflineAudioMixer.SAMPLE_RATE.toDouble()
+                        pcm.size.toDouble() / sr.toDouble()
                     } else {
                         OfflineAudioMixer.getAudioDurationSec(ctx, outFile)
                     }
-                    if (sec != null && sec > 0.05) Triple(outFile, sec, "")
-                    else Triple(null, null, "Could not decode WAV duration")
+                    if (sec != null && sec > 0.05) {
+                        val wt = ProjectEngine.computeWordTimings(txt, 0.08f, sec.toFloat(), pcm, sr)
+                        SingleFit(outFile, sec, wt, "")
+                    } else {
+                        SingleFit(null, null, null, "Could not decode WAV duration")
+                    }
                 }
             }
             isFittingTts = false
             ttsGenProgress = ""
-            if (savedFile != null && rawSec != null) {
-                audio.shotTtsFiles[shId] = savedFile
+            if (res.file != null && res.rawSec != null) {
+                audio.shotTtsFiles[shId] = res.file
                 ttsWavCount = audio.shotTtsFiles.size
-                val fitted = (ceil((rawSec + 0.40) * 10.0) / 10.0).coerceIn(1.2, 30.0)
+                val fitted = (ceil((res.rawSec + 0.40) * 10.0) / 10.0).coerceIn(1.2, 30.0)
                 mutateProject { p ->
-                    p.optJSONArray("shots")?.optJSONObject(shotIdx)?.put("duration", fitted)
+                    val targetShot = p.optJSONArray("shots")?.optJSONObject(shotIdx) ?: return@mutateProject
+                    targetShot.put("duration", fitted)
+                    if (res.wordTimings != null) {
+                        targetShot.put("word_timings", res.wordTimings)
+                        targetShot.put("word_timings_text", txt)
+                    }
                 }
                 refreshWaveformPeaks()
                 refreshAllThumbnails()
                 markLastHistoryLabel("Fit Shot TTS")
                 showToast("Shot ${shotIdx + 1}: WAV ready & fitted to ${String.format(Locale.US, "%.1fs", fitted)}", showUndo = true)
             } else {
-                showToast("Shot ${shotIdx + 1} failed: $err")
+                showToast("Shot ${shotIdx + 1} failed: ${res.err}")
             }
         }
     }
@@ -475,6 +486,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             data class FitResult(
                 val fitted: List<Pair<Int, Double>>,
+                val wordTimingsByIdx: Map<Int, Pair<String, JSONArray>>,
                 val generatedCount: Int,
                 val failedCount: Int,
                 val firstErr: String,
@@ -484,6 +496,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 val outDir = ttsOutputDir()
                 val sr = OfflineAudioMixer.SAMPLE_RATE
                 val fitted = mutableListOf<Pair<Int, Double>>()
+                val wordTimingsByIdx = mutableMapOf<Int, Pair<String, JSONArray>>()
                 val perShotPcm = mutableMapOf<Int, FloatArray>()
                 val shotDurationsFinal = DoubleArray(n) { i ->
                     max(0.5, shots.optJSONObject(i)?.optDouble("duration", 3.0) ?: 3.0)
@@ -527,6 +540,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     val durFitted = (ceil((rawSec + 0.40) * 10.0) / 10.0).coerceIn(1.2, 30.0)
                     fitted.add(i to durFitted)
                     shotDurationsFinal[i] = durFitted
+                    wordTimingsByIdx[i] = txt to ProjectEngine.computeWordTimings(txt, 0.08f, rawSec.toFloat(), dryPcm, sr)
                     okCount++
 
                     if (dryPcm != null) {
@@ -571,7 +585,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                 }
-                FitResult(fitted, okCount, failCount, firstErr, savedMaster)
+                FitResult(fitted, wordTimingsByIdx, okCount, failCount, firstErr, savedMaster)
             }
 
             isFittingTts = false
@@ -582,7 +596,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             if (result.fitted.isNotEmpty()) {
                 mutateProject { p ->
                     val arr = p.optJSONArray("shots") ?: return@mutateProject
-                    result.fitted.forEach { (i, d) -> arr.optJSONObject(i)?.put("duration", d) }
+                    result.fitted.forEach { (i, d) ->
+                        val target = arr.optJSONObject(i) ?: return@forEach
+                        target.put("duration", d)
+                        result.wordTimingsByIdx[i]?.let { (txt, wt) ->
+                            target.put("word_timings", wt)
+                            target.put("word_timings_text", txt)
+                        }
+                    }
                 }
                 playTime = ProjectEngine.getShotStartTime(proj, activeShotIdx)
                 refreshWaveformPeaks()
@@ -1018,12 +1039,54 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                                     }
                                 }
                             }
-                            audio.speak(txt, pitch = actorPitch, rate = actorRate, voiceNameOverride = actorVoice)
+                            audio.speak(txt, pitch = actorPitch, rate = actorRate, voiceNameOverride = actorVoice, shotId = shId)
                         }
                     }
                 }
             }
         }
+    }
+
+    fun isUsingNarratedCaptions(): Boolean = ProjectEngine.useNarratedCaptions(proj)
+
+    fun setUseNarratedCaptions(enabled: Boolean) {
+        mutateProject { p ->
+            val meta = p.optJSONObject("meta") ?: JSONObject().also { p.put("meta", it) }
+            val sub = meta.optJSONObject("subtitle") ?: JSONObject().also { meta.put("subtitle", it) }
+            sub.put("useNarratedText", enabled)
+        }
+        markLastHistoryLabel(if (enabled) "Narrated Captions ON" else "Narrated Captions OFF")
+        refreshAllThumbnails()
+        showToast(if (enabled) "Captions replaced with narrated TTS text" else "Captions switched back to custom text")
+    }
+
+    fun getLiveSpokenWordIndex(): Int? {
+        val timing = ProjectEngine.getShotAtTime(proj, playTime) ?: return null
+        val sh = timing.shot
+        val shId = sh.optString("id")
+        val displayText = ProjectEngine.resolveCaptionText(proj, sh)
+        val words = ProjectEngine.splitCaptionWords(displayText)
+        if (words.isEmpty()) return null
+
+        // Tier 1: Exact Android TTS UtteranceProgressListener.onRangeStart character offset
+        val spokenTxt = sh.optString("tts_text").ifBlank { sh.optString("caption") }.trim()
+        val charStart = audio.getLiveSpokenCharStart(shId)
+        if (charStart != null && spokenTxt == displayText) {
+            return ProjectEngine.wordIndexFromCharOffset(displayText, charStart)
+        }
+
+        // Tier 2: Pre-generated TTS WAV MediaPlayer currentPosition (offset by leadPad 0.08s)
+        val wavPosSec = audio.getShotTtsPositionSec(shId)
+        if (wavPosSec != null) {
+            return ProjectEngine.resolveActiveWordIndex(
+                words = words,
+                text = displayText,
+                localT = wavPosSec + 0.08f,
+                dur = timing.duration,
+                shot = sh
+            )
+        }
+        return null
     }
 
     fun pausePlayback() {
@@ -1097,9 +1160,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateActiveShotCaption(text: String) {
         val s = curShot() ?: return
+        val useNarrated = isUsingNarratedCaptions()
         mutateProject { _ ->
-            s.put("caption", text)
-            s.put("tts_text", text)
+            if (useNarrated) {
+                s.put("tts_text", text)
+                s.remove("word_timings")
+                s.remove("word_timings_text")
+            } else {
+                s.put("caption", text)
+            }
         }
     }
 

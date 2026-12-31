@@ -265,7 +265,9 @@ class StudioRenderer {
         snapGuideX: Float? = null,
         snapGuideY: Float? = null,
         selectedPropIdx: Int = -1,
-        showPoseHandles: Boolean = false
+        showPoseHandles: Boolean = false,
+        activeWordOverride: Int? = null,
+        wordTimingsOverride: JSONArray? = null
     ) {
         val timing = ProjectEngine.getShotAtTime(proj, playTime) ?: return
         val shot = timing.shot
@@ -586,11 +588,11 @@ class StudioRenderer {
         // Channel Watermark / Logo overlay
         drawWatermark(canvas, wf, hf, proj)
 
-        // Karaoke subtitles
+        // Karaoke subtitles (narrated TTS text by default, toggleable via meta.subtitle.useNarratedText)
         if (showCaptions) {
-            val cap = shot.optString("caption").ifBlank { shot.optString("tts_text") }.trim()
+            val cap = ProjectEngine.resolveCaptionText(proj, shot)
             if (cap.isNotEmpty()) {
-                drawSubtitles(canvas, wf, hf, proj, shot, cap, prog)
+                drawSubtitles(canvas, wf, hf, proj, shot, cap, localT, dur, activeWordOverride, wordTimingsOverride)
             }
         }
 
@@ -1661,7 +1663,18 @@ class StudioRenderer {
         }
     }
 
-    private fun drawSubtitles(canvas: Canvas, wf: Float, hf: Float, proj: JSONObject, shot: JSONObject, text: String, prog: Float) {
+    private fun drawSubtitles(
+        canvas: Canvas,
+        wf: Float,
+        hf: Float,
+        proj: JSONObject,
+        shot: JSONObject,
+        text: String,
+        localT: Float,
+        dur: Float,
+        activeWordOverride: Int? = null,
+        wordTimingsOverride: JSONArray? = null
+    ) {
         val subMeta = proj.optJSONObject("meta")?.optJSONObject("subtitle")
         val sizeMul = subMeta?.optDouble("size", 1.0)?.toFloat() ?: 1.0f
         val pos = subMeta?.optString("pos", "bottom") ?: "bottom"
@@ -1676,9 +1689,17 @@ class StudioRenderer {
         val tf = resolveCaptionTypeface(fontKey)
         val fs = (min(wf, hf) * 0.038f * sizeMul).coerceIn(13f, 46f)
         val yBase = when (pos) { "top" -> hf * 0.14f; "mid" -> hf * 0.56f; else -> hf * 0.89f }
-        val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val words = ProjectEngine.splitCaptionWords(text)
         if (words.isEmpty()) return
-        val activeIdx = (prog * words.size).toInt().coerceIn(0, words.size - 1)
+        val activeIdx = ProjectEngine.resolveActiveWordIndex(
+            words = words,
+            text = text,
+            localT = localT,
+            dur = dur,
+            shot = shot,
+            activeWordOverride = activeWordOverride,
+            wordTimingsOverride = wordTimingsOverride
+        )
 
         val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = fs; typeface = tf; isFakeBoldText = useFakeBold
@@ -1701,11 +1722,21 @@ class StudioRenderer {
         }
         if (cur.isNotEmpty()) lines.add(cur)
 
-        lines.take(3).forEachIndexed { li, lw ->
+        // Paginate long narrated lines around the currently spoken word so it never cuts off after line 3
+        val pageSize = 3
+        val visibleLines = if (lines.size <= pageSize) {
+            lines
+        } else {
+            val activeLineIdx = lines.indexOfFirst { lw -> lw.any { it.first == activeIdx } }.coerceAtLeast(0)
+            val pageStart = (activeLineIdx / pageSize) * pageSize
+            lines.subList(pageStart, min(lines.size, pageStart + pageSize))
+        }
+
+        visibleLines.forEachIndexed { li, lw ->
             val lineText = lw.joinToString(" ") { it.second }
             val lineW = tp.measureText(lineText)
             var xc = (wf - lineW) * 0.5f
-            val yc = yBase + (li - (lines.size - 1) * 0.5f) * (fs * 1.28f)
+            val yc = yBase + (li - (visibleLines.size - 1) * 0.5f) * (fs * 1.28f)
             val bgColor = when (theme) {
                 "yellow_box" -> Color.argb(235, 250, 204, 21)
                 "shorts_pop" -> Color.argb(0, 0, 0, 0)
@@ -1728,7 +1759,7 @@ class StudioRenderer {
                         isAct && theme == "reels_pop" -> Color.parseColor("#38BDF8")
                         isAct && theme == "shorts_pop" -> Color.parseColor("#4ADE80")
                         isAct -> Color.parseColor("#FDE047")
-                        else -> Color.parseColor("#F8FAFC")
+                        else -> if (karaoke) Color.argb(222, 248, 250, 252) else Color.parseColor("#F8FAFC")
                     }
                     if (strokeP.strokeWidth > 0.2f) canvas.drawText(w, xc, yc, strokeP)
                     canvas.drawText(w, xc, yc, tp)

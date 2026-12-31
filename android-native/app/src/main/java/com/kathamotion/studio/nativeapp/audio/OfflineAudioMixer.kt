@@ -7,6 +7,8 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import com.kathamotion.studio.nativeapp.data.ProjectEngine
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -35,7 +37,8 @@ object OfflineAudioMixer {
         val pcm16Mono: ShortArray,
         val lipSyncByShotId: Map<String, FloatArray>,
         val voiceCount: Int,
-        val notes: String
+        val notes: String,
+        val wordTimingsByShotId: Map<String, JSONArray> = emptyMap()
     )
 
     fun readWavToMonoFloat(file: File, targetRate: Int = SAMPLE_RATE): FloatArray? {
@@ -344,7 +347,8 @@ object OfflineAudioMixer {
         val mix = FloatArray(totalSamples)
         val voiceActivity = FloatArray(totalSamples)
         val lipMap = mutableMapOf<String, FloatArray>()
-        val shots = proj.optJSONArray("shots") ?: return MixedAudioResult(ShortArray(totalSamples), emptyMap(), 0, "No shots")
+        val wordTimingsMap = mutableMapOf<String, JSONArray>()
+        val shots = proj.optJSONArray("shots") ?: return MixedAudioResult(ShortArray(totalSamples), emptyMap(), 0, "No shots", emptyMap())
         val sounds = proj.optJSONObject("sounds")
         val actorsObj = proj.optJSONObject("actors")
         var voiceCount = 0
@@ -414,6 +418,7 @@ object OfflineAudioMixer {
                 }
             }
             if (shotVoicePcm != null) {
+                val dryForTiming = shotVoicePcm
                 var voiceFx = sh.optString("voice_fx")
                 if (voiceFx.isBlank()) {
                     val sp = sh.optString("speaker")
@@ -439,6 +444,16 @@ object OfflineAudioMixer {
                 val maxLen = min(endIdx - startIdx, shotVoicePcm.size)
                 val leadPad = min(SAMPLE_RATE / 10, max(0, (endIdx - startIdx - maxLen) / 4))
                 val writeLen = min(endIdx - startIdx - leadPad, shotVoicePcm.size)
+                val capText = ProjectEngine.resolveCaptionText(proj, sh)
+                if (capText.isNotEmpty() && writeLen > 0) {
+                    wordTimingsMap[shId] = ProjectEngine.computeWordTimings(
+                        text = capText,
+                        startOffsetSec = leadPad.toFloat() / SAMPLE_RATE.toFloat(),
+                        totalAudioSec = writeLen.toFloat() / SAMPLE_RATE.toFloat(),
+                        pcm = dryForTiming,
+                        sampleRate = SAMPLE_RATE
+                    )
+                }
                 for (k in 0 until writeLen) {
                     val dst = startIdx + leadPad + k
                     if (dst >= totalSamples) break
@@ -557,7 +572,7 @@ object OfflineAudioMixer {
             (limited * Short.MAX_VALUE).toInt().toShort()
         }
         val notes = "Mixed ${String.format("%.1f", totalSec)}s PCM (${voiceCount} voice tracks, auto-duck=${audio.autoDuck})"
-        return MixedAudioResult(outPcm, lipMap, voiceCount, notes)
+        return MixedAudioResult(outPcm, lipMap, voiceCount, notes, wordTimingsMap)
     }
 
     private fun mixSfxInto(mix: FloatArray, sfxSpec: JSONObject, baseStartIdx: Int, sfxVol: Float) {

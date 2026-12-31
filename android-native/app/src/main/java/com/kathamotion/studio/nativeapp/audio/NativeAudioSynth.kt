@@ -87,9 +87,17 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
     @Volatile var onTtsReadyCallback: (() -> Unit)? = null
 
     private val synthLatches = ConcurrentHashMap<String, Pair<CountDownLatch, BooleanArray>>()
+    private val utteranceShotMap = ConcurrentHashMap<String, String>()
     private val ttsSynthLock = Any()
     @Volatile var lastSynthError: String = ""
         private set
+    @Volatile var liveSpokenShotId: String = ""
+        private set
+    @Volatile var liveSpokenCharStart: Int = -1
+        private set
+    @Volatile var liveSpokenCharEnd: Int = -1
+        private set
+    @Volatile private var shotTtsPlayingId: String = ""
 
     private var tts: TextToSpeech? = createTtsInstance(currentEnginePkg)
     private var micRecorder: MediaRecorder? = null
@@ -113,6 +121,12 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 if (utteranceId?.startsWith("km_") == true) {
+                    val mapped = utteranceShotMap[utteranceId]
+                    if (mapped != null) {
+                        liveSpokenShotId = mapped
+                        liveSpokenCharStart = 0
+                        liveSpokenCharEnd = 0
+                    }
                     liveTtsPulse = 0.78f
                     liveTtsPulseAtMs = System.currentTimeMillis()
                 }
@@ -120,6 +134,10 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
 
             override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
                 if (utteranceId?.startsWith("km_") == true) {
+                    val mapped = utteranceShotMap[utteranceId]
+                    if (mapped != null) liveSpokenShotId = mapped
+                    liveSpokenCharStart = start.coerceAtLeast(0)
+                    liveSpokenCharEnd = end.coerceAtLeast(liveSpokenCharStart)
                     val wordLen = max(1, end - start)
                     liveTtsPulse = (0.48f + min(0.52f, wordLen * 0.08f)).coerceIn(0.45f, 1f)
                     liveTtsPulseAtMs = System.currentTimeMillis()
@@ -132,7 +150,11 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
                         ok[0] = true
                         latch.countDown()
                     }
-                    if (utteranceId.startsWith("km_")) liveTtsPulse = 0f
+                    val mapped = utteranceShotMap.remove(utteranceId)
+                    if (utteranceId.startsWith("km_") && (mapped == null || mapped == liveSpokenShotId)) {
+                        liveTtsPulse = 0f
+                        clearLiveSpokenRange()
+                    }
                 }
             }
 
@@ -143,7 +165,11 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
                         ok[0] = false
                         latch.countDown()
                     }
-                    if (utteranceId.startsWith("km_")) liveTtsPulse = 0f
+                    val mapped = utteranceShotMap.remove(utteranceId)
+                    if (utteranceId.startsWith("km_") && (mapped == null || mapped == liveSpokenShotId)) {
+                        liveTtsPulse = 0f
+                        clearLiveSpokenRange()
+                    }
                 }
             }
 
@@ -153,7 +179,11 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
                         ok[0] = false
                         latch.countDown()
                     }
-                    if (utteranceId.startsWith("km_")) liveTtsPulse = 0f
+                    val mapped = utteranceShotMap.remove(utteranceId)
+                    if (utteranceId.startsWith("km_") && (mapped == null || mapped == liveSpokenShotId)) {
+                        liveTtsPulse = 0f
+                        clearLiveSpokenRange()
+                    }
                 }
             }
 
@@ -163,10 +193,27 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
                         ok[0] = false
                         latch.countDown()
                     }
-                    if (utteranceId.startsWith("km_")) liveTtsPulse = 0f
+                    val mapped = utteranceShotMap.remove(utteranceId)
+                    if (utteranceId.startsWith("km_") && (mapped == null || mapped == liveSpokenShotId)) {
+                        liveTtsPulse = 0f
+                        clearLiveSpokenRange()
+                    }
                 }
             }
         })
+    }
+
+    fun clearLiveSpokenRange() {
+        liveSpokenShotId = ""
+        liveSpokenCharStart = -1
+        liveSpokenCharEnd = -1
+    }
+
+    fun getLiveSpokenCharStart(shotId: String): Int? {
+        if (shotId.isBlank()) return null
+        val start = liveSpokenCharStart
+        if (start < 0 || liveSpokenShotId != shotId) return null
+        return if (isTtsSpeaking()) start else null
     }
 
     override fun onInit(status: Int) {
@@ -718,7 +765,8 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         pitch: Float = ttsPitch,
         rate: Float = ttsRate,
         voiceNameOverride: String? = null,
-        force: Boolean = false
+        force: Boolean = false,
+        shotId: String? = null
     ) {
         if ((!ttsEnabled && !force) || !ttsReady || text.isBlank()) return
         val eng = tts ?: return
@@ -730,10 +778,20 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         }
         eng.setPitch(pitch.coerceIn(0.6f, 1.8f))
         eng.setSpeechRate(rate.coerceIn(0.5f, 1.8f))
-        eng.speak(text, TextToSpeech.QUEUE_FLUSH, null, "km_${System.currentTimeMillis()}")
+        val uttId = "km_${System.currentTimeMillis()}_${(Math.random() * 9999).toInt()}"
+        clearLiveSpokenRange()
+        if (!shotId.isNullOrBlank()) {
+            utteranceShotMap[uttId] = shotId
+            liveSpokenShotId = shotId
+            liveSpokenCharStart = 0
+            liveSpokenCharEnd = 0
+        }
+        eng.speak(text, TextToSpeech.QUEUE_FLUSH, null, uttId)
     }
 
     fun stopTts() {
+        clearLiveSpokenRange()
+        utteranceShotMap.clear()
         try { tts?.stop() } catch (_: Exception) {}
     }
 
@@ -816,6 +874,7 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
                 start()
             }
             shotTtsPlayer = mp
+            shotTtsPlayingId = shotId
             liveTtsPulse = 0.72f
             liveTtsPulseAtMs = System.currentTimeMillis()
             true
@@ -826,6 +885,16 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
 
     fun isShotTtsPlaying(): Boolean = try { shotTtsPlayer?.isPlaying == true } catch (_: Exception) { false }
 
+    fun getShotTtsPositionSec(shotId: String): Float? {
+        if (shotId.isBlank() || shotTtsPlayingId != shotId) return null
+        return try {
+            val mp = shotTtsPlayer ?: return null
+            if (!mp.isPlaying) null else mp.currentPosition / 1000f
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun pulseShotTtsLipSync() {
         if (isShotTtsPlaying()) {
             liveTtsPulse = 0.45f + abs(sin(System.currentTimeMillis() / 90.0)).toFloat() * 0.45f
@@ -834,6 +903,7 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
     }
 
     fun stopShotTts() {
+        shotTtsPlayingId = ""
         try { shotTtsPlayer?.stop() } catch (_: Exception) {}
         try { shotTtsPlayer?.release() } catch (_: Exception) {}
         shotTtsPlayer = null

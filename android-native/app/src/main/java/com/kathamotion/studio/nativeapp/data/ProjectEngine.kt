@@ -7,8 +7,11 @@ import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import java.util.regex.Pattern
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 data class SavedProjectItem(
     val id: String,
@@ -402,6 +405,253 @@ object ProjectEngine {
         return base.optJSONObject("angles")?.optJSONObject(shotType) ?: base
     }
 
+    fun useNarratedCaptions(proj: JSONObject): Boolean {
+        return proj.optJSONObject("meta")?.optJSONObject("subtitle")?.optBoolean("useNarratedText", true) ?: true
+    }
+
+    fun resolveCaptionText(proj: JSONObject, shot: JSONObject): String {
+        val narrated = shot.optString("tts_text").trim()
+        val caption = shot.optString("caption").trim()
+        return if (useNarratedCaptions(proj)) {
+            narrated.ifBlank { caption }
+        } else {
+            caption.ifBlank { narrated }
+        }
+    }
+
+    fun splitCaptionWords(text: String): List<String> {
+        return text.split(Regex("\\s+")).filter { it.isNotBlank() }
+    }
+
+    /** Maps a character offset (e.g. Android TTS UtteranceProgressListener.onRangeStart) to the exact word index in [splitCaptionWords]. */
+    fun wordIndexFromCharOffset(text: String, charOffset: Int): Int {
+        if (text.isBlank()) return 0
+        val target = charOffset.coerceIn(0, text.lastIndex)
+        var i = 0
+        var wordIdx = 0
+        var lastStartIdx = 0
+        while (i < text.length) {
+            while (i < text.length && text[i].isWhitespace()) i++
+            if (i >= text.length) break
+            val start = i
+            while (i < text.length && !text[i].isWhitespace()) i++
+            val end = i
+            if (target in start until end) return wordIdx
+            if (target < start) return lastStartIdx
+            lastStartIdx = wordIdx
+            wordIdx++
+        }
+        return lastStartIdx
+    }
+
+    private fun wordSpeakWeight(word: String): Float {
+        var w = 0f
+        for (ch in word) {
+            val code = ch.code
+            w += when {
+                ch.isLetter() && code < 0x0900 -> {
+                    if (ch.lowercaseChar() in "aeiou") 1.15f else 0.88f
+                }
+                ch.isDigit() -> 1.65f
+                code in 0x0905..0x0914 -> 1.25f // Devanagari independent vowels
+                code in 0x0915..0x0939 || code in 0x0958..0x095F -> 1.08f // Devanagari consonants
+                code in 0x093E..0x094C -> 0.55f // Devanagari vowel matras
+                code == 0x094D -> -0.35f // Devanagari halant (virama joins consonant cluster)
+                code == 0x0902 || code == 0x0901 || code == 0x0903 -> 0.35f // Anusvara / Chandrabindu / Visarga
+                code in 0x0966..0x096F -> 1.6f // Devanagari digits
+                ch == '\'' || ch == '-' || ch == '’' -> 0.1f
+                else -> 0f
+            }
+        }
+        return w.coerceAtLeast(0.95f)
+    }
+
+    private fun wordPauseWeight(word: String): Float {
+        val trimmed = word.trimEnd('"', '\'', ')', ']', '”', '’', '»')
+        return when {
+            trimmed.endsWith("...") || trimmed.endsWith("…") -> 2.8f
+            trimmed.endsWith("॥") || trimmed.endsWith("।") ||
+                trimmed.endsWith(".") || trimmed.endsWith("?") || trimmed.endsWith("!") -> 2.15f
+            trimmed.endsWith(",") || trimmed.endsWith(";") || trimmed.endsWith(":") ||
+                trimmed.endsWith("—") || trimmed.endsWith("–") -> 1.1f
+            else -> 0.18f
+        }
+    }
+
+    /**
+     * Computes exact per-word `[startSec, endSec]` timings relative to shot start (0f).
+     * When [pcm] is provided, trims leading/trailing silence by RMS energy and snaps internal
+     * word boundaries toward local low-energy inter-word valleys.
+     */
+    fun computeWordTimings(
+        text: String,
+        startOffsetSec: Float,
+        totalAudioSec: Float,
+        pcm: FloatArray? = null,
+        sampleRate: Int = 22050
+    ): JSONArray {
+        val out = JSONArray()
+        val words = splitCaptionWords(text)
+        if (words.isEmpty()) return out
+
+        val safeDur = totalAudioSec.coerceAtLeast(0.2f)
+        var speechStart = startOffsetSec.coerceAtLeast(0f)
+        var speechEnd = speechStart + safeDur
+        var frameRms: FloatArray? = null
+        val frameHopSec = 0.015f
+
+        if (pcm != null && pcm.isNotEmpty() && sampleRate >= 8000) {
+            val hop = max(1, (sampleRate * frameHopSec).toInt())
+            val frameCount = (pcm.size + hop - 1) / hop
+            val rmsArr = FloatArray(frameCount)
+            var peak = 0f
+            for (fi in 0 until frameCount) {
+                val s0 = fi * hop
+                val s1 = min(pcm.size, s0 + hop)
+                var sq = 0f
+                for (k in s0 until s1) {
+                    val v = pcm[k]
+                    sq += v * v
+                }
+                val r = sqrt(sq / max(1, s1 - s0))
+                rmsArr[fi] = r
+                if (r > peak) peak = r
+            }
+            if (peak > 0.004f) {
+                val thresh = max(peak * 0.065f, 0.0045f)
+                var firstActive = 0
+                while (firstActive < frameCount && rmsArr[firstActive] < thresh) firstActive++
+                var lastActive = frameCount - 1
+                while (lastActive > firstActive && rmsArr[lastActive] < thresh) lastActive--
+                if (lastActive > firstActive + 2) {
+                    val leadTrim = (firstActive * frameHopSec).coerceIn(0f, safeDur * 0.45f)
+                    val tailEnd = ((lastActive + 1) * frameHopSec).coerceIn(leadTrim + 0.15f, safeDur)
+                    speechStart = startOffsetSec.coerceAtLeast(0f) + leadTrim
+                    speechEnd = startOffsetSec.coerceAtLeast(0f) + tailEnd
+                    frameRms = rmsArr
+                }
+            }
+        }
+
+        val span = (speechEnd - speechStart).coerceAtLeast(0.18f)
+        val speakWeights = FloatArray(words.size) { i -> wordSpeakWeight(words[i]) }
+        val pauseWeights = FloatArray(words.size) { i ->
+            if (i == words.lastIndex) 0f else wordPauseWeight(words[i])
+        }
+        val totalWeight = (speakWeights.sum() + pauseWeights.sum()).coerceAtLeast(1f)
+
+        // Initial phonetic + punctuation weighted word boundaries
+        val wordStarts = FloatArray(words.size)
+        val wordEnds = FloatArray(words.size)
+        var acc = speechStart
+        for (i in words.indices) {
+            val wDur = (speakWeights[i] / totalWeight) * span
+            val pDur = (pauseWeights[i] / totalWeight) * span
+            wordStarts[i] = acc
+            wordEnds[i] = acc + wDur
+            acc += wDur + pDur
+        }
+        wordEnds[words.lastIndex] = speechEnd
+
+        // Snap internal boundaries slightly toward local RMS energy dips (real word gaps)
+        val rms = frameRms
+        if (rms != null && words.size > 1 && rms.size >= words.size * 3) {
+            val minWordSec = (span / (words.size * 3.8f)).coerceIn(0.055f, 0.14f)
+            val snapRadiusFrames = ((0.11f / frameHopSec).roundToInt()).coerceIn(2, 10)
+            for (i in 1 until words.size) {
+                val targetAbs = wordStarts[i]
+                val targetRel = (targetAbs - startOffsetSec.coerceAtLeast(0f)).coerceAtLeast(0f)
+                val centerF = (targetRel / frameHopSec).roundToInt().coerceIn(0, rms.lastIndex)
+                val minBound = wordStarts[i - 1] + minWordSec
+                val maxBound = wordEnds[i] - minWordSec
+                if (maxBound <= minBound) continue
+
+                var bestF = centerF
+                var bestScore = Float.MAX_VALUE
+                val lo = max(0, centerF - snapRadiusFrames)
+                val hi = min(rms.lastIndex, centerF + snapRadiusFrames)
+                var maxLocal = 0.001f
+                for (fi in lo..hi) if (rms[fi] > maxLocal) maxLocal = rms[fi]
+                for (fi in lo..hi) {
+                    val candAbs = startOffsetSec.coerceAtLeast(0f) + fi * frameHopSec
+                    if (candAbs < minBound || candAbs > maxBound) continue
+                    val energyNorm = rms[fi] / maxLocal
+                    val distPenalty = abs(fi - centerF).toFloat() / max(1f, snapRadiusFrames.toFloat()) * 0.35f
+                    val score = energyNorm + distPenalty
+                    if (score < bestScore) {
+                        bestScore = score
+                        bestF = fi
+                    }
+                }
+                val snappedAbs = (startOffsetSec.coerceAtLeast(0f) + bestF * frameHopSec).coerceIn(minBound, maxBound)
+                val gap = (wordStarts[i] - wordEnds[i - 1]).coerceIn(0f, 0.18f)
+                wordStarts[i] = snappedAbs
+                wordEnds[i - 1] = max(wordStarts[i - 1] + minWordSec * 0.6f, snappedAbs - gap * 0.35f)
+            }
+        }
+
+        for (i in words.indices) {
+            val pair = JSONArray()
+            val s = ((wordStarts[i] * 1000f).roundToInt() / 1000f).coerceAtLeast(0f)
+            val e = ((max(wordStarts[i] + 0.04f, wordEnds[i]) * 1000f).roundToInt() / 1000f)
+            pair.put(s.toDouble())
+            pair.put(e.toDouble())
+            out.put(pair)
+        }
+        return out
+    }
+
+    /**
+     * Resolves the currently spoken word index using strict priority:
+     * 1) Exact live Android TTS `onRangeStart` override
+     * 2) Pre-computed RMS-aligned `word_timings` (from MP4 mixer or saved TTS WAV)
+     * 3) Smart syllable + punctuation weighted timing over the shot duration
+     */
+    fun resolveActiveWordIndex(
+        words: List<String>,
+        text: String,
+        localT: Float,
+        dur: Float,
+        shot: JSONObject,
+        activeWordOverride: Int? = null,
+        wordTimingsOverride: JSONArray? = null
+    ): Int {
+        if (words.isEmpty()) return 0
+        if (activeWordOverride != null && activeWordOverride >= 0) {
+            return activeWordOverride.coerceIn(0, words.lastIndex)
+        }
+
+        val savedText = shot.optString("word_timings_text")
+        val savedTimings = shot.optJSONArray("word_timings")?.takeIf {
+            it.length() == words.size && (savedText.isBlank() || savedText == text)
+        }
+        val timings = wordTimingsOverride?.takeIf { it.length() == words.size }
+            ?: savedTimings
+            ?: computeWordTimings(
+                text = text,
+                startOffsetSec = (dur * 0.05f).coerceIn(0.04f, 0.25f),
+                totalAudioSec = (dur * 0.86f).coerceAtLeast(0.25f),
+                pcm = null
+            )
+
+        if (timings.length() == words.size) {
+            val firstPair = timings.optJSONArray(0)
+            val firstStart = firstPair?.optDouble(0, 0.0)?.toFloat() ?: 0f
+            if (localT < firstStart) return 0
+            var candidate = 0
+            for (i in 0 until timings.length()) {
+                val pair = timings.optJSONArray(i) ?: continue
+                val ws = pair.optDouble(0, 0.0).toFloat()
+                val we = pair.optDouble(1, ws + 0.1).toFloat()
+                if (localT in ws..we) return i
+                if (localT >= ws) candidate = i
+            }
+            return candidate.coerceIn(0, words.lastIndex)
+        }
+
+        return ((localT / max(0.2f, dur)) * words.size).toInt().coerceIn(0, words.lastIndex)
+    }
+
     fun exportSrt(proj: JSONObject): String {
         val shots = proj.optJSONArray("shots") ?: return ""
         val sb = StringBuilder()
@@ -410,7 +660,7 @@ object ProjectEngine {
         for (i in 0 until shots.length()) {
             val sh = shots.optJSONObject(i) ?: continue
             val dur = max(0.5, sh.optDouble("duration", 3.0))
-            val txt = sh.optString("caption").ifBlank { sh.optString("tts_text") }.trim()
+            val txt = resolveCaptionText(proj, sh)
             if (txt.isNotEmpty()) {
                 sb.append(cueNum++).append('\n')
                 sb.append(fmtSrtTime(acc)).append(" --> ").append(fmtSrtTime(acc + dur - 0.05)).append('\n')

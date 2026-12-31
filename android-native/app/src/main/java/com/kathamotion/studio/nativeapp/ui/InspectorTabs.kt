@@ -1235,6 +1235,38 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
             val curFontKey = subMeta.optString("font", "sans_bold").ifBlank { "sans_bold" }
             val curFontLabel = allFontOptions.firstOrNull { it.first == curFontKey }?.second ?: "Sans Bold (Default)"
             val isCustomActive = curFontKey.startsWith("custom:")
+            val useNarratedCap = subMeta.optBoolean("useNarratedText", true)
+
+            Surface(
+                color = if (useNarratedCap) Color(0xFF0B291E) else KmColors.InputBg,
+                shape = RoundedCornerShape(7.dp),
+                border = BorderStroke(1.dp, if (useNarratedCap) KmColors.Ok else KmColors.Border)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            "Replace Caption w/ Narrated Text",
+                            color = if (useNarratedCap) Color(0xFF86EFAC) else KmColors.Text,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Uses TTS spoken line as subtitle so karaoke highlights each spoken word",
+                            color = KmColors.Muted,
+                            fontSize = 8.5.sp
+                        )
+                    }
+                    Switch(
+                        checked = useNarratedCap,
+                        onCheckedChange = { vm.setUseNarratedCaptions(it) },
+                        colors = SwitchDefaults.colors(checkedTrackColor = KmColors.Ok)
+                    )
+                }
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 KmDropdown("Position", listOf("bottom", "mid", "top"), subMeta.optString("pos", "bottom"), { vm.mutateProject { _ -> subMeta.put("pos", it) } }, Modifier.weight(1f))
@@ -1410,7 +1442,7 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
 
         InspectorCard("Shot Dialogue, Mic & Voiceover") {
             KmTextField("Speaker", shot.optString("speaker", "Narrator"), { vm.mutateProject { _ -> shot.put("speaker", it) } })
-            KmTextField("TTS Spoken Line", shot.optString("tts_text"), { vm.mutateProject { _ -> shot.put("tts_text", it) } }, singleLine = false, minLines = 2)
+            KmTextField("TTS Spoken Line", shot.optString("tts_text"), { vm.mutateProject { _ -> shot.put("tts_text", it); shot.remove("word_timings"); shot.remove("word_timings_text") } }, singleLine = false, minLines = 2)
             KmTextField("Subtitle Caption", shot.optString("caption"), { vm.mutateProject { _ -> shot.put("caption", it) } }, singleLine = false, minLines = 2)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 KmButton(if (vm.isRecordingMic) "Stop Mic ■" else "Record Mic ●", onRequestMic, danger = vm.isRecordingMic, modifier = Modifier.weight(1f))

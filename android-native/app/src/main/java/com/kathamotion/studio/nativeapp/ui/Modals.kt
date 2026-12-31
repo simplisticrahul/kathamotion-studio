@@ -42,6 +42,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
+import com.kathamotion.studio.nativeapp.data.ProjectEngine
 import java.util.Locale
 
 @Composable
@@ -219,7 +220,7 @@ private fun StoryboardModal(vm: StudioViewModel) {
                         Box(Modifier.fillMaxWidth().height(72.dp).background(KmColors.InputBg))
                     }
                     Text("#${idx + 1} · ${sh.optString("scene")}", color = KmColors.Text, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text(sh.optString("caption").ifBlank { "(Beat)" }, color = KmColors.Muted, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(ProjectEngine.resolveCaptionText(vm.proj, sh).ifBlank { "(Beat)" }, color = KmColors.Muted, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         KmButton("←", { vm.moveShot(idx, idx - 1) })
                         KmButton("→", { vm.moveShot(idx, idx + 1) })
@@ -379,7 +380,7 @@ private fun QuickSearchModal(vm: StudioViewModel) {
             for (i in 0 until shots.length()) {
                 val sh = shots.optJSONObject(i) ?: continue
                 val sc = sh.optString("scene")
-                val cap = sh.optString("caption").ifBlank { sh.optString("tts_text") }
+                val cap = ProjectEngine.resolveCaptionText(vm.proj, sh)
                 val dur = sh.optDouble("duration", 3.0)
                 val camType = sh.optJSONObject("camera")?.optString("shot_type").orEmpty()
                 out.add(

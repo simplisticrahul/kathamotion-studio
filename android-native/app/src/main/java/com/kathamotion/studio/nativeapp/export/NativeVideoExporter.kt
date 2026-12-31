@@ -81,6 +81,7 @@ object NativeVideoExporter {
         var audioReady = false
         var audioNote = "Video only"
         var lipSyncMap: Map<String, FloatArray> = emptyMap()
+        var wordTimingsMap: Map<String, org.json.JSONArray> = emptyMap()
 
         try {
             // STEP 1: Offline audio + TTS mix (also extracts frame-exact lip-sync envelopes!)
@@ -104,6 +105,7 @@ object NativeVideoExporter {
                 if (isCancelled()) return@withContext Result.failure(Exception("Cancelled"))
                 if (mixed != null) {
                     lipSyncMap = mixed.lipSyncByShotId
+                    wordTimingsMap = mixed.wordTimingsByShotId
                     audioNote = mixed.notes
                     withContext(Dispatchers.Main) { onProgress(12, "Encoding AAC-LC audio track...") }
                     audioReady = OfflineAudioMixer.encodePcmToAacMp4(
@@ -180,6 +182,9 @@ object NativeVideoExporter {
                         env[ei]
                     } else null
                 }
+                val shotWordTimings = timing?.let { tm ->
+                    wordTimingsMap[tm.shot.optString("id", "shot_${tm.index}")]
+                }
                 val canvas = surface.lockCanvas(null)
                 try {
                     renderer.renderFrame(
@@ -197,7 +202,8 @@ object NativeVideoExporter {
                         showCaptions = burnCaptions,
                         fastPreview = false,
                         suppressOverlays = true,
-                        lipSyncLevel = lipLevel
+                        lipSyncLevel = lipLevel,
+                        wordTimingsOverride = shotWordTimings
                     )
                 } finally {
                     surface.unlockCanvasAndPost(canvas)

@@ -616,23 +616,33 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
             // Row 3: Inline Quick Caption editor for active shot
             val activeShot = vm.curShot()
             if (activeShot != null) {
-                val capVal = activeShot.optString("caption").ifBlank { activeShot.optString("tts_text") }
+                val useNarrCap = vm.isUsingNarratedCaptions()
+                val capVal = ProjectEngine.resolveCaptionText(vm.proj, activeShot)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(6.dp))
                         .background(KmColors.InputBg)
                         .border(1.dp, KmColors.Border, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        "CAP",
-                        color = KmColors.Accent2,
-                        fontSize = 8.5.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (useNarrCap) Color(0xFF0E3A29) else Color(0xFF1E293B))
+                            .border(1.dp, if (useNarrCap) KmColors.Ok else KmColors.Border, RoundedCornerShape(4.dp))
+                            .clickable { vm.setUseNarratedCaptions(!useNarrCap) }
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            if (useNarrCap) "TTS→CAP ON" else "CAP",
+                            color = if (useNarrCap) Color(0xFF86EFAC) else KmColors.Accent2,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                     BasicTextField(
                         value = capVal,
                         onValueChange = { vm.updateActiveShotCaption(it) },
@@ -642,7 +652,13 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                         modifier = Modifier.weight(1f),
                         decorationBox = { inner ->
                             Box {
-                                if (capVal.isEmpty()) Text("Tap to type shot caption / TTS line…", color = Color(0xFF475569), fontSize = 10.sp)
+                                if (capVal.isEmpty()) {
+                                    Text(
+                                        if (useNarrCap) "Tap to type narrated TTS caption…" else "Tap to type custom caption…",
+                                        color = Color(0xFF475569),
+                                        fontSize = 10.sp
+                                    )
+                                }
                                 inner()
                             }
                         }
@@ -797,6 +813,7 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
             val ph = (hInt * 0.6f).toInt().coerceAtLeast(180)
             val pBmp = android.graphics.Bitmap.createBitmap(pw, ph, android.graphics.Bitmap.Config.ARGB_8888)
             val pc = android.graphics.Canvas(pBmp)
+            val liveWordIdx = if (vm.isPlaying) vm.getLiveSpokenWordIndex() else null
             vm.renderer.renderFrame(
                 canvas = pc, w = pw, h = ph, proj = vm.proj, playTime = pt,
                 isPlaying = vm.isPlaying, activeShotIdx = vm.activeShotIdx, selectedInstIdx = vm.activeInstIdx,
@@ -806,11 +823,13 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                 lipSyncLevel = if (vm.isPlaying) vm.audio.getLiveLipSyncLevel() else null,
                 showOnionSkin = vm.showOnionSkin, showSafeZones = vm.showSafeZones,
                 snapGuideX = vm.snapGuideX, snapGuideY = vm.snapGuideY,
-                selectedPropIdx = vm.selectedPropIdx, showPoseHandles = vm.poseMode
+                selectedPropIdx = vm.selectedPropIdx, showPoseHandles = vm.poseMode,
+                activeWordOverride = liveWordIdx
             )
             nativeC.drawBitmap(pBmp, null, android.graphics.RectF(0f, 0f, size.width, size.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
             pBmp.recycle()
         } else {
+            val liveWordIdx = if (vm.isPlaying) vm.getLiveSpokenWordIndex() else null
             vm.renderer.renderFrame(
                 canvas = nativeC, w = wInt, h = hInt, proj = vm.proj, playTime = pt,
                 isPlaying = vm.isPlaying, activeShotIdx = vm.activeShotIdx, selectedInstIdx = vm.activeInstIdx,
@@ -820,7 +839,8 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                 lipSyncLevel = if (vm.isPlaying) vm.audio.getLiveLipSyncLevel() else null,
                 showOnionSkin = vm.showOnionSkin, showSafeZones = vm.showSafeZones,
                 snapGuideX = vm.snapGuideX, snapGuideY = vm.snapGuideY,
-                selectedPropIdx = vm.selectedPropIdx, showPoseHandles = vm.poseMode
+                selectedPropIdx = vm.selectedPropIdx, showPoseHandles = vm.poseMode,
+                activeWordOverride = liveWordIdx
             )
         }
         val ms = (System.nanoTime() - t0) / 1_000_000f
