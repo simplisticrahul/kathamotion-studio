@@ -996,32 +996,40 @@ object CharacterRenderer {
             canvas.translate(0f, 40f)
             drawHand(canvas, skin, skinSh, ink, isBackLimb, thumbDir, handPose, isBackView = isBack)
             if (boneName == targetHandBone && handPropKind.isNotBlank() && !isSil) {
-                canvas.save()
-                // Anchor directly at the gripping palm center (wrist + 6.8px) instead of above the wrist
-                canvas.translate(0f, 6.8f)
-                if (handPropUpright) {
-                    canvas.rotate(-(elA * 180.0 / PI).toFloat())
-                    if (armScaleY != 1f && abs(armScaleY) > 0.05f) canvas.scale(1f, 1f / armScaleY)
-                    canvas.rotate(-(shA * 180.0 / PI).toFloat())
-                    if (appliedTorsoScaleY != 1f && abs(appliedTorsoScaleY) > 0.05f) canvas.scale(1f, 1f / appliedTorsoScaleY)
-                    canvas.rotate(-appliedTorsoRotDeg)
+                val propSave = canvas.save()
+                try {
+                    // Anchor directly at the gripping palm center (wrist + 6.8px) instead of above the wrist
+                    canvas.translate(0f, 6.8f)
+                    if (handPropUpright) {
+                        if (elA.isFinite()) canvas.rotate(-(elA * 180.0 / PI).toFloat())
+                        if (armScaleY.isFinite() && armScaleY != 1f && abs(armScaleY) > 0.05f) canvas.scale(1f, 1f / armScaleY)
+                        if (shA.isFinite()) canvas.rotate(-(shA * 180.0 / PI).toFloat())
+                        if (appliedTorsoScaleY.isFinite() && appliedTorsoScaleY != 1f && abs(appliedTorsoScaleY) > 0.05f) canvas.scale(1f, 1f / appliedTorsoScaleY)
+                        if (appliedTorsoRotDeg.isFinite()) canvas.rotate(-appliedTorsoRotDeg)
+                    }
+                    canvas.translate(
+                        if (handPropOffX.isFinite()) handPropOffX else 0f,
+                        if (handPropOffY.isFinite()) handPropOffY else 0f
+                    )
+                    if (handPropRot.isFinite()) canvas.rotate(handPropRot)
+                    val safeSc = if (handPropScale.isFinite()) handPropScale.coerceIn(0.25f, 3.5f) else 1f
+                    canvas.scale(safeSc, safeSc)
+                    drawHandProp(
+                        canvas = canvas,
+                        prop = handPropKind,
+                        ink = ink,
+                        skin = if (isBackLimb) skinSh else skin,
+                        localT = if (localT.isFinite()) localT else 0f,
+                        view = view,
+                        motionId = activeMotionId,
+                        elA = if (elA.isFinite()) elA else 0f,
+                        isRightHand = boneName == "handR",
+                        thumbDir = thumbDir
+                    )
+                } catch (_: Throwable) {
+                } finally {
+                    canvas.restoreToCount(propSave)
                 }
-                canvas.translate(handPropOffX, handPropOffY)
-                canvas.rotate(handPropRot)
-                canvas.scale(handPropScale, handPropScale)
-                drawHandProp(
-                    canvas = canvas,
-                    prop = handPropKind,
-                    ink = ink,
-                    skin = if (isBackLimb) skinSh else skin,
-                    localT = localT,
-                    view = view,
-                    motionId = activeMotionId,
-                    elA = elA,
-                    isRightHand = boneName == "handR",
-                    thumbDir = thumbDir
-                )
-                canvas.restore()
             }
             if (atts != null) {
                 val suppressLegacyPhoneBox = boneName == targetHandBone && handPropKind in setOf("smartphone", "phone")

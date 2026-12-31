@@ -808,40 +808,52 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
         val nativeC = drawContext.canvas.nativeCanvas
         val wInt = size.width.toInt().coerceAtLeast(1)
         val hInt = size.height.toInt().coerceAtLeast(1)
-        if (vm.proxyPreview && wInt > 420 && hInt > 240) {
-            val pw = (wInt * 0.6f).toInt().coerceAtLeast(320)
-            val ph = (hInt * 0.6f).toInt().coerceAtLeast(180)
-            val pBmp = android.graphics.Bitmap.createBitmap(pw, ph, android.graphics.Bitmap.Config.ARGB_8888)
-            val pc = android.graphics.Canvas(pBmp)
-            val liveWordIdx = if (vm.isPlaying) vm.getLiveSpokenWordIndex() else null
-            vm.renderer.renderFrame(
-                canvas = pc, w = pw, h = ph, proj = vm.proj, playTime = pt,
-                isPlaying = vm.isPlaying, activeShotIdx = vm.activeShotIdx, selectedInstIdx = vm.activeInstIdx,
-                showGizmos = vm.showGizmos, showCamBox = vm.showCamBox, showGuides = vm.showGuides,
-                showCaptions = vm.showCaptions, fastPreview = true, suppressOverlays = false,
-                freezeSelectedAtStart = vm.isDraggingWalkArrow,
-                lipSyncLevel = if (vm.isPlaying) vm.audio.getLiveLipSyncLevel() else null,
-                showOnionSkin = vm.showOnionSkin, showSafeZones = vm.showSafeZones,
-                snapGuideX = vm.snapGuideX, snapGuideY = vm.snapGuideY,
-                selectedPropIdx = vm.selectedPropIdx, showPoseHandles = vm.poseMode,
-                activeWordOverride = liveWordIdx
-            )
-            nativeC.drawBitmap(pBmp, null, android.graphics.RectF(0f, 0f, size.width, size.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
-            pBmp.recycle()
-        } else {
-            val liveWordIdx = if (vm.isPlaying) vm.getLiveSpokenWordIndex() else null
-            vm.renderer.renderFrame(
-                canvas = nativeC, w = wInt, h = hInt, proj = vm.proj, playTime = pt,
-                isPlaying = vm.isPlaying, activeShotIdx = vm.activeShotIdx, selectedInstIdx = vm.activeInstIdx,
-                showGizmos = vm.showGizmos, showCamBox = vm.showCamBox, showGuides = vm.showGuides,
-                showCaptions = vm.showCaptions, fastPreview = vm.fastPreview, suppressOverlays = false,
-                freezeSelectedAtStart = vm.isDraggingWalkArrow,
-                lipSyncLevel = if (vm.isPlaying) vm.audio.getLiveLipSyncLevel() else null,
-                showOnionSkin = vm.showOnionSkin, showSafeZones = vm.showSafeZones,
-                snapGuideX = vm.snapGuideX, snapGuideY = vm.snapGuideY,
-                selectedPropIdx = vm.selectedPropIdx, showPoseHandles = vm.poseMode,
-                activeWordOverride = liveWordIdx
-            )
+        try {
+            if (vm.proxyPreview && wInt > 420 && hInt > 240) {
+                val pw = (wInt * 0.6f).toInt().coerceAtLeast(320)
+                val ph = (hInt * 0.6f).toInt().coerceAtLeast(180)
+                val pBmp = android.graphics.Bitmap.createBitmap(pw, ph, android.graphics.Bitmap.Config.ARGB_8888)
+                try {
+                    val pc = android.graphics.Canvas(pBmp)
+                    val liveWordIdx = if (vm.isPlaying) vm.getLiveSpokenWordIndex() else null
+                    vm.renderer.renderFrame(
+                        canvas = pc, w = pw, h = ph, proj = vm.proj, playTime = pt,
+                        isPlaying = vm.isPlaying, activeShotIdx = vm.activeShotIdx, selectedInstIdx = vm.activeInstIdx,
+                        showGizmos = vm.showGizmos, showCamBox = vm.showCamBox, showGuides = vm.showGuides,
+                        showCaptions = vm.showCaptions, fastPreview = true, suppressOverlays = false,
+                        freezeSelectedAtStart = vm.isDraggingWalkArrow,
+                        lipSyncLevel = if (vm.isPlaying) vm.audio.getLiveLipSyncLevel() else null,
+                        showOnionSkin = vm.showOnionSkin, showSafeZones = vm.showSafeZones,
+                        snapGuideX = vm.snapGuideX, snapGuideY = vm.snapGuideY,
+                        selectedPropIdx = vm.selectedPropIdx, showPoseHandles = vm.poseMode,
+                        activeWordOverride = liveWordIdx
+                    )
+                    nativeC.drawBitmap(pBmp, null, android.graphics.RectF(0f, 0f, size.width, size.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                } finally {
+                    pBmp.recycle()
+                }
+            } else {
+                val liveWordIdx = if (vm.isPlaying) vm.getLiveSpokenWordIndex() else null
+                vm.renderer.renderFrame(
+                    canvas = nativeC, w = wInt, h = hInt, proj = vm.proj, playTime = pt,
+                    isPlaying = vm.isPlaying, activeShotIdx = vm.activeShotIdx, selectedInstIdx = vm.activeInstIdx,
+                    showGizmos = vm.showGizmos, showCamBox = vm.showCamBox, showGuides = vm.showGuides,
+                    showCaptions = vm.showCaptions, fastPreview = vm.fastPreview, suppressOverlays = false,
+                    freezeSelectedAtStart = vm.isDraggingWalkArrow,
+                    lipSyncLevel = if (vm.isPlaying) vm.audio.getLiveLipSyncLevel() else null,
+                    showOnionSkin = vm.showOnionSkin, showSafeZones = vm.showSafeZones,
+                    snapGuideX = vm.snapGuideX, snapGuideY = vm.snapGuideY,
+                    selectedPropIdx = vm.selectedPropIdx, showPoseHandles = vm.poseMode,
+                    activeWordOverride = liveWordIdx
+                )
+            }
+        } catch (t: Throwable) {
+            val errP = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.parseColor("#FCA5A5")
+                textSize = 26f
+            }
+            nativeC.drawColor(android.graphics.Color.parseColor("#111827"))
+            nativeC.drawText("Render error: ${t.javaClass.simpleName}: ${t.message?.take(60).orEmpty()}", 24f, hInt * 0.5f, errP)
         }
         val ms = (System.nanoTime() - t0) / 1_000_000f
         if (!vm.isSimpleMode) {

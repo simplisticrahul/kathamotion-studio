@@ -11,8 +11,8 @@ android {
         applicationId = "com.kathamotion.studio.nativeapp"
         minSdk = 24
         targetSdk = 35
-        versionCode = 24
-        versionName = "4.7.0-native"
+        versionCode = 25
+        versionName = "4.7.1-native"
     }
 
     buildTypes {

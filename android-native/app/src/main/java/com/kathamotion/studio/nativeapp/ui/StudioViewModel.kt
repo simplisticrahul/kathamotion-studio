@@ -717,9 +717,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         revision++
         syncJsonFromScope()
         scheduleAutosave()
-        curShot()?.let { sh ->
-            val sid = sh.optString("id")
-            if (sid.isNotBlank()) renderSingleThumbnail(activeShotIdx)
+        if (recordHistory) {
+            curShot()?.let { sh ->
+                val sid = sh.optString("id")
+                if (sid.isNotBlank()) renderSingleThumbnail(activeShotIdx)
+            }
         }
     }
 
@@ -1811,18 +1813,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun renderSingleThumbnail(shotIdx: Int) {
-        val shots = proj.optJSONArray("shots") ?: return
-        if (shotIdx !in 0 until shots.length()) return
-        val sh = shots.getJSONObject(shotIdx)
-        val sid = sh.optString("id", "shot_$shotIdx")
-        val bmp = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        val st = ProjectEngine.getShotStartTime(proj, shotIdx) + 0.08f
-        renderer.renderFrame(
-            c, 160, 90, proj, st, false, shotIdx, -1,
-            false, false, false, false, true, true
-        )
-        shotThumbnails[sid] = bmp
+        try {
+            val shots = proj.optJSONArray("shots") ?: return
+            if (shotIdx !in 0 until shots.length()) return
+            val sh = shots.optJSONObject(shotIdx) ?: return
+            val sid = sh.optString("id", "shot_$shotIdx")
+            val bmp = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val st = ProjectEngine.getShotStartTime(proj, shotIdx) + 0.08f
+            renderer.renderFrame(
+                c, 160, 90, proj, st, false, shotIdx, -1,
+                false, false, false, false, true, true
+            )
+            shotThumbnails[sid] = bmp
+        } catch (_: Throwable) {}
     }
 
     fun fullTtsScript(): String {

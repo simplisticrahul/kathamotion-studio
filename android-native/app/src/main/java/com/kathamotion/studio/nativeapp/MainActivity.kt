@@ -1,17 +1,36 @@
 package com.kathamotion.studio.nativeapp
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.kathamotion.studio.nativeapp.theme.KathaMotionTheme
@@ -25,6 +44,21 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val crashPrefs = getSharedPreferences("kathamotion_crash_log", Context.MODE_PRIVATE)
+        val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                val report = buildString {
+                    appendLine("KathaMotion v4.7.1-native (code 25)")
+                    appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})")
+                    appendLine("Thread: ${thread.name}")
+                    appendLine(throwable.stackTraceToString().take(6000))
+                }
+                crashPrefs.edit().putString("last_crash", report).commit()
+            } catch (_: Throwable) {}
+            prevHandler?.uncaughtException(thread, throwable)
+        }
+
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
@@ -37,6 +71,7 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         setContent {
+            var crashReport by remember { mutableStateOf(crashPrefs.getString("last_crash", null)) }
             val jsonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) {
                     val s = uri.toString().lowercase()
@@ -97,6 +132,37 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 )
+                crashReport?.let { rep ->
+                    AlertDialog(
+                        onDismissRequest = {
+                            crashPrefs.edit().remove("last_crash").apply()
+                            crashReport = null
+                        },
+                        title = { Text("Previous Crash Details") },
+                        text = {
+                            Column(
+                                Modifier
+                                    .heightIn(max = 320.dp)
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                Text(rep, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("KathaMotion Crash", rep))
+                                Toast.makeText(this@MainActivity, "Crash log copied!", Toast.LENGTH_SHORT).show()
+                            }) { Text("Copy Log") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = {
+                                crashPrefs.edit().remove("last_crash").apply()
+                                crashReport = null
+                            }) { Text("Dismiss") }
+                        }
+                    )
+                }
             }
         }
     }

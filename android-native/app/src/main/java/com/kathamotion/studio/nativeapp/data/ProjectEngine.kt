@@ -494,8 +494,9 @@ object ProjectEngine {
         val words = splitCaptionWords(text)
         if (words.isEmpty()) return out
 
-        val safeDur = totalAudioSec.coerceAtLeast(0.2f)
-        var speechStart = startOffsetSec.coerceAtLeast(0f)
+        val safeDur = if (totalAudioSec.isFinite()) totalAudioSec.coerceAtLeast(0.2f) else 1.0f
+        val safeStart = if (startOffsetSec.isFinite()) startOffsetSec.coerceAtLeast(0f) else 0f
+        var speechStart = safeStart
         var speechEnd = speechStart + safeDur
         var frameRms: FloatArray? = null
         val frameHopSec = 0.015f
@@ -511,9 +512,9 @@ object ProjectEngine {
                 var sq = 0f
                 for (k in s0 until s1) {
                     val v = pcm[k]
-                    sq += v * v
+                    if (v.isFinite()) sq += v * v
                 }
-                val r = sqrt(sq / max(1, s1 - s0))
+                val r = sqrt((sq / max(1, s1 - s0)).coerceAtLeast(0f))
                 rmsArr[fi] = r
                 if (r > peak) peak = r
             }
@@ -524,10 +525,12 @@ object ProjectEngine {
                 var lastActive = frameCount - 1
                 while (lastActive > firstActive && rmsArr[lastActive] < thresh) lastActive--
                 if (lastActive > firstActive + 2) {
-                    val leadTrim = (firstActive * frameHopSec).coerceIn(0f, safeDur * 0.45f)
-                    val tailEnd = ((lastActive + 1) * frameHopSec).coerceIn(leadTrim + 0.15f, safeDur)
-                    speechStart = startOffsetSec.coerceAtLeast(0f) + leadTrim
-                    speechEnd = startOffsetSec.coerceAtLeast(0f) + tailEnd
+                    val maxLead = (safeDur * 0.45f).coerceAtLeast(0f)
+                    val leadTrim = (firstActive * frameHopSec).coerceIn(0f, maxLead)
+                    val minTail = min(safeDur, leadTrim + 0.15f)
+                    val tailEnd = ((lastActive + 1) * frameHopSec).coerceIn(minTail, safeDur)
+                    speechStart = safeStart + leadTrim
+                    speechEnd = safeStart + tailEnd
                     frameRms = rmsArr
                 }
             }
@@ -560,11 +563,11 @@ object ProjectEngine {
             val snapRadiusFrames = ((0.11f / frameHopSec).roundToInt()).coerceIn(2, 10)
             for (i in 1 until words.size) {
                 val targetAbs = wordStarts[i]
-                val targetRel = (targetAbs - startOffsetSec.coerceAtLeast(0f)).coerceAtLeast(0f)
+                val targetRel = (targetAbs - safeStart).coerceAtLeast(0f)
                 val centerF = (targetRel / frameHopSec).roundToInt().coerceIn(0, rms.lastIndex)
                 val minBound = wordStarts[i - 1] + minWordSec
                 val maxBound = wordEnds[i] - minWordSec
-                if (maxBound <= minBound) continue
+                if (!minBound.isFinite() || !maxBound.isFinite() || maxBound <= minBound) continue
 
                 var bestF = centerF
                 var bestScore = Float.MAX_VALUE
@@ -573,7 +576,7 @@ object ProjectEngine {
                 var maxLocal = 0.001f
                 for (fi in lo..hi) if (rms[fi] > maxLocal) maxLocal = rms[fi]
                 for (fi in lo..hi) {
-                    val candAbs = startOffsetSec.coerceAtLeast(0f) + fi * frameHopSec
+                    val candAbs = safeStart + fi * frameHopSec
                     if (candAbs < minBound || candAbs > maxBound) continue
                     val energyNorm = rms[fi] / maxLocal
                     val distPenalty = abs(fi - centerF).toFloat() / max(1f, snapRadiusFrames.toFloat()) * 0.35f
@@ -583,7 +586,7 @@ object ProjectEngine {
                         bestF = fi
                     }
                 }
-                val snappedAbs = (startOffsetSec.coerceAtLeast(0f) + bestF * frameHopSec).coerceIn(minBound, maxBound)
+                val snappedAbs = (safeStart + bestF * frameHopSec).coerceIn(minBound, maxBound)
                 val gap = (wordStarts[i] - wordEnds[i - 1]).coerceIn(0f, 0.18f)
                 wordStarts[i] = snappedAbs
                 wordEnds[i - 1] = max(wordStarts[i - 1] + minWordSec * 0.6f, snappedAbs - gap * 0.35f)
@@ -592,8 +595,10 @@ object ProjectEngine {
 
         for (i in words.indices) {
             val pair = JSONArray()
-            val s = ((wordStarts[i] * 1000f).roundToInt() / 1000f).coerceAtLeast(0f)
-            val e = ((max(wordStarts[i] + 0.04f, wordEnds[i]) * 1000f).roundToInt() / 1000f)
+            val ws = if (wordStarts[i].isFinite()) wordStarts[i] else safeStart
+            val we = if (wordEnds[i].isFinite()) wordEnds[i] else ws + 0.08f
+            val s = ((ws * 1000f).roundToInt() / 1000f).coerceAtLeast(0f)
+            val e = ((max(ws + 0.04f, we) * 1000f).roundToInt() / 1000f)
             pair.put(s.toDouble())
             pair.put(e.toDouble())
             out.put(pair)

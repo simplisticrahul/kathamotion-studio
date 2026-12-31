@@ -428,14 +428,15 @@ fun HandPropTransformControls(
     forActor: Boolean = false,
     propLabel: String = ""
 ) {
-    val curScale = (if (target.has("hand_prop_scale")) target.optDouble("hand_prop_scale", 1.0)
-        else fallback?.optDouble("hand_prop_scale", 1.0) ?: 1.0).toFloat().coerceIn(0.3f, 3.0f)
-    val curRot = (if (target.has("hand_prop_rot")) target.optDouble("hand_prop_rot", 0.0)
-        else fallback?.optDouble("hand_prop_rot", 0.0) ?: 0.0).toFloat().coerceIn(-180f, 180f)
-    val curX = (if (target.has("hand_prop_x")) target.optDouble("hand_prop_x", 0.0)
-        else fallback?.optDouble("hand_prop_x", 0.0) ?: 0.0).toFloat().coerceIn(-60f, 60f)
-    val curY = (if (target.has("hand_prop_y")) target.optDouble("hand_prop_y", 0.0)
-        else fallback?.optDouble("hand_prop_y", 0.0) ?: 0.0).toFloat().coerceIn(-60f, 60f)
+    fun safeNum(obj: JSONObject?, key: String, fallbackVal: Double): Double {
+        if (obj == null || !obj.has(key)) return fallbackVal
+        val d = obj.optDouble(key, fallbackVal)
+        return if (d.isFinite()) d else fallbackVal
+    }
+    val curScale = safeNum(target, "hand_prop_scale", safeNum(fallback, "hand_prop_scale", 1.0)).toFloat().coerceIn(0.3f, 3.0f)
+    val curRot = safeNum(target, "hand_prop_rot", safeNum(fallback, "hand_prop_rot", 0.0)).toFloat().coerceIn(-180f, 180f)
+    val curX = safeNum(target, "hand_prop_x", safeNum(fallback, "hand_prop_x", 0.0)).toFloat().coerceIn(-60f, 60f)
+    val curY = safeNum(target, "hand_prop_y", safeNum(fallback, "hand_prop_y", 0.0)).toFloat().coerceIn(-60f, 60f)
     val curHand = target.optString("hand_prop_hand")
         .ifBlank { fallback?.optString("hand_prop_hand").orEmpty() }
         .ifBlank { "R" }.uppercase()
