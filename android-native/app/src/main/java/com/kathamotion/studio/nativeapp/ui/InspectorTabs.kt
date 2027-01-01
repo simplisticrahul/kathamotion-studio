@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kathamotion.studio.nativeapp.data.ProjectEngine
 import com.kathamotion.studio.nativeapp.render.CreatureCatalog
 import com.kathamotion.studio.nativeapp.theme.KmColors
 import org.json.JSONArray
@@ -370,12 +371,14 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
             KmSlider("Duration", shot.optDouble("duration", 3.0).toFloat(), 0.5f..15f, String.format(Locale.US, "%.1fs", shot.optDouble("duration", 3.0))) {
                 vm.mutateProject { _ -> shot.put("duration", ((it * 10).toInt() / 10.0)) }
             }
+            val curTrans = shot.optString("transition_in", "cut").ifBlank { "cut" }
+            val curTransDur = shot.optDouble("transition_dur", 0.48).toFloat().coerceIn(0.15f, 1.50f)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 KmDropdown(
-                    "Transition",
-                    listOf("cut", "dissolve", "whip_left", "whip_right", "wipe_left", "fade_black", "flash_white", "iris_wipe"),
-                    shot.optString("transition_in", "cut"),
-                    { vm.mutateProject { _ -> shot.put("transition_in", it) } },
+                    "Transition In",
+                    ProjectEngine.SHOT_TRANSITIONS.map { it.id },
+                    curTrans,
+                    { vm.setShotTransition(vm.activeShotIdx, it) },
                     Modifier.weight(1f)
                 )
                 KmDropdown(
@@ -385,6 +388,17 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
                     { vm.mutateProject(true) { _ -> cam.put("shot_type", it) } },
                     Modifier.weight(1f)
                 )
+            }
+            if (curTrans != "cut") {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        KmSlider("Trans Dur", curTransDur, 0.15f..1.50f, String.format(Locale.US, "%.2fs", curTransDur)) {
+                            vm.mutateProject(recordHistory = false) { _ -> shot.put("transition_dur", (kotlin.math.round(it * 20f) / 20f).toDouble()) }
+                        }
+                    }
+                    KmButton("▶ Seam", { vm.previewTransitionIntoShot(vm.activeShotIdx) }, teal = true)
+                    KmButton("Picker", { vm.openTransitionPicker(vm.activeShotIdx) })
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
                 KmDropdown("Quick Cam Move", listOf("slow_push", "pull_back", "pan_lr", "crash_zoom", "crane_up", "focus_rack"), selectedCamMove, { selectedCamMove = it }, Modifier.weight(1f))

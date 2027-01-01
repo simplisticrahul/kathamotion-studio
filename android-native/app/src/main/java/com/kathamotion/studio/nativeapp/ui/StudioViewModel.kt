@@ -183,6 +183,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var toastShowUndo by mutableStateOf(false)
     var lastUndoLabel by mutableStateOf("")
     var activeVisualPicker by mutableStateOf<String?>(null) // hair | outfit | expression | look | room | null
+    var editingTransitionShotIdx by mutableIntStateOf(-1)
     var canvasSelectionMode by mutableStateOf("actor") // actor | prop | bg
     var recentDropdownMap by mutableStateOf(loadRecentDropdowns())
     var voFileName by mutableStateOf<String?>(null)
@@ -733,7 +734,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (recordHistory && !isSliderEditing) pushHistorySnapshot()
         block(proj)
         if (recordHistory && !isSliderEditing) pushHistorySnapshot()
-        if (invalidateBg) renderer.invalidateBgCache()
+        if (invalidateBg) renderer.invalidateBgCache() else renderer.invalidatePrevFrame()
         revision++
         syncJsonFromScope()
         scheduleAutosave()
@@ -1384,7 +1385,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (count == 0) return
         activeShotIdx = idx.coerceIn(0, count - 1)
         activeInstIdx = 0; activeLayerIdx = 0; loopBeatIdx = -1
-        playTime = ProjectEngine.getShotStartTime(proj, activeShotIdx) + 0.05f
+        playTime = ProjectEngine.getShotStartTime(proj, activeShotIdx) + if (isPlaying) 0.02f else 0.0f
         firedCues.clear(); lastSpokenShotId = null
         audio.stopTts(); audio.stopShotMic()
         if (isPlaying && voFileName != null) audio.playVoiceoverAt(playTime)
@@ -1394,6 +1395,66 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         jumpToShot(shotIdx)
         val len = curShot()?.optJSONArray("cast")?.length() ?: 0
         if (len > 0) activeInstIdx = instIdx.coerceIn(0, len - 1)
+    }
+
+    fun openTransitionPicker(shotIdx: Int) {
+        val count = proj.optJSONArray("shots")?.length() ?: return
+        if (shotIdx in 0 until count) {
+            editingTransitionShotIdx = shotIdx
+        }
+    }
+
+    fun setShotTransition(shotIdx: Int, transId: String, durSec: Float? = null) {
+        val shots = proj.optJSONArray("shots") ?: return
+        val target = shots.optJSONObject(shotIdx) ?: return
+        val cleanId = transId.trim().ifBlank { "cut" }
+        mutateProject {
+            target.put("transition_in", cleanId)
+            if (durSec != null) {
+                val rounded = (kotlin.math.round(durSec.coerceIn(0.15f, 1.50f) * 20f) / 20f).toDouble()
+                target.put("transition_dur", rounded)
+            }
+        }
+        val spec = ProjectEngine.findTransitionSpec(cleanId)
+        val edgeLbl = if (shotIdx == 0) "Intro → Shot 1" else "Shot $shotIdx → Shot ${shotIdx + 1}"
+        markLastHistoryLabel("Effect: ${spec.shortLabel}")
+        showToast("$edgeLbl: ${spec.icon} ${spec.label}", showUndo = true)
+    }
+
+    fun applyTransitionToAllShots(transId: String, durSec: Float) {
+        val shots = proj.optJSONArray("shots") ?: return
+        val n = shots.length()
+        if (n == 0) return
+        val cleanId = transId.trim().ifBlank { "cut" }
+        val rounded = (kotlin.math.round(durSec.coerceIn(0.15f, 1.50f) * 20f) / 20f).toDouble()
+        val startIdx = if (n > 1) 1 else 0
+        mutateProject {
+            for (i in startIdx until n) {
+                shots.optJSONObject(i)?.apply {
+                    put("transition_in", cleanId)
+                    put("transition_dur", rounded)
+                }
+            }
+        }
+        val spec = ProjectEngine.findTransitionSpec(cleanId)
+        markLastHistoryLabel("Effect → All Cuts")
+        showToast("Applied ${spec.icon} ${spec.label} to all shot cuts!", showUndo = true)
+    }
+
+    fun previewTransitionIntoShot(shotIdx: Int) {
+        val count = proj.optJSONArray("shots")?.length() ?: return
+        if (shotIdx !in 0 until count) return
+        editingTransitionShotIdx = -1
+        if (isPlaying) pausePlayback()
+        loopShot = false
+        loopBeatIdx = -1
+        activeShotIdx = shotIdx
+        val seamT = ProjectEngine.getShotStartTime(proj, shotIdx)
+        val startT = if (shotIdx > 0) (seamT - 0.65f).coerceAtLeast(0f) else 0f
+        seekTo(startT)
+        startPlayback()
+        val edgeLbl = if (shotIdx == 0) "Intro → Shot 1" else "Shot $shotIdx → Shot ${shotIdx + 1}"
+        showToast("Previewing $edgeLbl")
     }
 
     fun nudgeShotDuration(delta: Float) {
@@ -1446,7 +1507,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
             arr.put(copy)
             activeShotIdx = arr.length() - 1
-            playTime = ProjectEngine.getShotStartTime(p, activeShotIdx) + 0.05f
+            playTime = ProjectEngine.getShotStartTime(p, activeShotIdx)
         }
         refreshAllThumbnails()
         showToast("Added shot")
@@ -1736,6 +1797,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun finishDragCommit() {
         snapGuideX = null
         snapGuideY = null
+        renderer.invalidatePrevFrame()
         pushHistorySnapshot()
         syncJsonFromScope()
         scheduleAutosave()
@@ -2098,7 +2160,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val sid = sh.optString("id", "shot_$shotIdx")
             val bmp = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888)
             val c = Canvas(bmp)
-            val st = ProjectEngine.getShotStartTime(proj, shotIdx) + 0.08f
+            val dur = sh.optDouble("duration", 3.0).toFloat().coerceAtLeast(0.5f)
+            val st = ProjectEngine.getShotStartTime(proj, shotIdx) + min(dur * 0.35f, 0.60f)
             renderer.renderFrame(
                 c, 160, 90, proj, st, false, shotIdx, -1,
                 false, false, false, false, true, true

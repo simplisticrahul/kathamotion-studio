@@ -593,3 +593,135 @@ fun NewVideoWizardModal(vm: StudioViewModel) {
         }
     }
 }
+
+/**
+ * Interactive picker for between-shot transition effects (Cut, Dissolve, Whip, Wipe, Fade, Flash, Zoom Smash, Iris, Glitch)
+ * plus transition duration, live seam playback preview, and apply-to-all.
+ */
+@Composable
+fun TransitionPickerModal(vm: StudioViewModel) {
+    val shotIdx = vm.editingTransitionShotIdx
+    val shots = vm.proj.optJSONArray("shots") ?: return
+    if (shotIdx !in 0 until shots.length()) return
+    val _rev = vm.revision
+    val shot = shots.optJSONObject(shotIdx) ?: return
+    val curTrans = shot.optString("transition_in", "cut").ifBlank { "cut" }
+    val curDur = shot.optDouble("transition_dur", 0.48).toFloat().coerceIn(0.15f, 1.50f)
+    val title = if (shotIdx == 0) "Intro Effect → Shot 1" else "Effect: Shot $shotIdx → Shot ${shotIdx + 1}"
+
+    Dialog(onDismissRequest = { vm.editingTransitionShotIdx = -1 }) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 600.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(KmColors.Panel)
+                .border(1.dp, KmColors.Border, RoundedCornerShape(12.dp))
+                .padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, color = KmColors.Text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                    val curSpec = ProjectEngine.findTransitionSpec(curTrans)
+                    Text(
+                        if (curTrans == "cut") "Current: ✂ Hard Cut (no blend)"
+                        else "Current: ${curSpec.icon} ${curSpec.label} · ${String.format(Locale.US, "%.2fs", curDur)}",
+                        color = if (curTrans == "cut") KmColors.Muted else KmColors.Accent2,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                KmButton("Done", { vm.editingTransitionShotIdx = -1 }, primary = true)
+            }
+
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(ProjectEngine.SHOT_TRANSITIONS, key = { it.id }) { spec ->
+                    val isSel = spec.id == curTrans
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                when {
+                                    isSel && spec.id == "cut" -> Color(0x28F59E0B)
+                                    isSel -> Color(0x282DD4BF)
+                                    else -> KmColors.InputBg
+                                }
+                            )
+                            .border(
+                                width = if (isSel) 1.5.dp else 1.dp,
+                                color = when {
+                                    isSel && spec.id == "cut" -> KmColors.Accent
+                                    isSel -> KmColors.Accent2
+                                    else -> KmColors.Border
+                                },
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .clickable { vm.setShotTransition(shotIdx, spec.id, curDur) }
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(spec.icon, fontSize = 17.sp, color = if (isSel) Color(0xFFFDE68A) else KmColors.Text)
+                        Text(
+                            spec.label,
+                            color = if (isSel) Color(0xFFFDE68A) else KmColors.Text,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            spec.hint,
+                            color = KmColors.Muted,
+                            fontSize = 8.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+
+            if (curTrans != "cut") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(KmColors.Panel2)
+                        .border(1.dp, KmColors.Border, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Speed:", color = KmColors.Muted, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                        listOf(0.25f to "0.25s", 0.48f to "0.48s", 0.85f to "0.85s", 1.20f to "1.2s").forEach { (sec, tag) ->
+                            val on = kotlin.math.abs(curDur - sec) < 0.04f
+                            KmButton(
+                                tag,
+                                { vm.setShotTransition(shotIdx, curTrans, sec) },
+                                teal = on,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    KmSlider("Duration", curDur, 0.15f..1.50f, String.format(Locale.US, "%.2fs", curDur)) { next ->
+                        vm.setShotTransition(shotIdx, curTrans, next)
+                    }
+                }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                KmButton("▶ Preview Seam", { vm.previewTransitionIntoShot(shotIdx) }, teal = true, modifier = Modifier.weight(1f))
+                KmButton("Apply → All Cuts", { vm.applyTransitionToAllShots(curTrans, curDur) }, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+

@@ -62,6 +62,9 @@ fun StudioModals(vm: StudioViewModel) {
     if (vm.activeVisualPicker != null) {
         VisualPickerModal(vm)
     }
+    if (vm.editingTransitionShotIdx >= 0) {
+        TransitionPickerModal(vm)
+    }
 }
 
 @Composable
@@ -221,10 +224,16 @@ private fun StoryboardModal(vm: StudioViewModel) {
                     }
                     Text("#${idx + 1} · ${sh.optString("scene")}", color = KmColors.Text, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     Text(ProjectEngine.resolveCaptionText(vm.proj, sh).ifBlank { "(Beat)" }, color = KmColors.Muted, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         KmButton("←", { vm.moveShot(idx, idx - 1) })
                         KmButton("→", { vm.moveShot(idx, idx + 1) })
-                        Text("${sh.optDouble("duration", 3.0)}s", color = KmColors.Accent2, fontSize = 9.5.sp, modifier = Modifier.padding(top = 4.dp))
+                        val trId = sh.optString("transition_in", "cut").ifBlank { "cut" }
+                        val trSpec = ProjectEngine.findTransitionSpec(trId)
+                        KmButton("${trSpec.icon} ${trSpec.shortLabel}", {
+                            vm.activeModal = StudioModal.NONE
+                            vm.openTransitionPicker(idx)
+                        }, teal = trId != "cut")
+                        Text("${sh.optDouble("duration", 3.0)}s", color = KmColors.Accent2, fontSize = 9.5.sp)
                     }
                 }
             }

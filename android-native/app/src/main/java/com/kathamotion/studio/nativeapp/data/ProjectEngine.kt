@@ -894,4 +894,32 @@ object ProjectEngine {
             File(context.filesDir, CHECKPOINTS_FILE).writeText(arr.toString())
         } catch (_: Exception) {}
     }
+
+    data class ShotTransitionSpec(
+        val id: String,
+        val icon: String,
+        val label: String,
+        val shortLabel: String,
+        val hint: String
+    )
+
+    val SHOT_TRANSITIONS = listOf(
+        ShotTransitionSpec("cut", "✂", "Cut", "Cut", "Instant hard cut"),
+        ShotTransitionSpec("dissolve", "◐", "Dissolve", "Mix", "Smooth crossfade blend"),
+        ShotTransitionSpec("fade_black", "⬛", "Fade Black", "Fade", "Dip through darkness"),
+        ShotTransitionSpec("flash_white", "⚡", "Flash White", "Flash", "Bright shock / lightning cut"),
+        ShotTransitionSpec("whip_left", "⇠", "Whip Left", "Whip L", "Fast motion-blur swipe left"),
+        ShotTransitionSpec("whip_right", "⇢", "Whip Right", "Whip R", "Fast motion-blur swipe right"),
+        ShotTransitionSpec("wipe_left", "◧", "Wipe Left", "Wipe L", "Curtain wipe from right"),
+        ShotTransitionSpec("wipe_right", "◨", "Wipe Right", "Wipe R", "Curtain wipe from left"),
+        ShotTransitionSpec("zoom_in", "⊕", "Zoom Smash", "Zoom", "Punch zoom into next shot"),
+        ShotTransitionSpec("iris_wipe", "◎", "Iris Wipe", "Iris", "Classic cinema circle open"),
+        ShotTransitionSpec("glitch_cut", "▤", "Glitch Cut", "Glitch", "Horror / tech RGB tear cut")
+    )
+
+    fun findTransitionSpec(id: String): ShotTransitionSpec {
+        val clean = id.trim().ifBlank { "cut" }
+        return SHOT_TRANSITIONS.firstOrNull { it.id == clean }
+            ?: ShotTransitionSpec(clean, "✨", clean.replace('_', ' '), clean.take(6), "Custom transition")
+    }
 }

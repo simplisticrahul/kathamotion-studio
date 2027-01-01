@@ -504,12 +504,29 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                                 val isCur = i == vm.activeShotIdx
                                 if (i > 0) {
                                     val bx = (acc / total).coerceIn(0f, 1f) * size.width
-                                    drawLine(
-                                        color = Color(0xFF94A3B8).copy(alpha = 0.72f),
-                                        start = Offset(bx, midY - 6f),
-                                        end = Offset(bx, midY + 6f),
-                                        strokeWidth = 2f
-                                    )
+                                    val tr = sh.optString("transition_in", "cut").ifBlank { "cut" }
+                                    if (tr != "cut") {
+                                        val trDur = sh.optDouble("transition_dur", 0.48).toFloat().coerceIn(0.15f, minOf(1.5f, dur * 0.85f))
+                                        val trW = ((trDur / total) * size.width).coerceAtLeast(8f)
+                                        drawRect(
+                                            color = Color(0x882DD4BF),
+                                            topLeft = Offset(bx, midY - 6f),
+                                            size = androidx.compose.ui.geometry.Size(trW.coerceAtMost(size.width - bx), 12f)
+                                        )
+                                        drawLine(
+                                            color = Color(0xFF2DD4BF),
+                                            start = Offset(bx, midY - 9f),
+                                            end = Offset(bx, midY + 9f),
+                                            strokeWidth = 2.8f
+                                        )
+                                    } else {
+                                        drawLine(
+                                            color = Color(0xFF94A3B8).copy(alpha = 0.72f),
+                                            start = Offset(bx, midY - 6f),
+                                            end = Offset(bx, midY + 6f),
+                                            strokeWidth = 2f
+                                        )
+                                    }
                                 }
                                 // Amber diamond markers for actor acting beats[] / animation queue
                                 val cast = sh.optJSONArray("cast")
@@ -952,6 +969,7 @@ private fun TimelineBar(vm: StudioViewModel) {
         if (vm.showMultiTrack && shotList.isNotEmpty()) {
             MultiTrackDrawer(vm, shotList)
         }
+        val activeTrans = shotList.getOrNull(vm.activeShotIdx)?.optString("transition_in", "cut")?.ifBlank { "cut" } ?: "cut"
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -965,6 +983,7 @@ private fun TimelineBar(vm: StudioViewModel) {
                 KmButton("+ Cont", { vm.addContinueShot() }, active = true)
                 KmButton("+ React", { vm.addReactionShot() })
                 KmButton("⇄ Rev", { vm.addReverseShot() })
+                KmButton("⇄ FX", { vm.openTransitionPicker(vm.activeShotIdx) }, active = activeTrans != "cut")
                 KmButton("Split", { vm.splitCurrentShot() })
                 KmButton("Tracks", { vm.showMultiTrack = !vm.showMultiTrack }, teal = vm.showMultiTrack)
                 KmButton("◀", { vm.moveShot(vm.activeShotIdx, vm.activeShotIdx - 1) })
@@ -977,7 +996,7 @@ private fun TimelineBar(vm: StudioViewModel) {
         val tlHaptics = LocalHapticFeedback.current
         LazyRow(
             modifier = Modifier.fillMaxWidth().height(92.dp).padding(horizontal = 10.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             itemsIndexed(shotList) { idx, sh ->
@@ -995,61 +1014,148 @@ private fun TimelineBar(vm: StudioViewModel) {
                 var dragAccumX by remember(sid) { mutableStateOf(0f) }
                 var isReordering by remember(sid) { mutableStateOf(false) }
 
-                Column(
-                    modifier = Modifier
-                        .width(150.dp)
-                        .height(82.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (isReordering) Color(0xFF283548) else if (active) Color(0xFF1E283C) else KmColors.Panel2)
-                        .border(if (isReordering) 2.5.dp else 2.dp, if (isReordering) KmColors.Accent2 else if (active) KmColors.Accent else KmColors.Border, RoundedCornerShape(7.dp))
-                        .clickable { vm.jumpToShot(idx) }
-                        .pointerInput(sid, idx, shotList.size) {
-                            val stepPx = 110f * density
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = {
-                                    isReordering = true
-                                    dragAccumX = 0f
-                                    tlHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    vm.jumpToShot(idx)
-                                },
-                                onDragEnd = { isReordering = false; dragAccumX = 0f },
-                                onDragCancel = { isReordering = false; dragAccumX = 0f },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    dragAccumX += dragAmount.x
-                                    val cur = vm.activeShotIdx
-                                    if (dragAccumX > stepPx && cur < shotList.lastIndex) {
-                                        vm.moveShot(cur, cur + 1)
-                                        dragAccumX -= stepPx
-                                    } else if (dragAccumX < -stepPx && cur > 0) {
-                                        vm.moveShot(cur, cur - 1)
-                                        dragAccumX += stepPx
-                                    }
-                                }
-                            )
-                        }
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("SHOT ${idx + 1}$micBadge$ttsBadge${if (beats > 0) " ◆$beats" else ""}${if (sfxCnt > 0) " ♪$sfxCnt" else ""}", color = if (active) Color(0xFFFDE68A) else KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        Text(String.format(Locale.US, "%.1fs", dur), color = KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    }
-                    if (thumb != null) {
-                        Image(
-                            thumb.asImageBitmap(),
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(4.dp)),
-                            contentScale = ContentScale.Crop
+                    if (idx == 0) {
+                        TransitionBridgePill(
+                            shot = sh,
+                            isIntro = true,
+                            onClick = { vm.openTransitionPicker(0) }
                         )
-                    } else {
-                        Box(
-                            Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF05070C)),
-                            contentAlignment = Alignment.Center
-                        ) { Text("No preview", color = Color(0xFF475569), fontSize = 8.5.sp) }
                     }
-                    Text("${humanizeId(sh.optString("scene"))} • ${humanizeId(camType)}", color = KmColors.Text, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(
+                        modifier = Modifier
+                            .width(150.dp)
+                            .height(82.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (isReordering) Color(0xFF283548) else if (active) Color(0xFF1E283C) else KmColors.Panel2)
+                            .border(if (isReordering) 2.5.dp else 2.dp, if (isReordering) KmColors.Accent2 else if (active) KmColors.Accent else KmColors.Border, RoundedCornerShape(7.dp))
+                            .clickable { vm.jumpToShot(idx) }
+                            .pointerInput(sid, idx, shotList.size) {
+                                val stepPx = 110f * density
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        isReordering = true
+                                        dragAccumX = 0f
+                                        tlHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        vm.jumpToShot(idx)
+                                    },
+                                    onDragEnd = { isReordering = false; dragAccumX = 0f },
+                                    onDragCancel = { isReordering = false; dragAccumX = 0f },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dragAccumX += dragAmount.x
+                                        val cur = vm.activeShotIdx
+                                        if (dragAccumX > stepPx && cur < shotList.lastIndex) {
+                                            vm.moveShot(cur, cur + 1)
+                                            dragAccumX -= stepPx
+                                        } else if (dragAccumX < -stepPx && cur > 0) {
+                                            vm.moveShot(cur, cur - 1)
+                                            dragAccumX += stepPx
+                                        }
+                                    }
+                                )
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("SHOT ${idx + 1}$micBadge$ttsBadge${if (beats > 0) " ◆$beats" else ""}${if (sfxCnt > 0) " ♪$sfxCnt" else ""}", color = if (active) Color(0xFFFDE68A) else KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text(String.format(Locale.US, "%.1fs", dur), color = KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
+                        if (thumb != null) {
+                            Image(
+                                thumb.asImageBitmap(),
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(4.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else {
+                            Box(
+                                Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF05070C)),
+                                contentAlignment = Alignment.Center
+                            ) { Text("No preview", color = Color(0xFF475569), fontSize = 8.5.sp) }
+                        }
+                        Text("${humanizeId(sh.optString("scene"))} • ${humanizeId(camType)}", color = KmColors.Text, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (idx < shotList.lastIndex) {
+                        TransitionBridgePill(
+                            shot = shotList[idx + 1],
+                            isIntro = false,
+                            onClick = { vm.openTransitionPicker(idx + 1) }
+                        )
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransitionBridgePill(
+    shot: org.json.JSONObject,
+    isIntro: Boolean,
+    onClick: () -> Unit
+) {
+    val trId = shot.optString("transition_in", "cut").ifBlank { "cut" }
+    val trDur = shot.optDouble("transition_dur", 0.48).toFloat().coerceIn(0.15f, 1.50f)
+    val spec = ProjectEngine.findTransitionSpec(trId)
+    val isFx = trId != "cut"
+    Box(
+        modifier = Modifier
+            .width(if (isIntro) 38.dp else 54.dp)
+            .height(58.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (!isIntro) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(if (isFx) KmColors.Accent2.copy(alpha = 0.72f) else Color(0xFF334155))
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (isIntro) 0.dp else 4.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (isFx) Color(0xFF102A3A) else Color(0xFF151E2E))
+                .border(
+                    width = if (isFx) 1.5.dp else 1.dp,
+                    color = if (isFx) KmColors.Accent2 else Color(0xFF2B3852),
+                    shape = RoundedCornerShape(8.dp)
+                )
+                .clickable { onClick() }
+                .padding(horizontal = 3.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                spec.icon,
+                color = if (isFx) Color(0xFFFDE68A) else KmColors.Muted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Text(
+                if (isIntro && !isFx) "Intro" else spec.shortLabel,
+                color = if (isFx) KmColors.Accent2 else Color(0xFF94A3B8),
+                fontSize = 7.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (isFx) {
+                Text(
+                    String.format(Locale.US, "%.1fs", trDur),
+                    color = Color(0xFFBAE6FD),
+                    fontSize = 6.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -1075,12 +1181,42 @@ private fun MultiTrackDrawer(vm: StudioViewModel, shotList: List<org.json.JSONOb
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("MULTI-TRACK MIXER (${actorIds.size} actors · TTS · SFX · BGM)", color = KmColors.Accent2, fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp)
+            Text("MULTI-TRACK MIXER (${actorIds.size} actors · TRANS · TTS · SFX · BGM)", color = KmColors.Accent2, fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp)
             Text("Hide", color = KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { vm.showMultiTrack = false }.padding(horizontal = 4.dp))
         }
 
         androidx.compose.runtime.LaunchedEffect(vm.activeShotIdx, vm.voFileName) { vm.refreshWaveformPeaks() }
         DopeSheetWaveformAndBeats(vm, total)
+
+        // Between-shot transition effects lane (tap any segment to pick/edit transition!)
+        TrackLaneRow(label = "TRANS", labelColor = Color(0xFF38BDF8), headFrac = headFrac) {
+            shotList.forEachIndexed { sIdx, sh ->
+                val dur = sh.optDouble("duration", 3.0).toFloat().coerceAtLeast(0.1f)
+                val trId = sh.optString("transition_in", "cut").ifBlank { "cut" }
+                val spec = ProjectEngine.findTransitionSpec(trId)
+                val isFx = trId != "cut"
+                Box(
+                    modifier = Modifier
+                        .weight(dur / total)
+                        .fillMaxHeight()
+                        .padding(horizontal = 0.5.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (isFx) Color(0x442DD4BF) else Color(0x1494A3B8))
+                        .border(if (isFx) 0.7.dp else 0.dp, if (isFx) Color(0xAA2DD4BF) else Color.Transparent, RoundedCornerShape(2.dp))
+                        .clickable { vm.openTransitionPicker(sIdx) },
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(
+                        if (isFx) " ${spec.icon} ${spec.shortLabel}" else if (sIdx > 0) " ✂" else " ▶|",
+                        color = if (isFx) Color(0xFFA5F3FC) else Color(0xFF64748B),
+                        fontSize = 6.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
 
         // Actor animation queue tracks
         actorIds.forEach { aid ->

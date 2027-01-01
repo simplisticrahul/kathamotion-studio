@@ -36,6 +36,7 @@ class StudioRenderer {
     private var bgCacheKey: String = ""
     private var bgCacheRev: Int = 0
     private var prevFrameBmp: Bitmap? = null
+    private var prevFrameRev: Int = 0
     private var lastShotId: String? = null
     private var grainBmp: Bitmap? = null
     private var grainShader: BitmapShader? = null
@@ -65,6 +66,11 @@ class StudioRenderer {
     fun invalidateBgCache() {
         bgCacheRev++
         bgCacheKey = ""
+        prevFrameRev++
+    }
+
+    fun invalidatePrevFrame() {
+        prevFrameRev++
     }
 
     fun invalidateFontCache() {
@@ -280,13 +286,15 @@ class StudioRenderer {
         val sy = hf / 1080f
 
         val shotId = shot.optString("id", "shot_${timing.index}")
-        val transIn = shot.optString("transition_in", "cut")
-        val transDur = 0.48f
-        // Pre-render real previous-shot tail frame for seamless dissolve/wipe/whip transitions!
-        if (transIn != "cut" && localT < transDur && timing.index > 0 && lastShotId != "TRANS_GUARD") {
+        val transIn = shot.optString("transition_in", "cut").ifBlank { "cut" }
+        val transDur = shot.optDouble("transition_dur", 0.48).toFloat().coerceIn(0.15f, min(1.5f, dur * 0.85f))
+        val shouldRenderTrans = transIn != "cut" && localT < transDur && (isPlaying || (!suppressOverlays && localT >= 0.025f))
+        // Pre-render real previous-shot tail frame for seamless dissolve/wipe/whip/zoom/glitch transitions!
+        if (shouldRenderTrans && timing.index > 0 && lastShotId != "TRANS_GUARD") {
             val prevShot = proj.optJSONArray("shots")?.optJSONObject(timing.index - 1)
             val prevId = prevShot?.optString("id", "shot_${timing.index - 1}")
-            val needSnap = prevFrameBmp == null || prevFrameBmp!!.isRecycled || prevFrameBmp!!.width != w || prevFrameBmp!!.height != h || lastShotId != "$shotId|$prevId"
+            val snapKey = "$shotId|$prevId|$prevFrameRev"
+            val needSnap = prevFrameBmp == null || prevFrameBmp!!.isRecycled || prevFrameBmp!!.width != w || prevFrameBmp!!.height != h || lastShotId != snapKey
             if (prevShot != null && needSnap && w <= 1920 && h <= 1920) {
                 try {
                     val prevStart = ProjectEngine.getShotStartTime(proj, timing.index - 1)
@@ -307,10 +315,10 @@ class StudioRenderer {
                     lastShotId = savedId
                     prevFrameBmp?.recycle()
                     prevFrameBmp = snap
-                } catch (_: Exception) { /* keep graceful fallback */ }
+                } catch (_: Throwable) { /* keep graceful fallback */ }
             }
-            lastShotId = "$shotId|$prevId"
-        } else {
+            lastShotId = snapKey
+        } else if (lastShotId != "TRANS_GUARD") {
             lastShotId = shotId
         }
 
@@ -513,16 +521,14 @@ class StudioRenderer {
             canvas.drawRect(0f, 0f, wf, hf, dofP)
         }
 
-        // Transitions in (opening 0.48s of shot) — REAL previous-frame compositing across all transitions!
-        val trans = shot.optString("transition_in", "cut")
-        val tDur = 0.48f
-        if (localT < tDur && trans != "cut") {
-            val tp = (localT / tDur).coerceIn(0f, 1f)
+        // Transitions in (opening transition_dur of shot) — REAL previous-frame compositing across all transitions!
+        if (shouldRenderTrans && lastShotId != "TRANS_GUARD") {
+            val tp = (localT / transDur).coerceIn(0f, 1f)
             val eTp = AnimationEnhancers.evalCubicBezier(tp, AnimationEnhancers.BezierCurve.EASE_IN_OUT)
             val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-            val pBmp = prevFrameBmp?.takeIf { !it.isRecycled && it.width == w && it.height == h && lastShotId != "TRANS_GUARD" }
+            val pBmp = prevFrameBmp?.takeIf { !it.isRecycled && it.width == w && it.height == h }
             val dst = RectF(0f, 0f, wf, hf)
-            when (trans) {
+            when (transIn) {
                 "fade_black" -> { paint.color = Color.argb(((1f - eTp) * 255).toInt(), 0, 0, 0); canvas.drawRect(dst, paint) }
                 "dissolve" -> {
                     if (pBmp != null) {
@@ -561,6 +567,27 @@ class StudioRenderer {
                         paint.color = Color.BLACK; canvas.drawRect(0f, 0f, wf * (1f - eTp), hf, paint)
                     }
                 }
+                "wipe_right" -> {
+                    if (pBmp != null) {
+                        canvas.save(); canvas.clipRect(wf * eTp, 0f, wf, hf); canvas.drawBitmap(pBmp, null, dst, paint); canvas.restore()
+                    } else {
+                        paint.color = Color.BLACK; canvas.drawRect(wf * eTp, 0f, wf, hf, paint)
+                    }
+                }
+                "zoom_in" -> {
+                    val sc = 1f + eTp * 0.85f
+                    if (pBmp != null) {
+                        paint.alpha = ((1f - eTp) * 255).toInt()
+                        canvas.save()
+                        canvas.scale(sc, sc, wf * 0.5f, hf * 0.5f)
+                        canvas.drawBitmap(pBmp, null, dst, paint)
+                        canvas.restore()
+                    }
+                    val ringAlpha = ((1f - tp) * 90).toInt()
+                    paint.alpha = 255
+                    paint.color = Color.argb(ringAlpha, 255, 255, 255)
+                    canvas.drawRect(dst, paint)
+                }
                 "iris_wipe" -> {
                     val r = eTp * max(wf, hf) * 0.78f
                     val path = Path().apply {
@@ -571,6 +598,29 @@ class StudioRenderer {
                         canvas.save(); canvas.clipPath(path); canvas.drawBitmap(pBmp, null, dst, paint); canvas.restore()
                     } else {
                         paint.color = Color.BLACK; canvas.drawPath(path, paint)
+                    }
+                }
+                "glitch_cut" -> {
+                    val strength = 1f - tp
+                    val slices = 7
+                    val bandH = hf / slices
+                    for (bi in 0 until slices) {
+                        val y0 = bi * bandH
+                        val y1 = y0 + bandH
+                        val jitter = sin(tp * 42f + bi * 2.1f) * wf * 0.08f * strength
+                        if (pBmp != null && strength > 0.12f) {
+                            paint.alpha = (strength * 220).toInt().coerceIn(0, 255)
+                            canvas.save()
+                            canvas.clipRect(0f, y0, wf, y1)
+                            canvas.translate(jitter, 0f)
+                            canvas.drawBitmap(pBmp, null, dst, paint)
+                            canvas.restore()
+                        }
+                        if (bi % 2 == 0) {
+                            paint.alpha = (strength * 140).toInt().coerceIn(0, 255)
+                            paint.color = if (bi % 4 == 0) Color.argb((strength * 150).toInt(), 34, 211, 238) else Color.argb((strength * 150).toInt(), 239, 68, 68)
+                            canvas.drawRect(0f, y0 + bandH * 0.25f, wf, y0 + bandH * 0.42f, paint)
+                        }
                     }
                 }
             }
