@@ -906,7 +906,10 @@ private fun InspectorPane(
                     modifier = Modifier
                         .weight(1f)
                         .background(if (active) Color(0x10F59E0B) else Color.Transparent)
-                        .clickable { vm.activeTab = tab },
+                        .clickable {
+                            vm.activeTab = tab
+                            if (tab == InspectorTab.JSON) vm.syncJsonFromScope(force = true)
+                        },
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(

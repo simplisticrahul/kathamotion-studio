@@ -148,8 +148,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var animDefaultHoldSec by mutableFloatStateOf(1.6f)
     var animDefaultEase by mutableStateOf("ease_in_out")
 
+    companion object {
+        const val LARGE_JSON_THRESHOLD = 16_000
+        private const val CLIPBOARD_SAFE_MAX = 450_000
+    }
+
     var jsonScope by mutableStateOf("master")
     var jsonText by mutableStateOf("")
+    private var fullJsonBuffer: String = ""
+    var isLargeJsonLoaded by mutableStateOf(false)
+    var largeJsonSummary by mutableStateOf("")
+    var isApplyingJson by mutableStateOf(false)
     var jsonStatus by mutableStateOf("Valid")
     var jsonIsError by mutableStateOf(false)
     var diagText by mutableStateOf("Zero hardcoded presets: scenes, actors, motions, BGM, ambience, SFX & TTS are all driven by this JSON.")
@@ -659,9 +668,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun copyToClipboard(text: String, label: String) {
-        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("KathaMotion", text))
-        showToast(label)
+        if (text.length > CLIPBOARD_SAFE_MAX) {
+            showToast("Too large for clipboard (${text.length / 1024} KB) — export to file instead")
+            return
+        }
+        try {
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("KathaMotion", text))
+            showToast(label)
+        } catch (t: Throwable) {
+            showToast("Copy failed: ${t.javaClass.simpleName}")
+        }
     }
 
     fun curShot(): JSONObject? {
@@ -688,11 +705,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun beginSliderEdit() {
         if (isSliderEditing) return
         isSliderEditing = true
-        val snap = proj.toString()
-        sliderDragBaseline = snap
-        if (historyStack.lastOrNull() != snap) {
-            historyStack.addLast(snap)
-            while (historyStack.size > 30) historyStack.removeFirst()
+        try {
+            val snap = proj.toString()
+            sliderDragBaseline = snap
+            if (historyStack.lastOrNull() != snap) {
+                recordHistoryString(snap, "")
+            }
+        } catch (_: Throwable) {
+            sliderDragBaseline = null
         }
     }
 
@@ -701,9 +721,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val base = sliderDragBaseline
         isSliderEditing = false
         sliderDragBaseline = null
-        val cur = proj.toString()
-        if (base != null && cur != base) {
-            pushHistorySnapshot()
+        val cur = try { proj.toString() } catch (_: Throwable) { null }
+        if (base != null && cur != null && cur != base) {
+            recordHistoryString(cur, "")
             syncJsonFromScope()
             scheduleAutosave()
         }
@@ -732,7 +752,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun pushHistorySnapshot(label: String = "") {
-        val snap = proj.toString()
+        val snap = try {
+            proj.toString()
+        } catch (_: OutOfMemoryError) {
+            trimHistoryOnMemoryPressure()
+            return
+        } catch (_: Throwable) {
+            return
+        }
+        recordHistoryString(snap, label)
+    }
+
+    private fun recordHistoryString(snap: String, label: String = "") {
         if (historyStack.lastOrNull() == snap) {
             if (label.isNotBlank() && historyLabels.isNotEmpty()) {
                 historyLabels.removeLast()
@@ -741,9 +772,24 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
             return
         }
+        val maxSnaps = when {
+            snap.length > 1_500_000 -> 3
+            snap.length > 100_000 -> 6
+            else -> 30
+        }
         historyStack.addLast(snap)
         historyLabels.addLast(label)
-        while (historyStack.size > 30) {
+        while (historyStack.size > maxSnaps) {
+            historyStack.removeFirst()
+            if (historyLabels.isNotEmpty()) historyLabels.removeFirst()
+        }
+        redoStack.clear()
+        redoLabels.clear()
+        syncHistoryCounts()
+    }
+
+    private fun trimHistoryOnMemoryPressure() {
+        while (historyStack.size > 1) {
             historyStack.removeFirst()
             if (historyLabels.isNotEmpty()) historyLabels.removeFirst()
         }
@@ -802,7 +848,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         autosaveJob?.cancel()
         autosaveJob = viewModelScope.launch {
             delay(900)
-            ProjectEngine.saveAutosave(ctx, proj)
+            val payload = try { proj.toString() } catch (_: Throwable) { null }
+            if (payload != null) {
+                withContext(Dispatchers.IO) {
+                    ProjectEngine.saveAutosaveText(ctx, payload)
+                }
+            }
             isSaving = false
             lastSavedMs = System.currentTimeMillis()
         }
@@ -846,8 +897,93 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         ProjectEngine.saveCheckpoints(ctx, checkpoints)
     }
 
-    fun syncJsonFromScope() {
-        jsonText = ProjectEngine.getScopedJson(proj, jsonScope).toString(2)
+    private fun formatJsonSummary(raw: String, shotsCount: Int? = null): String {
+        var lines = 1
+        for (i in raw.indices) if (raw[i] == '\n') lines++
+        val kb = String.format(Locale.US, "%.1f", raw.length / 1024.0)
+        return buildString {
+            append("${raw.length} chars · $kb KB · $lines lines")
+            if (shotsCount != null) append(" · $shotsCount shots")
+        }
+    }
+
+    fun getEffectiveJsonText(): String =
+        if (isLargeJsonLoaded && fullJsonBuffer.isNotEmpty()) fullJsonBuffer else jsonText
+
+    fun getJsonHeadPreview(maxChars: Int = 1200): String {
+        val src = if (fullJsonBuffer.isNotEmpty()) fullJsonBuffer else jsonText
+        if (src.isEmpty()) return ""
+        return if (src.length <= maxChars) src else src.substring(0, maxChars) + "\n… (preview truncated)"
+    }
+
+    fun clearJsonBufferOnly() {
+        fullJsonBuffer = ""
+        isLargeJsonLoaded = false
+        largeJsonSummary = ""
+    }
+
+    fun clearJsonInput() {
+        clearJsonBufferOnly()
+        jsonText = ""
+        jsonIsError = false
+        jsonStatus = "Cleared"
+        diagText = "Ready — paste JSON or tap Paste / Load."
+    }
+
+    fun setJsonInput(raw: String, showNotice: Boolean = false) {
+        if (raw.length > LARGE_JSON_THRESHOLD) {
+            fullJsonBuffer = raw
+            isLargeJsonLoaded = true
+            largeJsonSummary = formatJsonSummary(raw)
+            jsonText = ""
+            jsonIsError = false
+            jsonStatus = "Buffered · ${raw.length / 1024} KB"
+            diagText = "Large JSON (${raw.length / 1024} KB) buffered in background memory to prevent crashes. Tap Apply, Auto-Fix & Apply, or + Merge."
+            if (showNotice) showToast("Large JSON buffered safely (${raw.length / 1024} KB)")
+        } else {
+            clearJsonBufferOnly()
+            jsonText = raw
+        }
+    }
+
+    fun pasteJsonFromClipboard(autoApply: Boolean = false, onLargeBuffered: ((String) -> Unit)? = null) {
+        val raw = try {
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = cm.primaryClip
+            if (clip == null || clip.itemCount == 0) "" else clip.getItemAt(0).coerceToText(ctx)?.toString().orEmpty()
+        } catch (t: Throwable) {
+            showToast("Clipboard read failed: ${t.javaClass.simpleName}")
+            return
+        }
+        if (raw.isBlank()) {
+            showToast("Clipboard is empty")
+            return
+        }
+        setJsonInput(raw, showNotice = !autoApply && onLargeBuffered == null)
+        if (isLargeJsonLoaded && onLargeBuffered != null) {
+            onLargeBuffered(largeJsonSummary)
+        } else if (!isLargeJsonLoaded && !autoApply) {
+            showToast("Pasted (${raw.length} chars)")
+        }
+        if (autoApply) {
+            applyJsonText(autoFix = true, appendMode = false)
+        }
+    }
+
+    fun copyJsonToClipboard() {
+        val txt = getEffectiveJsonText()
+        if (txt.isBlank()) {
+            showToast("Nothing to copy")
+            return
+        }
+        if (txt.length > CLIPBOARD_SAFE_MAX) {
+            showToast("JSON too large for clipboard (${txt.length / 1024} KB) — tap Save to export .json")
+            return
+        }
+        copyToClipboard(txt, "JSON copied!")
+    }
+
+    fun syncJsonFromScope(force: Boolean = false) {
         val warns = ProjectEngine.validateProjectRefs(proj)
         val count = proj.optJSONArray("shots")?.length() ?: 0
         jsonIsError = false
@@ -855,47 +991,155 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (warns.isNotEmpty()) {
             diagText = "Warnings (${warns.size}): ${warns.take(5).joinToString(" | ")}"
         }
+        if (!force && activeTab != InspectorTab.JSON) return
+        try {
+            val scoped = ProjectEngine.getScopedJson(proj, jsonScope)
+            val compact = scoped.toString()
+            if (compact.length > LARGE_JSON_THRESHOLD) {
+                fullJsonBuffer = compact
+                isLargeJsonLoaded = true
+                largeJsonSummary = formatJsonSummary(compact, count)
+                jsonText = ""
+            } else {
+                clearJsonBufferOnly()
+                jsonText = scoped.toString(2)
+            }
+        } catch (t: Throwable) {
+            clearJsonBufferOnly()
+            jsonText = ""
+            jsonIsError = true
+            jsonStatus = "Sync Err"
+            diagText = "Preview skipped: ${t.javaClass.simpleName}: ${t.message}"
+        }
     }
 
     fun selectJsonScope(scope: String) {
         jsonScope = scope
-        syncJsonFromScope()
+        syncJsonFromScope(force = true)
     }
 
-    fun applyJsonText(autoFix: Boolean = false, appendMode: Boolean = false): Boolean {
-        return try {
-            pushHistorySnapshot()
-            val (parsed, fixes) = if (autoFix) {
-                ProjectEngine.autoFixAndParse(jsonText, proj)
-            } else {
-                JSONObject(ProjectEngine.cleanRawJson(jsonText)) to emptyList()
+    fun applyJsonText(
+        autoFix: Boolean = false,
+        appendMode: Boolean = false,
+        onComplete: ((Boolean) -> Unit)? = null
+    ) {
+        if (isApplyingJson) {
+            showToast("Already applying JSON…")
+            onComplete?.invoke(false)
+            return
+        }
+        val raw = getEffectiveJsonText()
+        if (raw.isBlank()) {
+            showToast("Paste JSON first")
+            onComplete?.invoke(false)
+            return
+        }
+        val scopeSnap = jsonScope
+        val prevSnap = try {
+            proj.toString()
+        } catch (_: OutOfMemoryError) {
+            trimHistoryOnMemoryPressure()
+            null
+        } catch (_: Throwable) {
+            null
+        }
+        if (prevSnap != null) recordHistoryString(prevSnap)
+
+        isApplyingJson = true
+        jsonIsError = false
+        jsonStatus = "Applying…"
+        val syncPreview = (activeTab == InspectorTab.JSON)
+
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.Default) {
+                try {
+                    val baseProj = if (prevSnap != null) JSONObject(prevSnap) else JSONObject()
+                    val (parsed, fixes) = if (autoFix) {
+                        ProjectEngine.autoFixAndParse(raw, baseProj)
+                    } else {
+                        JSONObject(ProjectEngine.cleanRawJson(raw)) to emptyList()
+                    }
+                    val merged = ProjectEngine.applyScopedMerge(baseProj, parsed, scopeSnap, appendShots = appendMode)
+                    val mergedStr = try { merged.toString() } catch (_: Throwable) { null }
+                    val warns = ProjectEngine.validateProjectRefs(merged)
+                    val shotsCount = merged.optJSONArray("shots")?.length() ?: 0
+                    val previewPair: Triple<Boolean, String, String>? = if (syncPreview) {
+                        val scoped = ProjectEngine.getScopedJson(merged, scopeSnap)
+                        val compact = scoped.toString()
+                        if (compact.length > LARGE_JSON_THRESHOLD) {
+                            Triple(true, compact, formatJsonSummary(compact, shotsCount))
+                        } else {
+                            Triple(false, scoped.toString(2), "")
+                        }
+                    } else null
+                    Result.success(arrayOf<Any?>(merged, mergedStr, fixes, warns, shotsCount, previewPair))
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
             }
-            proj = ProjectEngine.applyScopedMerge(proj, parsed, jsonScope, appendShots = appendMode)
-            pushHistorySnapshot()
-            if (jsonScope == "master" && !appendMode) {
-                activeShotIdx = 0; activeInstIdx = 0; activeLayerIdx = 0; playTime = 0f; loopBeatIdx = -1
+
+            isApplyingJson = false
+            outcome.onSuccess { arr ->
+                val merged = arr[0] as JSONObject
+                val mergedStr = arr[1] as? String
+                @Suppress("UNCHECKED_CAST")
+                val fixes = arr[2] as List<String>
+                @Suppress("UNCHECKED_CAST")
+                val warns = arr[3] as List<String>
+                val shotsCount = arr[4] as Int
+                @Suppress("UNCHECKED_CAST")
+                val preview = arr[5] as? Triple<Boolean, String, String>
+
+                proj = merged
+                if (mergedStr != null) recordHistoryString(mergedStr)
+                if (scopeSnap == "master" && !appendMode) {
+                    activeShotIdx = 0; activeInstIdx = 0; activeLayerIdx = 0; playTime = 0f; loopBeatIdx = -1
+                }
+                renderer.invalidateBgCache()
+                revision++
+                jsonIsError = false
+                jsonStatus = if (warns.isEmpty()) "Valid · $shotsCount Shots" else "Valid · ${warns.size} Warn"
+                if (preview != null) {
+                    if (preview.first) {
+                        fullJsonBuffer = preview.second
+                        isLargeJsonLoaded = true
+                        largeJsonSummary = preview.third
+                        jsonText = ""
+                    } else {
+                        clearJsonBufferOnly()
+                        jsonText = preview.second
+                    }
+                } else if (raw.length > LARGE_JSON_THRESHOLD) {
+                    clearJsonBufferOnly()
+                    jsonText = ""
+                }
+                scheduleAutosave()
+                refreshExportSlug()
+                refreshAllThumbnails()
+                diagText = buildString {
+                    if (appendMode) append("Merged & appended into episode!")
+                    else append("Applied ${scopeSnap.uppercase()} JSON cleanly.")
+                    if (fixes.isNotEmpty()) append("\nAuto-Fixed: ${fixes.take(5).joinToString(" | ")}")
+                    if (warns.isNotEmpty()) append("\nWarnings: ${warns.take(5).joinToString(" | ")}")
+                }
+                showToast(
+                    if (appendMode) "Merged & appended!"
+                    else if (fixes.isNotEmpty()) "Auto-fixed ${fixes.size} & applied!"
+                    else "JSON Applied!"
+                )
+                onComplete?.invoke(true)
+            }.onFailure { t ->
+                if (t is OutOfMemoryError) trimHistoryOnMemoryPressure()
+                jsonIsError = true
+                jsonStatus = "JSON Error"
+                diagText = if (t is OutOfMemoryError) {
+                    "Out of memory applying JSON (${raw.length / 1024} KB). Split shots into smaller batches and use + Merge."
+                } else {
+                    "Error: ${t.javaClass.simpleName}: ${t.message}"
+                }
+                showToast(if (t is OutOfMemoryError) "JSON too large for memory — split & Merge" else "Invalid JSON")
+                onComplete?.invoke(false)
             }
-            renderer.invalidateBgCache()
-            revision++
-            syncJsonFromScope()
-            scheduleAutosave()
-            refreshExportSlug()
-            refreshAllThumbnails()
-            val warns = ProjectEngine.validateProjectRefs(proj)
-            diagText = buildString {
-                if (appendMode) append("Merged & appended into episode!")
-                else append("Applied ${jsonScope.uppercase()} JSON cleanly.")
-                if (fixes.isNotEmpty()) append("\nAuto-Fixed: ${fixes.take(5).joinToString(" | ")}")
-                if (warns.isNotEmpty()) append("\nWarnings: ${warns.take(5).joinToString(" | ")}")
-            }
-            showToast(if (appendMode) "Merged & appended!" else if (fixes.isNotEmpty()) "Auto-fixed ${fixes.size} & applied!" else "JSON Applied!")
-            true
-        } catch (e: Exception) {
-            jsonIsError = true
-            jsonStatus = "JSON Error"
-            diagText = "Error: ${e.message}"
-            showToast("Invalid JSON")
-            false
         }
     }
 
@@ -1648,12 +1892,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     // Import files via SAF
     fun importJsonUri(uri: Uri) {
-        try {
-            val raw = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: return
-            jsonText = raw
-            applyJsonText(autoFix = true, appendMode = false)
-        } catch (e: Exception) {
-            showToast("Failed to load JSON: ${e.message}")
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                try {
+                    val text = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    Result.success(text)
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+            }
+            loaded.onSuccess { raw ->
+                if (raw.isNullOrBlank()) {
+                    showToast("Selected JSON file is empty")
+                    return@onSuccess
+                }
+                setJsonInput(raw, showNotice = true)
+                applyJsonText(autoFix = true, appendMode = false)
+            }.onFailure { t ->
+                showToast("Failed to load JSON: ${t.javaClass.simpleName}: ${t.message}")
+            }
         }
     }
 
@@ -1787,11 +2044,32 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun exportJsonFile() {
-        try {
-            val path = NativeVideoExporter.saveTextToDownloads(ctx, "$exportFileName.json", proj.toString(2), "application/json")
-            showToast("Saved $path")
-        } catch (e: Exception) {
-            showToast("JSON export failed")
+        val slug = exportFileName
+        val snap = try {
+            proj.toString()
+        } catch (t: Throwable) {
+            showToast("JSON export failed: ${t.javaClass.simpleName}")
+            return
+        }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                try {
+                    val pretty = try {
+                        if (snap.length <= 450_000) JSONObject(snap).toString(2) else snap
+                    } catch (_: Throwable) {
+                        snap
+                    }
+                    val path = NativeVideoExporter.saveTextToDownloads(ctx, "$slug.json", pretty, "application/json")
+                    Result.success(path)
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+            }
+            res.onSuccess { path ->
+                showToast("Saved $path")
+            }.onFailure { t ->
+                showToast("JSON export failed: ${t.javaClass.simpleName}")
+            }
         }
     }
 
@@ -4125,12 +4403,37 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             "mythology" -> "golden_hour"
             else -> "motion_comic_teal_amber"
         }
+        val finalizeWizard = {
+            mutateProject(invalidateBg = true) { p ->
+                val meta = p.optJSONObject("meta") ?: JSONObject().also { p.put("meta", it) }
+                meta.put("title", cleanTitle)
+                meta.put("aspect", aspect)
+                val sub = meta.optJSONObject("subtitle") ?: JSONObject().also { p.put("subtitle", it) }
+                sub.put("karaoke", karaoke)
+            }
+            if (autoEdit && genre != "custom") {
+                autoGenreEdit(genre)
+            }
+            if (fitTts) {
+                fitAllShotDurationsToTts()
+            }
+            activeModal = StudioModal.NONE
+            activeShotIdx = 0
+            playTime = 0f
+            refreshExportSlug()
+            refreshAllThumbnails()
+            markLastHistoryLabel("New Video Wizard")
+            showToast("Created \"$cleanTitle\"!", showUndo = true)
+        }
         when (inputMode) {
             "json" -> {
                 if (rawJson.isBlank()) { showToast("Paste JSON first"); return }
-                jsonText = rawJson
-                val ok = applyJsonText(autoFix = true, appendMode = false)
-                if (!ok) return
+                jsonScope = "master"
+                setJsonInput(rawJson)
+                applyJsonText(autoFix = true, appendMode = false) { ok ->
+                    if (ok) finalizeWizard()
+                }
+                return
             }
             "script" -> {
                 if (rawScript.isBlank()) { showToast("Paste at least 1 script line"); return }
@@ -4170,26 +4473,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 runScriptToShots(baseLines, targetScene, defaultGrade, replaceAll = true)
             }
         }
-        mutateProject(invalidateBg = true) { p ->
-            val meta = p.optJSONObject("meta") ?: JSONObject().also { p.put("meta", it) }
-            meta.put("title", cleanTitle)
-            meta.put("aspect", aspect)
-            val sub = meta.optJSONObject("subtitle") ?: JSONObject().also { meta.put("subtitle", it) }
-            sub.put("karaoke", karaoke)
-        }
-        if (autoEdit && genre != "custom") {
-            autoGenreEdit(genre)
-        }
-        if (fitTts) {
-            fitAllShotDurationsToTts()
-        }
-        activeModal = StudioModal.NONE
-        activeShotIdx = 0
-        playTime = 0f
-        refreshExportSlug()
-        refreshAllThumbnails()
-        markLastHistoryLabel("New Video Wizard")
-        showToast("Created \"$cleanTitle\"!", showUndo = true)
+        finalizeWizard()
     }
 
     override fun onCleared() {

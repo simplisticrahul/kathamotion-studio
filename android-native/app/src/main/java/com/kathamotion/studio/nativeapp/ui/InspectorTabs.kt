@@ -249,7 +249,16 @@ fun KmButton(text: String, onClick: () -> Unit, active: Boolean = false, primary
 }
 
 @Composable
-fun KmTextField(label: String, value: String, onValueChange: (String) -> Unit, singleLine: Boolean = true, mono: Boolean = false, minLines: Int = 1, modifier: Modifier = Modifier) {
+fun KmTextField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    singleLine: Boolean = true,
+    mono: Boolean = false,
+    minLines: Int = 1,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    modifier: Modifier = Modifier
+) {
     Column(modifier = modifier) {
         if (label.isNotEmpty()) Text(label, color = KmColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(
@@ -257,6 +266,7 @@ fun KmTextField(label: String, value: String, onValueChange: (String) -> Unit, s
             onValueChange = onValueChange,
             singleLine = singleLine,
             minLines = minLines,
+            maxLines = maxLines,
             modifier = Modifier.fillMaxWidth(),
             textStyle = androidx.compose.ui.text.TextStyle(
                 color = KmColors.Text,
@@ -1517,14 +1527,15 @@ fun JsonInspectorTab(vm: StudioViewModel, onPickJsonFile: () -> Unit) {
                     vm.copyToClipboard(txt, "Copied ${vm.wizStep.uppercase()} Prompt!")
                 }, teal = true, modifier = Modifier.weight(1f))
                 KmButton("Auto-Fix & Apply", {
-                    val ok = vm.applyJsonText(autoFix = true, appendMode = false)
-                    if (ok) {
-                        vm.wizDone = vm.wizDone + vm.wizStep
-                        val order = steps.map { it.first }
-                        val idx = order.indexOf(vm.wizStep)
-                        if (idx in 0 until order.lastIndex) {
-                            vm.wizStep = order[idx + 1]
-                            vm.selectJsonScope(stepScope[vm.wizStep] ?: "master")
+                    vm.applyJsonText(autoFix = true, appendMode = false) { ok ->
+                        if (ok) {
+                            vm.wizDone = vm.wizDone + vm.wizStep
+                            val order = steps.map { it.first }
+                            val idx = order.indexOf(vm.wizStep)
+                            if (idx in 0 until order.lastIndex) {
+                                vm.wizStep = order[idx + 1]
+                                vm.selectJsonScope(stepScope[vm.wizStep] ?: "master")
+                            }
                         }
                     }
                 }, primary = true, modifier = Modifier.weight(1f))
@@ -1534,10 +1545,16 @@ fun JsonInspectorTab(vm: StudioViewModel, onPickJsonFile: () -> Unit) {
         InspectorCard("Story JSON Editor", trailing = {
             Surface(
                 shape = RoundedCornerShape(99.dp),
-                color = if (vm.jsonIsError) Color(0x28EF4444) else Color(0x2822C55E),
-                border = BorderStroke(1.dp, if (vm.jsonIsError) KmColors.Danger else KmColors.Ok)
+                color = if (vm.jsonIsError) Color(0x28EF4444) else if (vm.isApplyingJson) Color(0x28F59E0B) else Color(0x2822C55E),
+                border = BorderStroke(1.dp, if (vm.jsonIsError) KmColors.Danger else if (vm.isApplyingJson) KmColors.Accent else KmColors.Ok)
             ) {
-                Text(vm.jsonStatus, color = if (vm.jsonIsError) Color(0xFFFCA5A5) else Color(0xFF86EFAC), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                Text(
+                    if (vm.isApplyingJson) "Applying…" else vm.jsonStatus,
+                    color = if (vm.jsonIsError) Color(0xFFFCA5A5) else if (vm.isApplyingJson) Color(0xFFFDE68A) else Color(0xFF86EFAC),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                )
             }
         }) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1546,14 +1563,74 @@ fun JsonInspectorTab(vm: StudioViewModel, onPickJsonFile: () -> Unit) {
                 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                KmButton("Apply", { vm.applyJsonText(false, false) }, primary = true)
-                KmButton("+ Merge", { vm.applyJsonText(true, true) }, teal = true)
-                KmButton("Copy", { vm.copyToClipboard(vm.jsonText, "Copied JSON!") })
+                KmButton(if (vm.isApplyingJson) "Applying…" else "Apply", { if (!vm.isApplyingJson) vm.applyJsonText(false, false) }, primary = true)
+                KmButton("Paste", { vm.pasteJsonFromClipboard(autoApply = false) }, teal = true)
+                KmButton("+ Merge", { if (!vm.isApplyingJson) vm.applyJsonText(true, true) }, teal = true)
+                KmButton("Copy", { vm.copyJsonToClipboard() })
                 KmButton("Load", onPickJsonFile)
                 KmButton("Save", { vm.exportJsonFile() })
                 KmButton("Demo", { vm.resetDemo() })
             }
-            KmTextField("", vm.jsonText, { vm.jsonText = it }, singleLine = false, mono = true, minLines = 10)
+            if (vm.isLargeJsonLoaded) {
+                Surface(
+                    color = Color(0xFF0E2A22),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, KmColors.Ok)
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(9.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Large JSON Buffered Safely",
+                                color = Color(0xFF86EFAC),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                KmButton("Paste New", { vm.pasteJsonFromClipboard(autoApply = false) }, teal = true)
+                                KmButton("Clear", { vm.clearJsonInput() }, danger = true)
+                            }
+                        }
+                        Text(vm.largeJsonSummary, color = KmColors.Text, fontSize = 9.5.sp)
+                        Surface(
+                            color = KmColors.InputBg,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, KmColors.Border)
+                        ) {
+                            Text(
+                                vm.getJsonHeadPreview(),
+                                color = KmColors.Muted,
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 10,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth().padding(7.dp)
+                            )
+                        }
+                        Text(
+                            "Full JSON stays in background memory so Android doesn't freeze or crash — tap Apply, Auto-Fix & Apply, + Merge, or Save.",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 8.5.sp
+                        )
+                    }
+                }
+            } else {
+                KmTextField(
+                    "",
+                    vm.jsonText,
+                    { vm.setJsonInput(it, showNotice = true) },
+                    singleLine = false,
+                    mono = true,
+                    minLines = 8,
+                    maxLines = 14
+                )
+            }
             Surface(color = KmColors.InputBg, shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, KmColors.Border)) {
                 Text(vm.diagText, color = KmColors.Muted, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.fillMaxWidth().padding(7.dp))
             }

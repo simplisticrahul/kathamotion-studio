@@ -76,14 +76,73 @@ object ProjectEngine {
 
     fun cleanRawJson(raw: String): String {
         var t = raw.trim()
-        t = t.replace(Regex("^```(?:json)?\\s*", RegexOption.IGNORE_CASE), "")
-        t = t.replace(Regex("\\s*```$"), "")
-        t = t.replace(Regex("(?m)^\\s*//.*$"), "")
+        // Strip leading markdown fence (```json / ```) without backtracking regex
+        if (t.startsWith("```")) {
+            val nl = t.indexOf('\n')
+            if (nl >= 0) t = t.substring(nl + 1).trimStart()
+            else t = t.removePrefix("```").trimStart()
+        }
+        if (t.endsWith("```")) {
+            t = t.removeSuffix("```").trimEnd()
+        }
         val fb = t.indexOf('{')
         val lb = t.lastIndexOf('}')
-        if (fb >= 0 && lb > fb) t = t.substring(fb, lb + 1)
-        t = t.replace(Regex(",\\s*([}\\]])"), "$1")
-        return t
+        if (fb >= 0 && lb > fb) {
+            t = t.substring(fb, lb + 1)
+        }
+
+        // Single-pass O(n) scan: strip // line comments & trailing commas ONLY outside JSON string literals
+        val out = StringBuilder(t.length)
+        var inString = false
+        var escaped = false
+        var i = 0
+        val n = t.length
+        while (i < n) {
+            val c = t[i]
+            if (inString) {
+                out.append(c)
+                if (escaped) {
+                    escaped = false
+                } else if (c == '\\') {
+                    escaped = true
+                } else if (c == '"') {
+                    inString = false
+                }
+                i++
+                continue
+            }
+            if (c == '"') {
+                inString = true
+                out.append(c)
+                i++
+                continue
+            }
+            // Strip single-line // comment outside strings
+            if (c == '/' && i + 1 < n && t[i + 1] == '/') {
+                i += 2
+                while (i < n && t[i] != '\n' && t[i] != '\r') i++
+                continue
+            }
+            // Strip /* ... */ block comment outside strings
+            if (c == '/' && i + 1 < n && t[i + 1] == '*') {
+                i += 2
+                while (i + 1 < n && !(t[i] == '*' && t[i + 1] == '/')) i++
+                i = (i + 2).coerceAtMost(n)
+                continue
+            }
+            // Strip trailing comma immediately before '}' or ']' (ignoring whitespace)
+            if (c == ',') {
+                var j = i + 1
+                while (j < n && (t[j] == ' ' || t[j] == '\t' || t[j] == '\n' || t[j] == '\r')) j++
+                if (j < n && (t[j] == '}' || t[j] == ']')) {
+                    i++
+                    continue
+                }
+            }
+            out.append(c)
+            i++
+        }
+        return out.toString()
     }
 
     fun autoFixAndParse(
@@ -172,7 +231,6 @@ object ProjectEngine {
         scope: String,
         appendShots: Boolean = false
     ): JSONObject {
-        val next = cloneJson(proj)
         if (scope == "master" && !appendShots) {
             val shots = parsed.optJSONArray("shots")
             require(shots != null && shots.length() > 0) { "Missing shots[] array" }
@@ -180,11 +238,14 @@ object ProjectEngine {
             if (!parsed.has("palettes")) parsed.put("palettes", JSONObject())
             if (!parsed.has("scenes")) parsed.put("scenes", JSONObject())
             if (!parsed.has("actors")) parsed.put("actors", JSONObject())
-            if (!parsed.has("expressions")) parsed.put("expressions", next.optJSONObject("expressions") ?: JSONObject())
+            if (!parsed.has("expressions")) {
+                parsed.put("expressions", proj.optJSONObject("expressions")?.let { cloneJson(it) } ?: JSONObject())
+            }
             if (!parsed.has("motions")) parsed.put("motions", JSONObject())
             if (!parsed.has("sounds")) parsed.put("sounds", JSONObject())
             return parsed
         }
+        val next = cloneJson(proj)
         if (appendShots || scope == "scene") {
             mergeDict(next, "palettes", parsed.optJSONObject("palettes"))
             mergeDict(next, "scenes", parsed.optJSONObject("scenes"))
@@ -712,10 +773,16 @@ object ProjectEngine {
     }
 
     // Internal storage (zero 5MB localStorage ceiling!)
+    fun saveAutosaveText(context: Context, payload: String) {
+        try {
+            File(context.filesDir, AUTOSAVE_FILE).writeText(payload)
+        } catch (_: Throwable) {}
+    }
+
     fun saveAutosave(context: Context, proj: JSONObject) {
         try {
             File(context.filesDir, AUTOSAVE_FILE).writeText(proj.toString())
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     fun loadAutosave(context: Context): JSONObject? {
@@ -724,7 +791,7 @@ object ProjectEngine {
             if (!f.exists()) return null
             val obj = JSONObject(f.readText())
             if (obj.optJSONArray("shots")?.length() ?: 0 > 0) obj else null
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
