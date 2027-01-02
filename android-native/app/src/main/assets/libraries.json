@@ -3496,7 +3496,7 @@
       "grade": "motion_comic_teal_amber",
       "fx": [
         "letterbox",
-        "film_scratches",
+        "film_grain",
         "wet_reflections"
       ],
       "bloom": 0.2,
@@ -3539,7 +3539,7 @@
         "letterbox",
         "rain_splashes",
         "mist",
-        "film_scratches",
+        "film_grain",
         "wet_reflections"
       ],
       "bloom": 0.15,
@@ -3552,7 +3552,7 @@
       "grade": "noir",
       "fx": [
         "letterbox",
-        "film_scratches",
+        "film_grain",
         "rain_splashes"
       ],
       "bloom": 0.1,

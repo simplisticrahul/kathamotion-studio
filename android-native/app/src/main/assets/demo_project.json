@@ -1328,7 +1328,7 @@
       "rim_color": "#f59e0b",
       "fx": [
         "letterbox",
-        "film_scratches",
+        "film_grain",
         "dust_motes"
       ],
       "camera": {
@@ -1423,7 +1423,7 @@
         "letterbox",
         "rain_splashes",
         "mist",
-        "film_scratches",
+        "film_grain",
         "wet_reflections"
       ],
       "camera": {
@@ -1478,7 +1478,7 @@
       "rim_color": "#7dd3fc",
       "fx": [
         "letterbox",
-        "film_scratches"
+        "film_grain"
       ],
       "camera": {
         "shot_type": "ots",
@@ -1546,7 +1546,7 @@
       "rim_color": "#f59e0b",
       "fx": [
         "letterbox",
-        "film_scratches",
+        "film_grain",
         "dust_motes"
       ],
       "camera": {

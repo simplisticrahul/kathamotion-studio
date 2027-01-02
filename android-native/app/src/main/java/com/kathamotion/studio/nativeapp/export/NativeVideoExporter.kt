@@ -83,7 +83,15 @@ object NativeVideoExporter {
         var lipSyncMap: Map<String, FloatArray> = emptyMap()
         var wordTimingsMap: Map<String, org.json.JSONArray> = emptyMap()
 
+        var wakeLock: android.os.PowerManager.WakeLock? = null
         try {
+            wakeLock = try {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+                pm?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "KathaMotion:ExportLock")?.apply {
+                    setReferenceCounted(false)
+                    acquire(20L * 60L * 1000L)
+                }
+            } catch (_: Throwable) { null }
             // STEP 1: Offline audio + TTS mix (also extracts frame-exact lip-sync envelopes!)
             if (includeAudio && audioSynth != null) {
                 withContext(Dispatchers.Main) { onProgress(2, "Mixing BGM, SFX & TTS dialogue...") }
@@ -248,6 +256,7 @@ object NativeVideoExporter {
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
+            try { wakeLock?.let { if (it.isHeld) it.release() } } catch (_: Throwable) {}
             try { encoder?.stop() } catch (_: Exception) {}
             try { encoder?.release() } catch (_: Exception) {}
             if (muxerStarted) try { muxer?.stop() } catch (_: Exception) {}
@@ -363,53 +372,68 @@ object NativeVideoExporter {
         if (count == 0) return@withContext Result.failure(Exception("No shots"))
         val cols = min(3, count)
         val rows = ceil(count.toFloat() / cols).toInt()
-        val tileW = 480
-        val tileH = 270
-        val pad = 20
-        val labelH = 38
+        val tileW = when {
+            count <= 18 -> 480
+            count <= 36 -> 320
+            else -> 240
+        }
+        val tileH = tileW * 9 / 16
+        val pad = if (tileW >= 400) 20 else 12
+        val labelH = if (tileW >= 400) 38 else 28
         val sheetW = cols * tileW + (cols + 1) * pad
         val sheetH = rows * (tileH + labelH) + (rows + 1) * pad + 64
-        val bmp = Bitmap.createBitmap(sheetW, sheetH, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        c.drawColor(Color.parseColor("#090C12"))
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#F59E0B")
-            textSize = 26f
-            isFakeBoldText = true
-        }
-        val title = proj.optJSONObject("meta")?.optString("title") ?: "KathaMotion Storyboard"
-        c.drawText(title, pad.toFloat(), 44f, p)
+        var bmp: Bitmap? = null
+        var thumbBmp: Bitmap? = null
+        val sbRenderer = StudioRenderer().apply { customFontsDir = renderer.customFontsDir }
+        try {
+            bmp = Bitmap.createBitmap(sheetW, sheetH, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            c.drawColor(Color.parseColor("#090C12"))
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#F59E0B")
+                textSize = 26f
+                isFakeBoldText = true
+            }
+            val title = proj.optJSONObject("meta")?.optString("title") ?: "KathaMotion Storyboard"
+            c.drawText(title, pad.toFloat(), 44f, p)
 
-        val thumbBmp = Bitmap.createBitmap(tileW, tileH, Bitmap.Config.ARGB_8888)
-        val tc = Canvas(thumbBmp)
-        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#CBD5E1")
-            textSize = 18f
-        }
-        for (i in 0 until count) {
-            val col = i % cols
-            val row = i / cols
-            val x = pad + col * (tileW + pad)
-            val y = 64 + pad + row * (tileH + labelH + pad)
-            val st = ProjectEngine.getShotStartTime(proj, i) + 0.1f
-            renderer.renderFrame(
-                tc, tileW, tileH, proj, st, false, i, -1,
-                false, false, false, true, true, true
-            )
-            c.drawBitmap(thumbBmp, x.toFloat(), y.toFloat(), null)
-            val sh = shots.getJSONObject(i)
-            val lbl = "SHOT ${i + 1} · ${sh.optString("scene")} · ${sh.optDouble("duration", 3.0)}s"
-            c.drawText(lbl, x.toFloat(), (y + tileH + 24).toFloat(), subPaint)
-        }
-        thumbBmp.recycle()
+            thumbBmp = Bitmap.createBitmap(tileW, tileH, Bitmap.Config.ARGB_8888)
+            val tc = Canvas(thumbBmp)
+            val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#CBD5E1")
+                textSize = if (tileW >= 400) 18f else 14f
+            }
+            for (i in 0 until count) {
+                val col = i % cols
+                val row = i / cols
+                val x = pad + col * (tileW + pad)
+                val y = 64 + pad + row * (tileH + labelH + pad)
+                val sh = shots.getJSONObject(i)
+                val dur = sh.optDouble("duration", 3.0).toFloat()
+                val st = ProjectEngine.getShotStartTime(proj, i) + (dur * 0.35f).coerceAtMost(0.6f)
+                sbRenderer.renderFrame(
+                    tc, tileW, tileH, proj, st, false, i, -1,
+                    false, false, false, true, true, true
+                )
+                c.drawBitmap(thumbBmp, x.toFloat(), y.toFloat(), null)
+                val lbl = "SHOT ${i + 1} · ${sh.optString("scene")} · ${sh.optDouble("duration", 3.0)}s"
+                c.drawText(lbl, x.toFloat(), (y + tileH + (labelH - 12)).toFloat(), subPaint)
+            }
 
-        val temp = File(context.cacheDir, "storyboard_${System.currentTimeMillis()}.png")
-        FileOutputStream(temp).use { bmp.compress(Bitmap.CompressFormat.PNG, 92, it) }
-        bmp.recycle()
-        val safeSlug = slug.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "kathamotion" }
-        val saved = saveFileToDownloads(context, temp, "${safeSlug}_storyboard.png", "image/png")
-        temp.delete()
-        Result.success(saved)
+            val temp = File(context.cacheDir, "storyboard_${System.currentTimeMillis()}.png")
+            FileOutputStream(temp).use { bmp.compress(Bitmap.CompressFormat.PNG, 92, it) }
+            val safeSlug = slug.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "kathamotion" }
+            val saved = saveFileToDownloads(context, temp, "${safeSlug}_storyboard.png", "image/png")
+            temp.delete()
+            Result.success(saved)
+        } catch (t: OutOfMemoryError) {
+            Result.failure(Exception("Storyboard too large for device RAM (${count} shots). Try splitting shots.", t))
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            try { thumbBmp?.recycle() } catch (_: Throwable) {}
+            try { bmp?.recycle() } catch (_: Throwable) {}
+        }
     }
 
     fun saveTextToDownloads(context: Context, fileName: String, content: String, mime: String): String {

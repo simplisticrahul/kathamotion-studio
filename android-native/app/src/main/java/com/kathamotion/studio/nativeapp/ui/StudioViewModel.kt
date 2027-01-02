@@ -32,7 +32,10 @@ import com.kathamotion.studio.nativeapp.render.StudioRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -47,7 +50,7 @@ enum class InspectorTab(val label: String) {
 }
 
 enum class StudioModal {
-    NONE, PROJECTS, VAULT, STORYBOARD, SCRIPT_GEN, CAST_SHEET, PROMPT_BUILDER, SHORTCUTS, QUICK_SEARCH, NEW_WIZARD
+    NONE, PROJECTS, VAULT, STORYBOARD, SCRIPT_GEN, CAST_SHEET, PROMPT_BUILDER, SHORTCUTS, QUICK_SEARCH, NEW_WIZARD, VOICE_CAST
 }
 
 data class SavedAnimCombo(
@@ -63,6 +66,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val ctx: Context = application.applicationContext
     private val uxPrefs = ctx.getSharedPreferences("km_ux_prefs", Context.MODE_PRIVATE)
     val renderer = StudioRenderer()
+    private val thumbRenderer = StudioRenderer()
     val audio = NativeAudioSynth(ctx)
 
     val promptsData: JSONObject = ProjectEngine.loadPrompts(ctx)
@@ -221,11 +225,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private var playJob: Job? = null
     private var toastJob: Job? = null
     private var autosaveJob: Job? = null
+    private var thumbJob: Job? = null
+    private val thumbMutex = Mutex()
     private val firedCues = mutableSetOf<String>()
     private var lastSpokenShotId: String? = null
 
     init {
         renderer.customFontsDir = customFontsDir
+        thumbRenderer.customFontsDir = customFontsDir
         refreshCustomFonts()
         audio.onTtsReadyCallback = {
             viewModelScope.launch { refreshTtsOptions() }
@@ -233,8 +240,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         pushHistorySnapshot()
         syncJsonFromScope()
         refreshExportSlug()
+        relinkProjectAudio()
         refreshAllThumbnails()
         refreshTtsOptions()
+    }
+
+    private fun relinkProjectAudio() {
+        audio.relinkSavedAudio(proj, exportFileName)
+        audio.invalidateVoiceFxCache()
+        ttsWavCount = audio.shotTtsFiles.size
+        val voSaved = proj.optJSONObject("meta")?.optString("voiceover_path").orEmpty()
+        voFileName = if (voSaved.isNotBlank() && File(voSaved).exists()) File(voSaved).name else null
+        refreshWaveformPeaks()
     }
 
     private fun loadFavoriteAnims(): Set<String> =
@@ -341,7 +358,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         audio.saveTtsTuning(ttsPitch, ttsRate)
     }
 
-    fun testTtsVoice(sampleText: String? = null, voiceOverride: String? = null) {
+    fun testTtsVoice(
+        sampleText: String? = null,
+        voiceOverride: String? = null,
+        pitchOverride: Float? = null,
+        rateOverride: Float? = null,
+        voiceFx: String? = null
+    ) {
         if (!audio.ttsReady) {
             showToast("TTS engine not ready yet")
             return
@@ -355,7 +378,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             "Hello! Welcome to KathaMotion Studio. This is a voice preview."
         }
         val text = sampleText?.takeIf { it.isNotBlank() } ?: fallback
-        audio.speak(text, pitch = ttsPitch, rate = ttsRate, voiceNameOverride = voiceOverride, force = true)
+        val usePitch = pitchOverride ?: ttsPitch
+        val useRate = rateOverride ?: ttsRate
+        val useFx = voiceFx ?: curShot()?.let { resolveActorVoiceFxForShot(it) }.orEmpty()
+        audio.speak(
+            text,
+            pitch = usePitch,
+            rate = useRate,
+            voiceNameOverride = voiceOverride,
+            force = true,
+            voiceFx = useFx
+        )
     }
 
     fun openTtsSettings() {
@@ -459,11 +492,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             ttsGenProgress = ""
             if (res.file != null && res.rawSec != null) {
                 audio.shotTtsFiles[shId] = res.file
+                audio.invalidateVoiceFxCache(shId)
                 ttsWavCount = audio.shotTtsFiles.size
                 val fitted = (ceil((res.rawSec + 0.40) * 10.0) / 10.0).coerceIn(1.2, 30.0)
                 mutateProject { p ->
                     val targetShot = p.optJSONArray("shots")?.optJSONObject(shotIdx) ?: return@mutateProject
                     targetShot.put("duration", fitted)
+                    targetShot.put("tts_wav_path", res.file.absolutePath)
                     if (res.wordTimings != null) {
                         targetShot.put("word_timings", res.wordTimings)
                         targetShot.put("word_timings_text", txt)
@@ -496,6 +531,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             data class FitResult(
                 val fitted: List<Pair<Int, Double>>,
+                val wavPaths: Map<Int, String>,
                 val wordTimingsByIdx: Map<Int, Pair<String, JSONArray>>,
                 val generatedCount: Int,
                 val failedCount: Int,
@@ -506,6 +542,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 val outDir = ttsOutputDir()
                 val sr = OfflineAudioMixer.SAMPLE_RATE
                 val fitted = mutableListOf<Pair<Int, Double>>()
+                val wavPaths = mutableMapOf<Int, String>()
                 val wordTimingsByIdx = mutableMapOf<Int, Pair<String, JSONArray>>()
                 val perShotPcm = mutableMapOf<Int, FloatArray>()
                 val shotDurationsFinal = DoubleArray(n) { i ->
@@ -547,6 +584,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
                     // Keep dry WAV per shot so OfflineAudioMixer never double-applies voice_fx on MP4 export
                     audio.shotTtsFiles[shId] = outFile
+                    audio.invalidateVoiceFxCache(shId)
+                    wavPaths[i] = outFile.absolutePath
                     val durFitted = (ceil((rawSec + 0.40) * 10.0) / 10.0).coerceIn(1.2, 30.0)
                     fitted.add(i to durFitted)
                     shotDurationsFinal[i] = durFitted
@@ -595,7 +634,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                 }
-                FitResult(fitted, wordTimingsByIdx, okCount, failCount, firstErr, savedMaster)
+                FitResult(fitted, wavPaths, wordTimingsByIdx, okCount, failCount, firstErr, savedMaster)
             }
 
             isFittingTts = false
@@ -609,6 +648,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     result.fitted.forEach { (i, d) ->
                         val target = arr.optJSONObject(i) ?: return@forEach
                         target.put("duration", d)
+                        result.wavPaths[i]?.let { target.put("tts_wav_path", it) }
                         result.wordTimingsByIdx[i]?.let { (txt, wt) ->
                             target.put("word_timings", wt)
                             target.put("word_timings_text", txt)
@@ -885,6 +925,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             syncJsonFromScope()
             scheduleAutosave()
             refreshExportSlug()
+            relinkProjectAudio()
             refreshAllThumbnails()
             activeModal = StudioModal.NONE
             showToast("Restored \"${item.name}\"")
@@ -1116,6 +1157,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 scheduleAutosave()
                 refreshExportSlug()
+                relinkProjectAudio()
                 refreshAllThumbnails()
                 diagText = buildString {
                     if (appendMode) append("Merged & appended into episode!")
@@ -1154,6 +1196,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         syncJsonFromScope()
         scheduleAutosave()
         refreshExportSlug()
+        relinkProjectAudio()
         refreshAllThumbnails()
         showToast("Demo project restored")
     }
@@ -1261,11 +1304,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 if (audio.isShotTtsPlaying()) audio.pulseShotTtsLipSync()
                 if (lastSpokenShotId != shId) {
                     lastSpokenShotId = shId
+                    val shotFx = resolveActorVoiceFxForShot(sh)
                     if (audio.shotMicFiles.containsKey(shId)) {
-                        audio.stopTts(); audio.stopShotTts(); audio.playShotMic(shId)
+                        audio.stopTts(); audio.stopShotTts(); audio.playShotMic(shId, shotFx)
                     } else if (ttsOn && voFileName == null && audio.shotTtsFiles.containsKey(shId)) {
                         audio.stopTts(); audio.stopShotMic()
-                        audio.playShotTts(shId, (tInfo.localT * 1000f).toInt().coerceAtLeast(0))
+                        audio.playShotTts(shId, (tInfo.localT * 1000f).toInt().coerceAtLeast(0), shotFx)
                     } else if (ttsOn && voFileName == null) {
                         audio.stopShotTts()
                         val sp = sh.optString("speaker")
@@ -1286,7 +1330,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                                     }
                                 }
                             }
-                            audio.speak(txt, pitch = actorPitch, rate = actorRate, voiceNameOverride = actorVoice, shotId = shId)
+                            audio.speak(txt, pitch = actorPitch, rate = actorRate, voiceNameOverride = actorVoice, shotId = shId, voiceFx = shotFx)
                         }
                     }
                 }
@@ -1455,6 +1499,42 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         startPlayback()
         val edgeLbl = if (shotIdx == 0) "Intro → Shot 1" else "Shot $shotIdx → Shot ${shotIdx + 1}"
         showToast("Previewing $edgeLbl")
+    }
+
+    fun applyTransitionSfxPreset(shotIdx: Int, transId: String) {
+        val shots = proj.optJSONArray("shots") ?: return
+        val target = shots.optJSONObject(shotIdx) ?: return
+        val sfxId = when (transId.lowercase()) {
+            "whip_left", "whip_right", "wipe_left", "slide_up" -> "whoosh"
+            "dissolve", "fade_black", "zoom_in" -> "sub_boom"
+            "flash_white" -> "thunder"
+            "glitch", "shake_cut" -> "horror_sting"
+            "iris_wipe" -> "door_creak"
+            else -> "cinematic_hit"
+        }
+        val lib = librariesData.optJSONObject("DAILY_SFX_LIBRARY")?.optJSONObject(sfxId) ?: return
+        mutateProject { p ->
+            val snd = p.optJSONObject("sounds") ?: JSONObject().also { p.put("sounds", it) }
+            val sfxDict = snd.optJSONObject("sfx") ?: JSONObject().also { snd.put("sfx", it) }
+            if (!sfxDict.has(sfxId)) {
+                sfxDict.put(sfxId, ProjectEngine.cloneJson(lib))
+            }
+            val cues = target.optJSONArray("sfx_cues") ?: JSONArray().also { target.put("sfx_cues", it) }
+            var alreadyAtSeam = false
+            for (ci in 0 until cues.length()) {
+                val c = cues.optJSONObject(ci) ?: continue
+                if (c.optString("id") == sfxId && c.optDouble("at", 9.0) <= 0.12) {
+                    alreadyAtSeam = true
+                    break
+                }
+            }
+            if (!alreadyAtSeam) {
+                cues.put(JSONObject().put("at", 0.0).put("id", sfxId))
+            }
+        }
+        audio.playSfx(lib)
+        markLastHistoryLabel("Seam SFX: $sfxId")
+        showToast("Paired 🔊 $sfxId at seam", showUndo = true)
     }
 
     fun nudgeShotDuration(delta: Float) {
@@ -1881,7 +1961,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         pushHistorySnapshot()
         proj = JSONObject(item.json)
         activeShotIdx = 0; activeInstIdx = 0; activeLayerIdx = 0; playTime = 0f
-        renderer.invalidateBgCache(); revision++; syncJsonFromScope(); refreshExportSlug(); refreshAllThumbnails()
+        renderer.invalidateBgCache(); revision++; syncJsonFromScope(); refreshExportSlug(); relinkProjectAudio(); refreshAllThumbnails()
         activeModal = StudioModal.NONE
         showToast("Loaded \"${item.name}\"")
     }
@@ -1977,10 +2057,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun importVoiceoverUri(uri: Uri) {
-        val dur = audio.loadVoiceover(uri)
-        if (dur != null) {
-            voFileName = uri.lastPathSegment?.substringAfterLast('/') ?: "voiceover.mp3"
-            showToast("Loaded voiceover (${String.format("%.1f", dur)}s)")
+        val copied = audio.copyAndLoadVoiceover(uri, exportFileName)
+        if (copied != null) {
+            val (file, dur) = copied
+            voFileName = file.name
+            mutateProject { p ->
+                val meta = p.optJSONObject("meta") ?: JSONObject().also { p.put("meta", it) }
+                meta.put("voiceover_path", file.absolutePath)
+            }
+            refreshWaveformPeaks()
+            showToast("Saved & loaded voiceover (${String.format(Locale.US, "%.1f", dur)}s)")
         } else {
             showToast("Unable to decode audio file")
         }
@@ -1989,6 +2075,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun clearVoiceover() {
         audio.clearVoiceover()
         voFileName = null
+        mutateProject { p -> p.optJSONObject("meta")?.remove("voiceover_path") }
+        refreshWaveformPeaks()
         showToast("Voiceover cleared")
     }
 
@@ -2015,7 +2103,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             audio.stopMicRecording()
             isRecordingMic = false
             recordingShotId = null
-            revision++
+            audio.invalidateVoiceFxCache(sid)
+            val micPath = audio.shotMicFiles[sid]?.absolutePath
+            if (!micPath.isNullOrBlank()) {
+                mutateProject(recordHistory = false) { _ -> s.put("audio_path", micPath) }
+            } else {
+                revision++
+            }
+            refreshWaveformPeaks()
             showToast("Saved shot voiceover!")
         } else {
             if (audio.startMicRecording(sid)) {
@@ -2142,32 +2237,80 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // Thumbnails
+    // Thumbnails (background-rendered on thumbRenderer with Mutex + stale bitmap pruning)
     fun refreshAllThumbnails() {
-        val shots = proj.optJSONArray("shots") ?: return
-        viewModelScope.launch {
-            for (i in 0 until shots.length()) {
-                renderSingleThumbnail(i)
+        val snap = ProjectEngine.cloneJson(proj)
+        val shots = snap.optJSONArray("shots") ?: return
+        val count = shots.length()
+        val activeIds = (0 until count).map { i ->
+            shots.optJSONObject(i)?.optString("id", "shot_$i").orEmpty()
+        }.toSet()
+        val stale = shotThumbnails.keys.filter { it !in activeIds }
+        stale.forEach { k ->
+            shotThumbnails.remove(k)?.let { old -> try { if (!old.isRecycled) old.recycle() } catch (_: Throwable) {} }
+        }
+        thumbJob?.cancel()
+        thumbJob = viewModelScope.launch {
+            thumbRenderer.customFontsDir = customFontsDir
+            for (i in 0 until count) {
+                if (!isActive) break
+                val sh = shots.optJSONObject(i) ?: continue
+                val sid = sh.optString("id", "shot_$i")
+                val dur = sh.optDouble("duration", 3.0).toFloat().coerceAtLeast(0.5f)
+                val st = ProjectEngine.getShotStartTime(snap, i) + min(dur * 0.35f, 0.60f)
+                val bmp = withContext(Dispatchers.Default) {
+                    thumbMutex.withLock {
+                        try {
+                            val b = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888)
+                            val c = Canvas(b)
+                            thumbRenderer.renderFrame(
+                                c, 160, 90, snap, st, false, i, -1,
+                                false, false, false, false, true, true
+                            )
+                            b
+                        } catch (_: Throwable) { null }
+                    }
+                }
+                if (bmp != null && isActive) {
+                    val prev = shotThumbnails.put(sid, bmp)
+                    if (prev != null && prev != bmp) {
+                        try { if (!prev.isRecycled) prev.recycle() } catch (_: Throwable) {}
+                    }
+                }
             }
         }
     }
 
     private fun renderSingleThumbnail(shotIdx: Int) {
-        try {
-            val shots = proj.optJSONArray("shots") ?: return
-            if (shotIdx !in 0 until shots.length()) return
-            val sh = shots.optJSONObject(shotIdx) ?: return
-            val sid = sh.optString("id", "shot_$shotIdx")
-            val bmp = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888)
-            val c = Canvas(bmp)
-            val dur = sh.optDouble("duration", 3.0).toFloat().coerceAtLeast(0.5f)
-            val st = ProjectEngine.getShotStartTime(proj, shotIdx) + min(dur * 0.35f, 0.60f)
-            renderer.renderFrame(
-                c, 160, 90, proj, st, false, shotIdx, -1,
-                false, false, false, false, true, true
-            )
-            shotThumbnails[sid] = bmp
-        } catch (_: Throwable) {}
+        val snap = ProjectEngine.cloneJson(proj)
+        val shots = snap.optJSONArray("shots") ?: return
+        if (shotIdx !in 0 until shots.length()) return
+        val sh = shots.optJSONObject(shotIdx) ?: return
+        val sid = sh.optString("id", "shot_$shotIdx")
+        val dur = sh.optDouble("duration", 3.0).toFloat().coerceAtLeast(0.5f)
+        val st = ProjectEngine.getShotStartTime(snap, shotIdx) + min(dur * 0.35f, 0.60f)
+        viewModelScope.launch {
+            thumbRenderer.customFontsDir = customFontsDir
+            val bmp = withContext(Dispatchers.Default) {
+                thumbMutex.withLock {
+                    try {
+                        val b = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888)
+                        val c = Canvas(b)
+                        thumbRenderer.renderFrame(
+                            c, 160, 90, snap, st, false, shotIdx, -1,
+                            false, false, false, false, true, true
+                        )
+                        b
+                    } catch (_: Throwable) { null }
+                }
+            }
+            if (bmp != null) {
+                val prev = shotThumbnails.put(sid, bmp)
+                if (prev != null && prev != bmp) {
+                    try { if (!prev.isRecycled) prev.recycle() } catch (_: Throwable) {}
+                }
+            }
+        }
     }
 
     fun fullTtsScript(): String {
@@ -2210,6 +2353,26 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         cam.put("zoom0", nextZ)
         cam.put("zoom1", nextZ)
         revision++
+    }
+
+    fun inspectStageBy(zoomFactor: Float, dxPx: Float, dyPx: Float) {
+        if (!zoomFactor.isFinite() || zoomFactor <= 0f) return
+        val nextScale = (stageViewScale * zoomFactor).coerceIn(1f, 3.5f)
+        stageViewScale = nextScale
+        if (nextScale <= 1.01f) {
+            stageViewPanX = 0f
+            stageViewPanY = 0f
+        } else {
+            val maxPan = 420f * (nextScale - 1f)
+            stageViewPanX = (stageViewPanX + dxPx).coerceIn(-maxPan, maxPan)
+            stageViewPanY = (stageViewPanY + dyPx).coerceIn(-maxPan, maxPan)
+        }
+    }
+
+    fun resetStageInspect() {
+        stageViewScale = 1f
+        stageViewPanX = 0f
+        stageViewPanY = 0f
     }
 
     fun resetCamera() {
@@ -3702,6 +3865,88 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         showToast("Watermark cleared")
     }
 
+    fun setWatermarkSize(size: Float) {
+        mutateProject { p ->
+            p.optJSONObject("meta")?.optJSONObject("watermark")
+                ?.put("size", size.coerceIn(0.4f, 2.2f).toDouble())
+        }
+    }
+
+    fun setWatermarkMargin(margin: Float) {
+        mutateProject { p ->
+            p.optJSONObject("meta")?.optJSONObject("watermark")
+                ?.put("margin", margin.coerceIn(0.01f, 0.12f).toDouble())
+        }
+    }
+
+    fun exportDualAspectMp4() {
+        if (isExporting) return
+        pausePlayback()
+        isExporting = true
+        cancelExportFlag = false
+        exportPct = 0
+        exportStatus = "Preparing 16:9 + 9:16 Dual Export..."
+        val base16 = ProjectEngine.cloneJson(proj).apply {
+            (optJSONObject("meta") ?: JSONObject().also { put("meta", it) }).put("aspect", "16:9")
+        }
+        val base9 = ProjectEngine.cloneJson(proj).apply {
+            (optJSONObject("meta") ?: JSONObject().also { put("meta", it) }).put("aspect", "9:16")
+        }
+        viewModelScope.launch {
+            val res16 = NativeVideoExporter.exportMp4(
+                context = ctx,
+                proj = base16,
+                renderer = renderer,
+                audioSynth = if (exportIncludeAudio) audio else null,
+                resHeight = exportRes,
+                fps = exportFps,
+                bitrateBps = exportBitrateMbps * 1_000_000,
+                fileNameSlug = "${exportFileName}_16x9",
+                includeAudio = exportIncludeAudio,
+                burnCaptions = exportBurnCaptions,
+                onProgress = { pct, msg -> exportPct = pct / 2; exportStatus = "16:9 ($pct%): $msg" },
+                isCancelled = { cancelExportFlag }
+            )
+            if (cancelExportFlag) {
+                isExporting = false
+                exportStatus = "Dual export cancelled."
+                showToast(exportStatus)
+                return@launch
+            }
+            res16.onFailure { err ->
+                isExporting = false
+                exportStatus = "16:9 failed: ${err.message}"
+                showToast(exportStatus)
+                return@launch
+            }
+            val out16 = res16.getOrNull()
+            val res9 = NativeVideoExporter.exportMp4(
+                context = ctx,
+                proj = base9,
+                renderer = renderer,
+                audioSynth = if (exportIncludeAudio) audio else null,
+                resHeight = exportRes,
+                fps = exportFps,
+                bitrateBps = exportBitrateMbps * 1_000_000,
+                fileNameSlug = "${exportFileName}_9x16",
+                includeAudio = exportIncludeAudio,
+                burnCaptions = exportBurnCaptions,
+                onProgress = { pct, msg -> exportPct = 50 + pct / 2; exportStatus = "9:16 ($pct%): $msg" },
+                isCancelled = { cancelExportFlag }
+            )
+            isExporting = false
+            res9.onSuccess { out9 ->
+                lastExportedShareFile = out9.shareFile
+                exportPct = 100
+                exportStatus = "Dual Export Done! 16:9 (${out16?.savedPath.orEmpty()}) + 9:16 (${out9.savedPath})"
+                showToast("Saved BOTH 16:9 & 9:16 MP4s!")
+            }.onFailure { err ->
+                exportStatus = if (cancelExportFlag) "16:9 saved; 9:16 cancelled." else "16:9 saved, 9:16 failed: ${err.message}"
+                showToast(exportStatus)
+            }
+        }
+    }
+
     fun setExportPreset(res: Int, fps: Int, bitrateMbps: Int, label: String) {
         exportRes = res; exportFps = fps; exportBitrateMbps = bitrateMbps
         showToast("Preset: $label")
@@ -4082,7 +4327,42 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val rig = if (aid.isNotBlank()) proj.optJSONObject("actors")?.optJSONObject(aid) else null
         if (rig == null) return
         mutateProject { _ -> rig.put("voice_fx", fx) }
+        audio.invalidateVoiceFxCache()
         showToast("Voice FX for $aid: $fx")
+    }
+
+    fun setActorVoiceSettings(
+        actorId: String,
+        voiceName: String? = null,
+        presetKey: String? = null,
+        pitch: Float? = null,
+        rate: Float? = null,
+        voiceFx: String? = null
+    ) {
+        val rig = proj.optJSONObject("actors")?.optJSONObject(actorId) ?: return
+        mutateProject { _ ->
+            if (voiceName != null) {
+                rig.put("tts_voice", voiceName)
+            }
+            if (presetKey != null) {
+                val vp = librariesData.optJSONObject("VOICE_PRESETS")?.optJSONObject(presetKey)
+                rig.put("voice_preset", presetKey)
+                vp?.optDouble("pitch", 1.0)?.let { rig.put("voice_pitch", it) }
+                vp?.optDouble("rate", 1.0)?.let { rig.put("voice_rate", it) }
+            }
+            if (pitch != null) {
+                rig.put("voice_pitch", pitch.coerceIn(0.6f, 1.8f).toDouble())
+            }
+            if (rate != null) {
+                rig.put("voice_rate", rate.coerceIn(0.5f, 1.8f).toDouble())
+            }
+            if (voiceFx != null) {
+                rig.put("voice_fx", voiceFx)
+            }
+        }
+        if (voiceFx != null || pitch != null || rate != null || voiceName != null || presetKey != null) {
+            audio.invalidateVoiceFxCache()
+        }
     }
 
     fun exportGifNow() {
@@ -4148,12 +4428,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val res = com.kathamotion.studio.nativeapp.data.ProjectBundleIO.importKmproj(ctx, uri)
         res.onSuccess { imported ->
             proj = imported
-            activeShotIdx = 0; activeInstIdx = 0; playTime = 0f
+            activeShotIdx = 0; activeInstIdx = 0; activeLayerIdx = 0; playTime = 0f; loopBeatIdx = -1
             renderer.invalidateBgCache()
             renderer.invalidateFontCache()
             refreshCustomFonts()
             revision++
-            refreshWaveformPeaks()
+            syncJsonFromScope()
+            scheduleAutosave()
+            refreshExportSlug()
+            relinkProjectAudio()
+            refreshAllThumbnails()
             showToast("Imported .kmproj project bundle!")
         }.onFailure { showToast("Import failed: ${it.message}") }
     }

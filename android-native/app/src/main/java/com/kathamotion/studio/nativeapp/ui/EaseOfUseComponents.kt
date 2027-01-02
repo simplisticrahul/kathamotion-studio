@@ -717,11 +717,159 @@ fun TransitionPickerModal(vm: StudioViewModel) {
                 }
             }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                KmButton("▶ Preview Seam", { vm.previewTransitionIntoShot(shotIdx) }, teal = true, modifier = Modifier.weight(1f))
-                KmButton("Apply → All Cuts", { vm.applyTransitionToAllShots(curTrans, curDur) }, modifier = Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                KmButton("▶ Preview", { vm.previewTransitionIntoShot(shotIdx) }, teal = true, modifier = Modifier.weight(1f))
+                KmButton("🔊 + Seam SFX", { vm.applyTransitionSfxPreset(shotIdx, curTrans) }, active = true, modifier = Modifier.weight(1f))
+                KmButton("All Cuts", { vm.applyTransitionToAllShots(curTrans, curDur) }, modifier = Modifier.weight(0.9f))
             }
         }
     }
 }
+
+@Composable
+fun CastVoicesModal(vm: StudioViewModel) {
+    @Suppress("UNUSED_VARIABLE") val rev = vm.revision
+    val actorsObj = vm.proj.optJSONObject("actors") ?: JSONObject()
+    val actorIds = actorsObj.keys().asSequence().toList()
+    val voiceLabels = remember(vm.ttsVoices) {
+        listOf("Default (Device)") + vm.ttsVoices.map { it.displayLabel }
+    }
+    val voicePresets = remember(vm.librariesData) {
+        listOf("—") + (vm.librariesData.optJSONObject("VOICE_PRESETS")?.keys()?.asSequence()?.toList().orEmpty())
+    }
+    val fxPresets = com.kathamotion.studio.nativeapp.audio.VoiceEffectsProcessor.PRESETS
+
+    Dialog(onDismissRequest = { vm.activeModal = StudioModal.NONE }) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(KmColors.Panel)
+                .border(1.dp, KmColors.TealBorder, RoundedCornerShape(14.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("CAST VOICES & LIVE FX", color = KmColors.Accent2, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("${actorIds.size} characters · Engine: ${vm.ttsEngines.firstOrNull { it.packageName == vm.selectedTtsEngine }?.label ?: "Default"}", color = KmColors.Muted, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                KmButton("Done", { vm.activeModal = StudioModal.NONE }, primary = true)
+            }
+
+            if (actorIds.isEmpty()) {
+                Text("No characters defined in this project yet.", color = KmColors.Muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 16.dp))
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    actorIds.forEach { aid ->
+                        val rig = actorsObj.optJSONObject(aid) ?: return@forEach
+                        val dispName = rig.optString("name", aid)
+                        val curVoice = rig.optString("tts_voice", "")
+                        val curVoiceIdx = if (curVoice.isBlank()) 0 else {
+                            val idx = vm.ttsVoices.indexOfFirst { it.name == curVoice }
+                            if (idx >= 0) idx + 1 else 0
+                        }
+                        val curVoiceLabel = voiceLabels.getOrElse(curVoiceIdx) { "Default (Device)" }
+                        val curPreset = rig.optString("voice_preset", "").ifBlank { "—" }
+                        val curPitch = rig.optDouble("voice_pitch", vm.ttsPitch.toDouble()).toFloat()
+                        val curRate = rig.optDouble("voice_rate", vm.ttsRate.toDouble()).toFloat()
+                        val curFx = rig.optString("voice_fx", "normal").ifBlank { "normal" }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(KmColors.Panel2)
+                                .border(1.dp, KmColors.Border, RoundedCornerShape(10.dp))
+                                .padding(9.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(dispName, color = Color(0xFFFDE68A), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("ID: $aid · FX: $curFx", color = KmColors.Muted, fontSize = 9.sp)
+                                }
+                                KmButton(
+                                    "🔊 Test FX",
+                                    {
+                                        val isHindi = vm.ttsVoices.firstOrNull { it.name == curVoice }?.localeTag?.startsWith("hi", true) == true ||
+                                            vm.selectedTtsLocale.startsWith("hi", true)
+                                        val sample = if (isHindi) "नमस्ते, मैं $dispName बोल रहा हूँ।" else "Hi, I am $dispName in KathaMotion Studio."
+                                        vm.testTtsVoice(
+                                            sampleText = sample,
+                                            voiceOverride = curVoice.ifBlank { null },
+                                            pitchOverride = curPitch,
+                                            rateOverride = curRate,
+                                            voiceFx = curFx
+                                        )
+                                    },
+                                    teal = true
+                                )
+                            }
+
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                KmDropdown(
+                                    label = "Voice",
+                                    options = voiceLabels,
+                                    selected = curVoiceLabel,
+                                    onSelect = { chosen ->
+                                        val vIdx = voiceLabels.indexOf(chosen)
+                                        val picked = if (vIdx <= 0) "" else vm.ttsVoices.getOrNull(vIdx - 1)?.name.orEmpty()
+                                        vm.setActorVoiceSettings(aid, voiceName = picked)
+                                    },
+                                    modifier = Modifier.weight(1.4f)
+                                )
+                                KmDropdown(
+                                    label = "Preset",
+                                    options = voicePresets,
+                                    selected = curPreset,
+                                    onSelect = { p ->
+                                        if (p != "—") vm.setActorVoiceSettings(aid, presetKey = p)
+                                    },
+                                    modifier = Modifier.weight(0.9f)
+                                )
+                            }
+
+                            KmSlider("Pitch", curPitch, 0.6f..1.8f, String.format(Locale.US, "%.2fx", curPitch)) { p ->
+                                vm.setActorVoiceSettings(aid, pitch = p)
+                            }
+                            KmSlider("Speed", curRate, 0.5f..1.8f, String.format(Locale.US, "%.2fx", curRate)) { r ->
+                                vm.setActorVoiceSettings(aid, rate = r)
+                            }
+
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("FX:", color = KmColors.Muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                fxPresets.forEach { fx ->
+                                    KmButton(
+                                        fx.replaceFirstChar { it.uppercase() },
+                                        { vm.setActorVoiceSettings(aid, voiceFx = fx) },
+                                        active = curFx == fx,
+                                        teal = curFx == fx && fx != "normal"
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 

@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
                 val report = buildString {
-                    appendLine("KathaMotion v4.7.4-native (code 28)")
+                    appendLine("KathaMotion v4.8.0-native (code 29)")
                     appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})")
                     appendLine("Thread: ${thread.name}")
                     appendLine(throwable.stackTraceToString().take(6000))

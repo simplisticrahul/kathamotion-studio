@@ -1620,11 +1620,13 @@ class StudioRenderer {
         val bmp = getBitmapForAsset(proj, key) ?: return
         val pos = wm.optString("pos", "top_right")
         val alpha = wm.optDouble("alpha", 0.75).toFloat().coerceIn(0.1f, 1f)
-        val size = min(wf, hf) * 0.11f
+        val sizeMul = wm.optDouble("size", 1.0).toFloat().coerceIn(0.4f, 2.2f)
+        val marginFrac = wm.optDouble("margin", 0.03).toFloat().coerceIn(0.01f, 0.12f)
+        val size = min(wf, hf) * 0.11f * sizeMul
         val ratio = bmp.width.toFloat() / max(1, bmp.height).toFloat()
         val dw = size * ratio
         val dh = size
-        val pad = min(wf, hf) * 0.03f
+        val pad = min(wf, hf) * marginFrac
         val x = if (pos.endsWith("left")) pad else wf - dw - pad
         val y = if (pos.startsWith("top")) pad else hf - dh - pad
         val p = Paint(Paint.FILTER_BITMAP_FLAG).apply { this.alpha = (alpha * 255).toInt() }
@@ -1738,7 +1740,9 @@ class StudioRenderer {
         val activeOverride = if (activeHex.isNotBlank()) ProjectEngine.parseColorSafe(activeHex, Color.parseColor("#FDE047")) else null
         val tf = resolveCaptionTypeface(fontKey)
         val fs = (min(wf, hf) * 0.038f * sizeMul).coerceIn(13f, 46f)
-        val yBase = when (pos) { "top" -> hf * 0.14f; "mid" -> hf * 0.56f; else -> hf * 0.89f }
+        val hasLetterbox = wf > hf &&
+            proj.optJSONObject("meta")?.optBoolean("greenScreen", false) != true &&
+            hasFx(shot.optJSONArray("fx"), "letterbox")
         val words = ProjectEngine.splitCaptionWords(text)
         if (words.isEmpty()) return
         val activeIdx = ProjectEngine.resolveActiveWordIndex(
@@ -1782,11 +1786,22 @@ class StudioRenderer {
             lines.subList(pageStart, min(lines.size, pageStart + pageSize))
         }
 
+        val lineSpacing = fs * 1.28f
+        val halfBlockH = ((visibleLines.size - 1) * 0.5f) * lineSpacing
+        val safeTop = (if (hasLetterbox) hf * 0.10f else hf * 0.05f) + fs + halfBlockH
+        val safeBot = (if (hasLetterbox) hf * 0.90f else hf * 0.955f) - fs * 0.32f - halfBlockH
+        val rawYBase = when (pos) {
+            "top" -> if (hasLetterbox) hf * 0.155f else hf * 0.135f
+            "mid" -> hf * 0.55f
+            else -> if (hasLetterbox) hf * 0.845f else hf * 0.885f
+        }
+        val yBase = rawYBase.coerceIn(min(safeTop, safeBot), max(safeTop, safeBot))
+
         visibleLines.forEachIndexed { li, lw ->
             val lineText = lw.joinToString(" ") { it.second }
             val lineW = tp.measureText(lineText)
             var xc = (wf - lineW) * 0.5f
-            val yc = yBase + (li - (visibleLines.size - 1) * 0.5f) * (fs * 1.28f)
+            val yc = yBase + (li - (visibleLines.size - 1) * 0.5f) * lineSpacing
             val bgColor = when (theme) {
                 "yellow_box" -> Color.argb(235, 250, 204, 21)
                 "shorts_pop" -> Color.argb(0, 0, 0, 0)

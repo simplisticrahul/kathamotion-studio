@@ -58,6 +58,7 @@ fun StudioModals(vm: StudioViewModel) {
         StudioModal.SHORTCUTS -> HelpModal(vm)
         StudioModal.QUICK_SEARCH -> QuickSearchModal(vm)
         StudioModal.NEW_WIZARD -> NewVideoWizardModal(vm)
+        StudioModal.VOICE_CAST -> CastVoicesModal(vm)
     }
     if (vm.activeVisualPicker != null) {
         VisualPickerModal(vm)

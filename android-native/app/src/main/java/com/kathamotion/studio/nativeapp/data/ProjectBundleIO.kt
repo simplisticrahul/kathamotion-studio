@@ -29,13 +29,13 @@ object ProjectBundleIO {
             zos.write(jsonBytes)
             zos.closeEntry()
 
-            // Bundle local voiceover / mic recordings referenced by shots
+            // Bundle local voiceover / mic / generated TTS WAV recordings referenced by shots
             val seenPaths = mutableSetOf<String>()
             val shots = proj.optJSONArray("shots")
             if (shots != null) {
                 for (i in 0 until shots.length()) {
                     val sh = shots.optJSONObject(i) ?: continue
-                    listOf("vo_path", "audio_path").forEach { key ->
+                    listOf("vo_path", "audio_path", "tts_wav_path").forEach { key ->
                         val p = sh.optString(key)
                         if (p.isNotBlank() && seenPaths.add(p)) {
                             val f = File(p)
@@ -117,10 +117,12 @@ object ProjectBundleIO {
             if (shots != null && restoredFiles.isNotEmpty()) {
                 for (i in 0 until shots.length()) {
                     val sh = shots.optJSONObject(i) ?: continue
-                    listOf("vo_path", "audio_path").forEach { key ->
+                    listOf("vo_path", "audio_path", "tts_wav_path").forEach { key ->
                         val old = sh.optString(key)
-                        val base = File(old).name
-                        restoredFiles[base]?.let { sh.put(key, it) }
+                        if (old.isNotBlank()) {
+                            val base = File(old).name
+                            restoredFiles[base]?.let { sh.put(key, it) }
+                        }
                     }
                 }
             }

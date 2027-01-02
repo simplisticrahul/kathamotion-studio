@@ -591,7 +591,8 @@ fun RigInspectorTab(vm: StudioViewModel) {
     ) {
         InspectorCard("Actors in Shot", trailing = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                KmButton("Cast Sheet", { vm.activeModal = StudioModal.CAST_SHEET })
+                KmButton("🎙 Voices", { vm.activeModal = StudioModal.VOICE_CAST }, active = true)
+                KmButton("Sheet", { vm.activeModal = StudioModal.CAST_SHEET })
                 KmButton("+ Spawn", { vm.addActorToShot() }, teal = true)
             }
         }) {
@@ -638,7 +639,7 @@ fun RigInspectorTab(vm: StudioViewModel) {
 
         // Non-Human Species Library (29 Animals, Birds, Snakes, Horror/Myth & Sci-Fi/Fantasy!)
         var creatureCat by remember { mutableStateOf("Mammals") }
-        InspectorCard("Non-Human Characters (29 Species)", initialExpanded = true) {
+        InspectorCard("Non-Human Characters (29 Species)", initialExpanded = !vm.isSimpleMode) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -693,15 +694,6 @@ fun RigInspectorTab(vm: StudioViewModel) {
                     KmButton("↑ Away", { vm.walkInDirection("away") }, teal = inst.optString("walk_mode") == "away", modifier = Modifier.weight(1f))
                     KmButton("Stop", { vm.walkInDirection("stop") }, danger = false)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
-                    KmDropdown("Action Library (72)", actionKeys, selAction, { selAction = it; vm.applyPrebuiltAction(it) }, Modifier.weight(1f))
-                    KmButton("Apply", { vm.applyPrebuiltAction(selAction) }, primary = true)
-                    KmButton("Clr Prop", { vm.clearChoreHandProp() })
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
-                    KmDropdown("Pose Preset (22)", poseKeys, selPose, { selPose = it; vm.applyPosePreset(it) }, Modifier.weight(1f))
-                    KmButton("Apply Pose", { vm.applyPosePreset(selPose) }, teal = true)
-                }
                 val isAutoWalk = inst.optBoolean("autoWalk", true)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     KmButton(if (isAutoWalk) "Auto Walk: ON" else "Auto Walk: OFF", { vm.mutateProject { _ -> inst.put("autoWalk", !isAutoWalk) } }, active = isAutoWalk, modifier = Modifier.weight(1f))
@@ -714,17 +706,28 @@ fun RigInspectorTab(vm: StudioViewModel) {
                         }
                     }, Modifier.weight(1f))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
-                    KmDropdown("Entrance / Exit", listOf("walk_in_left", "walk_in_right", "walk_out_left", "walk_out_right", "fade_in", "pop_in", "clear_entrance"), selChoreo, { selChoreo = it }, Modifier.weight(1f))
-                    KmButton("Run", { vm.applyChoreography(selChoreo) }, teal = true)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
-                    KmDropdown("Pair Staging", listOf("hug", "handshake", "hold_hands", "shoulder_comfort", "whisper_ear", "confront_push", "share_umbrella"), selPair, { selPair = it }, Modifier.weight(1f))
-                    KmButton("Snap Pair", { vm.applyPairStaging(selPair) })
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    KmDropdown("Motion End", listOf("") + motionKeys + actionKeys, inst.optString("motion_end"), { vm.mutateProject { _ -> inst.put("motion_end", it) } }, Modifier.weight(1f))
-                    KmDropdown("Path Ease", listOf("linear", "ease_in_out", "ease_out", "bounce", "overshoot", "snap_back"), inst.optString("ease", "linear"), { vm.mutateProject { _ -> inst.put("ease", it) } }, Modifier.weight(1f))
+                if (!vm.isSimpleMode) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                        KmDropdown("Action Library (72)", actionKeys, selAction, { selAction = it; vm.applyPrebuiltAction(it) }, Modifier.weight(1f))
+                        KmButton("Apply", { vm.applyPrebuiltAction(selAction) }, primary = true)
+                        KmButton("Clr Prop", { vm.clearChoreHandProp() })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                        KmDropdown("Pose Preset (22)", poseKeys, selPose, { selPose = it; vm.applyPosePreset(it) }, Modifier.weight(1f))
+                        KmButton("Apply Pose", { vm.applyPosePreset(selPose) }, teal = true)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                        KmDropdown("Entrance / Exit", listOf("walk_in_left", "walk_in_right", "walk_out_left", "walk_out_right", "fade_in", "pop_in", "clear_entrance"), selChoreo, { selChoreo = it }, Modifier.weight(1f))
+                        KmButton("Run", { vm.applyChoreography(selChoreo) }, teal = true)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                        KmDropdown("Pair Staging", listOf("hug", "handshake", "hold_hands", "shoulder_comfort", "whisper_ear", "confront_push", "share_umbrella"), selPair, { selPair = it }, Modifier.weight(1f))
+                        KmButton("Snap Pair", { vm.applyPairStaging(selPair) })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        KmDropdown("Motion End", listOf("") + motionKeys + actionKeys, inst.optString("motion_end"), { vm.mutateProject { _ -> inst.put("motion_end", it) } }, Modifier.weight(1f))
+                        KmDropdown("Path Ease", listOf("linear", "ease_in_out", "ease_out", "bounce", "overshoot", "snap_back"), inst.optString("ease", "linear"), { vm.mutateProject { _ -> inst.put("ease", it) } }, Modifier.weight(1f))
+                    }
                 }
             }
 
@@ -750,13 +753,15 @@ fun RigInspectorTab(vm: StudioViewModel) {
                     KmDropdown("Posture", listOf("stand", "sit", "kneel", "lean"), inst.optString("posture", "stand"), { vm.mutateProject { _ -> inst.put("posture", it) } }, Modifier.weight(1f))
                     KmDropdown("Hand Pose", listOf("open", "point", "fist", "palm_up", "hold_grip", "wave", "namaste"), inst.optString("hand_pose", "open"), { vm.mutateProject { _ -> inst.put("hand_pose", it) } }, Modifier.weight(1f))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    KmDropdown("Special Pose", listOf("", "sleeping_bed", "lying_floor", "curled_fetal", "peeking_corner", "falling_air", "crawling_floor", "driving_seat", "praying_kneel", "lounging_recline"), inst.optString("special_pose"), { vm.mutateProject { _ -> inst.put("special_pose", it) } }, Modifier.weight(1f))
-                    KmDropdown("Look At", listOf("", "camera", "left", "right", "up", "down") + actorKeys, inst.optString("look_at"), { vm.mutateProject { _ -> inst.put("look_at", it) } }, Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    KmDropdown("Condition", listOf("", "rain_soaked", "bandaged", "bruised", "muddy", "sweaty", "dusty"), inst.optString("condition"), { vm.mutateProject { _ -> inst.put("condition", it) } }, Modifier.weight(1f))
-                    KmDropdown("Outfit Override", listOf("") + ALL_OUTFITS, inst.optString("outfit_override"), { vm.mutateProject { _ -> inst.put("outfit_override", it) } }, Modifier.weight(1f))
+                if (!vm.isSimpleMode) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        KmDropdown("Special Pose", listOf("", "sleeping_bed", "lying_floor", "curled_fetal", "peeking_corner", "falling_air", "crawling_floor", "driving_seat", "praying_kneel", "lounging_recline"), inst.optString("special_pose"), { vm.mutateProject { _ -> inst.put("special_pose", it) } }, Modifier.weight(1f))
+                        KmDropdown("Look At", listOf("", "camera", "left", "right", "up", "down") + actorKeys, inst.optString("look_at"), { vm.mutateProject { _ -> inst.put("look_at", it) } }, Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        KmDropdown("Condition", listOf("", "rain_soaked", "bandaged", "bruised", "muddy", "sweaty", "dusty"), inst.optString("condition"), { vm.mutateProject { _ -> inst.put("condition", it) } }, Modifier.weight(1f))
+                        KmDropdown("Outfit Override", listOf("") + ALL_OUTFITS, inst.optString("outfit_override"), { vm.mutateProject { _ -> inst.put("outfit_override", it) } }, Modifier.weight(1f))
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     KmButton(if (inst.optInt("facing", 1) >= 0) "Right →" else "← Left", { vm.mutateProject { _ -> inst.put("facing", if (inst.optInt("facing", 1) >= 0) -1 else 1) } }, modifier = Modifier.weight(1f))
@@ -950,10 +955,12 @@ fun RigInspectorTab(vm: StudioViewModel) {
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        KmDropdown("Pattern", listOf("", "stripes", "plaid", "polka", "camo", "indian_border"), rig.optString("pattern"), { vm.mutateProject { _ -> rig.put("pattern", it) } }, Modifier.weight(1f))
-                        KmDropdown("Hat", listOf("", "cap", "beanie", "fedora", "police_cap", "chef_hat", "hard_hat", "grad_cap", "crown", "hijab", "turban", "cowboy", "beret", "witch_hat", "helmet"), rig.optString("hat"), { vm.mutateProject { _ -> rig.put("hat", it) } }, Modifier.weight(1f))
-                        KmDropdown("Footwear", listOf("dress_shoes", "sneakers", "boots", "heels", "sandals", "barefoot"), rig.optString("footwear", "dress_shoes"), { vm.mutateProject { _ -> rig.put("footwear", it) } }, Modifier.weight(1f))
+                    if (!vm.isSimpleMode) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            KmDropdown("Pattern", listOf("", "stripes", "plaid", "polka", "camo", "indian_border"), rig.optString("pattern"), { vm.mutateProject { _ -> rig.put("pattern", it) } }, Modifier.weight(1f))
+                            KmDropdown("Hat", listOf("", "cap", "beanie", "fedora", "police_cap", "chef_hat", "hard_hat", "grad_cap", "crown", "hijab", "turban", "cowboy", "beret", "witch_hat", "helmet"), rig.optString("hat"), { vm.mutateProject { _ -> rig.put("hat", it) } }, Modifier.weight(1f))
+                            KmDropdown("Footwear", listOf("dress_shoes", "sneakers", "boots", "heels", "sandals", "barefoot"), rig.optString("footwear", "dress_shoes"), { vm.mutateProject { _ -> rig.put("footwear", it) } }, Modifier.weight(1f))
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         KmDropdown(
@@ -1003,43 +1010,45 @@ fun RigInspectorTab(vm: StudioViewModel) {
                             Modifier.weight(1f)
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        KmDropdown(
-                            "Face Mark",
-                            listOf("", "freckles", "beauty_mark", "scar_cheek", "scar_brow", "tilak", "bindi_round", "dimples"),
-                            rig.optString("face_mark").ifBlank { rig.optString("faceMark", "") },
-                            { vm.mutateProject { _ -> rig.put("face_mark", it) } },
-                            Modifier.weight(1f)
-                        )
-                        KmDropdown(
-                            "Eyewear",
-                            listOf("", "round_wire", "square_thick", "aviator", "sunglasses", "monocle", "eyepatch", "vr_visor"),
-                            rig.optString("eyewear"),
-                            { vm.mutateProject { _ -> rig.put("eyewear", it) } },
-                            Modifier.weight(1f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        KmDropdown(
-                            "Beard",
-                            listOf("", "stubble", "short_boxed", "full_beard", "goatee"),
-                            rig.optString("beardStyle"),
-                            { vm.mutateProject { _ -> rig.put("beardStyle", it) } },
-                            Modifier.weight(1f)
-                        )
-                        KmDropdown(
-                            "Mustache",
-                            listOf("", "classic_chevron", "handlebar", "walrus", "pencil_thin"),
-                            rig.optString("mustacheStyle"),
-                            { vm.mutateProject { _ -> rig.put("mustacheStyle", it) } },
-                            Modifier.weight(1f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        KmButton("Bindi", { toggleRigAcc("bindi") }, active = "bindi" in accSet, modifier = Modifier.weight(1f))
-                        KmButton("Jhumka", { toggleRigAcc("jhumka") }, active = "jhumka" in accSet, modifier = Modifier.weight(1f))
-                        KmButton("Glasses", { toggleRigAcc("glasses") }, teal = "glasses" in accSet, modifier = Modifier.weight(1f))
-                        KmButton("Shades", { toggleRigAcc("sunglasses") }, teal = "sunglasses" in accSet, modifier = Modifier.weight(1f))
+                    if (!vm.isSimpleMode) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            KmDropdown(
+                                "Face Mark",
+                                listOf("", "freckles", "beauty_mark", "scar_cheek", "scar_brow", "tilak", "bindi_round", "dimples"),
+                                rig.optString("face_mark").ifBlank { rig.optString("faceMark", "") },
+                                { vm.mutateProject { _ -> rig.put("face_mark", it) } },
+                                Modifier.weight(1f)
+                            )
+                            KmDropdown(
+                                "Eyewear",
+                                listOf("", "round_wire", "square_thick", "aviator", "sunglasses", "monocle", "eyepatch", "vr_visor"),
+                                rig.optString("eyewear"),
+                                { vm.mutateProject { _ -> rig.put("eyewear", it) } },
+                                Modifier.weight(1f)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            KmDropdown(
+                                "Beard",
+                                listOf("", "stubble", "short_boxed", "full_beard", "goatee"),
+                                rig.optString("beardStyle"),
+                                { vm.mutateProject { _ -> rig.put("beardStyle", it) } },
+                                Modifier.weight(1f)
+                            )
+                            KmDropdown(
+                                "Mustache",
+                                listOf("", "classic_chevron", "handlebar", "walrus", "pencil_thin"),
+                                rig.optString("mustacheStyle"),
+                                { vm.mutateProject { _ -> rig.put("mustacheStyle", it) } },
+                                Modifier.weight(1f)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            KmButton("Bindi", { toggleRigAcc("bindi") }, active = "bindi" in accSet, modifier = Modifier.weight(1f))
+                            KmButton("Jhumka", { toggleRigAcc("jhumka") }, active = "jhumka" in accSet, modifier = Modifier.weight(1f))
+                            KmButton("Glasses", { toggleRigAcc("glasses") }, teal = "glasses" in accSet, modifier = Modifier.weight(1f))
+                            KmButton("Shades", { toggleRigAcc("sunglasses") }, teal = "sunglasses" in accSet, modifier = Modifier.weight(1f))
+                        }
                     }
                     FaceColorSwatchRow(
                         label = "Skin",
@@ -1066,35 +1075,37 @@ fun RigInspectorTab(vm: StudioViewModel) {
                         selectedHex = rig.optString("primary", "#2F5478"),
                         swatches = listOf("#2F5478", "#B91C1C", "#15803D", "#6D28D9", "#D97706", "#0F172A", "#E2E8F0", "#DB2777")
                     ) { hex -> vm.mutateProject { _ -> rig.put("primary", hex) } }
-                    FaceColorSwatchRow(
-                        label = "Trim/Pant",
-                        selectedHex = rig.optString("secondary", "#1E2533"),
-                        swatches = listOf("#1E2533", "#0F172A", "#334155", "#44403C", "#78350F", "#1E3A8A", "#E5E7EB")
-                    ) { hex -> vm.mutateProject { _ -> rig.put("secondary", hex) } }
-                    FaceColorSwatchRow(
-                        label = "Accent",
-                        selectedHex = rig.optString("accent", "#F59E0B"),
-                        swatches = listOf("#F59E0B", "#FACC15", "#F8FAFC", "#DC2626", "#38BDF8", "#10B981", "#F472B6")
-                    ) { hex -> vm.mutateProject { _ -> rig.put("accent", hex) } }
-                    FaceColorSwatchRow(
-                        label = "Shoes",
-                        selectedHex = rig.optString("shoeColor", "#14161A"),
-                        swatches = listOf("#14161A", "#3B2314", "#78350F", "#475569", "#F8FAFC", "#991B1B")
-                    ) { hex -> vm.mutateProject { _ -> rig.put("shoeColor", hex) } }
+                    if (!vm.isSimpleMode) {
+                        FaceColorSwatchRow(
+                            label = "Trim/Pant",
+                            selectedHex = rig.optString("secondary", "#1E2533"),
+                            swatches = listOf("#1E2533", "#0F172A", "#334155", "#44403C", "#78350F", "#1E3A8A", "#E5E7EB")
+                        ) { hex -> vm.mutateProject { _ -> rig.put("secondary", hex) } }
+                        FaceColorSwatchRow(
+                            label = "Accent",
+                            selectedHex = rig.optString("accent", "#F59E0B"),
+                            swatches = listOf("#F59E0B", "#FACC15", "#F8FAFC", "#DC2626", "#38BDF8", "#10B981", "#F472B6")
+                        ) { hex -> vm.mutateProject { _ -> rig.put("accent", hex) } }
+                        FaceColorSwatchRow(
+                            label = "Shoes",
+                            selectedHex = rig.optString("shoeColor", "#14161A"),
+                            swatches = listOf("#14161A", "#3B2314", "#78350F", "#475569", "#F8FAFC", "#991B1B")
+                        ) { hex -> vm.mutateProject { _ -> rig.put("shoeColor", hex) } }
 
-                    // Quick facial proportion sliders
-                    listOf(
-                        "eye_size" to "Eye Size",
-                        "eye_space" to "Eye Space",
-                        "nose_size" to "Nose Size",
-                        "ear_size" to "Ear Size",
-                        "mouth_w" to "Mouth W",
-                        "face_w" to "Face W",
-                        "jaw" to "Jawline"
-                    ).forEach { (mk, lbl) ->
-                        val v = morph.optDouble(mk, 1.0).toFloat()
-                        KmSlider(lbl, v, 0.7f..1.4f, String.format(Locale.US, "%.2f", v)) {
-                            vm.mutateProject { _ -> morph.put(mk, it.toDouble()) }
+                        // Quick facial proportion sliders
+                        listOf(
+                            "eye_size" to "Eye Size",
+                            "eye_space" to "Eye Space",
+                            "nose_size" to "Nose Size",
+                            "ear_size" to "Ear Size",
+                            "mouth_w" to "Mouth W",
+                            "face_w" to "Face W",
+                            "jaw" to "Jawline"
+                        ).forEach { (mk, lbl) ->
+                            val v = morph.optDouble(mk, 1.0).toFloat()
+                            KmSlider(lbl, v, 0.7f..1.4f, String.format(Locale.US, "%.2f", v)) {
+                                vm.mutateProject { _ -> morph.put(mk, it.toDouble()) }
+                            }
                         }
                     }
                 }
@@ -1102,9 +1113,11 @@ fun RigInspectorTab(vm: StudioViewModel) {
                 InspectorCard("Character Appearance & Style", initialExpanded = false, trailing = {
                     KmButton("→ All Cast", { vm.applyStyleToAllCast() })
                 }) {
-                    Text("1-Click Archetypes", color = KmColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        archKeys.forEach { ak -> KmButton(ak, { vm.applyArchetype(ak) }) }
+                    if (!vm.isSimpleMode) {
+                        Text("1-Click Archetypes", color = KmColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            archKeys.forEach { ak -> KmButton(ak, { vm.applyArchetype(ak) }) }
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         KmDropdown("Hand Prop", com.kathamotion.studio.nativeapp.render.PropCatalog.HAND_PROPS, rig.optString("hand_prop"), { vm.mutateProject { _ -> rig.put("hand_prop", it) } }, Modifier.weight(1f))
@@ -1119,13 +1132,26 @@ fun RigInspectorTab(vm: StudioViewModel) {
                             propLabel = rig.optString("hand_prop")
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        KmDropdown("Age", listOf("young_adult", "child", "teen", "middle_aged", "elderly"), rig.optString("age", "young_adult"), { vm.mutateProject { _ -> rig.put("age", it) } }, Modifier.weight(1f))
-                        KmDropdown("Render Style", listOf("motion_comic_cinema", "graphic_novel", "noir_ink", "lineless_painterly", "silhouette"), rig.optString("render_style", "motion_comic_cinema"), { vm.mutateProject { _ -> rig.put("render_style", it) } }, Modifier.weight(1f))
+                    if (!vm.isSimpleMode) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            KmDropdown("Age", listOf("young_adult", "child", "teen", "middle_aged", "elderly"), rig.optString("age", "young_adult"), { vm.mutateProject { _ -> rig.put("age", it) } }, Modifier.weight(1f))
+                            KmDropdown("Render Style", listOf("motion_comic_cinema", "graphic_novel", "noir_ink", "lineless_painterly", "silhouette"), rig.optString("render_style", "motion_comic_cinema"), { vm.mutateProject { _ -> rig.put("render_style", it) } }, Modifier.weight(1f))
+                        }
                     }
+                    val aPitch = rig.optDouble("voice_pitch", vm.ttsPitch.toDouble()).toFloat()
+                    val aRate = rig.optDouble("voice_rate", vm.ttsRate.toDouble()).toFloat()
+                    val aFx = rig.optString("voice_fx", "normal").ifBlank { "normal" }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
                         KmDropdown("Voice Preset", listOf("") + voiceKeys, rig.optString("voice_preset"), { if (it.isNotBlank()) vm.applyVoicePreset(it) }, Modifier.weight(1f))
-                        KmButton("🔊 Test", { vm.testTtsVoice("Hello, this is ${rig.optString("name", "your actor")}.", rig.optString("tts_voice").ifBlank { null }) }, teal = true)
+                        KmButton("🔊 Test", {
+                            vm.testTtsVoice(
+                                sampleText = "Hello, this is ${rig.optString("name", "your actor")}.",
+                                voiceOverride = rig.optString("tts_voice").ifBlank { null },
+                                pitchOverride = aPitch,
+                                rateOverride = aRate,
+                                voiceFx = aFx
+                            )
+                        }, teal = true)
                     }
                     val actorVoiceLabels = listOf("Use Global Voice") + vm.ttsVoices.map { it.displayLabel }
                     val curActorVoice = rig.optString("tts_voice")
@@ -1133,10 +1159,16 @@ fun RigInspectorTab(vm: StudioViewModel) {
                     KmDropdown("Actor Device Voice", actorVoiceLabels, curActorVoiceLabel, { picked ->
                         val match = vm.ttsVoices.firstOrNull { it.displayLabel == picked }
                         vm.mutateProject { _ -> rig.put("tts_voice", match?.name ?: "") }
-                        if (match != null) vm.testTtsVoice("Hello, I am ${rig.optString("name", "your character")}.", match.name)
+                        if (match != null) {
+                            vm.testTtsVoice(
+                                sampleText = "Hello, I am ${rig.optString("name", "your character")}.",
+                                voiceOverride = match.name,
+                                pitchOverride = aPitch,
+                                rateOverride = aRate,
+                                voiceFx = aFx
+                            )
+                        }
                     })
-                    val aPitch = rig.optDouble("voice_pitch", vm.ttsPitch.toDouble()).toFloat()
-                    val aRate = rig.optDouble("voice_rate", vm.ttsRate.toDouble()).toFloat()
                     KmSlider("Actor Pitch", aPitch, 0.6f..1.8f, String.format(Locale.US, "%.2fx", aPitch)) {
                         vm.mutateProject { _ -> rig.put("voice_pitch", it.toDouble()) }
                     }
@@ -1144,9 +1176,9 @@ fun RigInspectorTab(vm: StudioViewModel) {
                         vm.mutateProject { _ -> rig.put("voice_rate", it.toDouble()) }
                     }
                     KmDropdown(
-                        "Voice FX Filter (Export)",
+                        "Voice FX (Live + Export)",
                         com.kathamotion.studio.nativeapp.audio.VoiceEffectsProcessor.PRESETS,
-                        rig.optString("voice_fx", "normal").ifBlank { "normal" },
+                        aFx,
                         { vm.setActorVoiceFx(it) }
                     )
                 }
@@ -1380,7 +1412,10 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
         }
 
         InspectorCard("TTS Engine & Voice Studio", trailing = {
-            KmButton("Refresh", { vm.refreshTtsOptions() })
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                KmButton("🎙 Cast Voices", { vm.activeModal = StudioModal.VOICE_CAST }, teal = true)
+                KmButton("Refresh", { vm.refreshTtsOptions() })
+            }
         }) {
             Text(vm.ttsStatusText, color = if (vm.ttsReady) KmColors.Ok else KmColors.Accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
 
@@ -1736,6 +1771,7 @@ fun ExportInspectorTab(vm: StudioViewModel, onPickWatermark: () -> Unit) {
                         KmButton("📤 Share", { vm.shareLastExport() }, teal = true)
                     }
                 }
+                KmButton("Render 16:9 + 9:16 (Reels + YouTube)", { vm.exportDualAspectMp4() }, teal = true, modifier = Modifier.fillMaxWidth())
             }
             Text(vm.exportStatus, color = KmColors.Muted, fontSize = 10.5.sp)
             Text("Saves directly to Downloads/KathaMotion/ with exact monotonic frame timestamps, auto-ducked AAC audio & real TTS lip-sync.", color = Color(0xFF64748B), fontSize = 9.5.sp)
@@ -1750,6 +1786,14 @@ fun ExportInspectorTab(vm: StudioViewModel, onPickWatermark: () -> Unit) {
                 KmDropdown("Corner", listOf("top_right", "top_left", "bottom_right", "bottom_left"), wm.optString("pos", "top_right"), { vm.mutateProject { _ -> wm.put("pos", it) } })
                 KmSlider("Opacity", wm.optDouble("alpha", 0.78).toFloat(), 0.1f..1f, "${(wm.optDouble("alpha", 0.78) * 100).toInt()}%") {
                     vm.mutateProject { _ -> wm.put("alpha", it.toDouble()) }
+                }
+                val wmSize = wm.optDouble("size", 1.0).toFloat()
+                KmSlider("Logo Size", wmSize, 0.4f..2.2f, String.format(Locale.US, "%.2fx", wmSize)) {
+                    vm.setWatermarkSize(it)
+                }
+                val wmMargin = wm.optDouble("margin", 0.03).toFloat()
+                KmSlider("Edge Margin", wmMargin, 0.01f..0.12f, "${(wmMargin * 100).toInt()}%") {
+                    vm.setWatermarkMargin(it)
                 }
             }
         }

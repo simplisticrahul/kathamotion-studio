@@ -469,7 +469,7 @@ object OfflineAudioMixer {
                     for (ci in 0 until cues.length()) {
                         val cue = cues.optJSONObject(ci) ?: continue
                         val at = cue.optDouble("at", 0.0).coerceAtLeast(0.0)
-                        val cid = cue.optString("id")
+                        val cid = cue.optString("id").ifBlank { cue.optString("type") }
                         val spec = sounds?.optJSONObject("sfx")?.optJSONObject(cid) ?: continue
                         mixSfxInto(mix, spec, ((cursorSec + at) * SAMPLE_RATE).toInt(), audio.sfxVol)
                     }
@@ -487,6 +487,7 @@ object OfflineAudioMixer {
             val shotLen = max(1, endIdx - startIdx)
             val tempoSec = bgmSpec?.optDouble("tempoSec", 0.44)?.coerceIn(0.16, 1.5) ?: 0.44
             val inst = bgmSpec?.optString("instrument", "piano") ?: "piano"
+            val padInst = bgmSpec?.optString("padInstrument", "strings") ?: "strings"
             val perc = bgmSpec?.optString("percussion", "none") ?: "none"
             val chords = bgmSpec?.optJSONArray("chords")
             val melody = bgmSpec?.optJSONArray("melody")
@@ -535,12 +536,7 @@ object OfflineAudioMixer {
                     if (chords != null && chords.length() > 0) {
                         val chord = chords.optJSONArray((step / 4) % chords.length())
                         if (chord != null) {
-                            var cs = 0f
-                            for (ci in 0 until chord.length()) {
-                                val cf = chord.optDouble(ci, 0.0)
-                                if (cf > 10.0) cs += sin(2.0 * PI * cf * t).toFloat()
-                            }
-                            bed += cs * (0.06f / max(1, chord.length())) * audio.bgmVol * bgmShotVol * duckEnv
+                            bed += evalPadChordSample(padInst, chord, stepPhase, t) * audio.bgmVol * bgmShotVol * duckEnv
                         }
                     }
                     when (perc) {
@@ -575,6 +571,71 @@ object OfflineAudioMixer {
         return MixedAudioResult(outPcm, lipMap, voiceCount, notes, wordTimingsMap)
     }
 
+    fun evalPadChordSample(padInst: String, chord: JSONArray, stepPhase: Float, t: Double): Float {
+        val len = chord.length()
+        if (len == 0) return 0f
+        var cs = 0f
+        when (padInst) {
+            "tanpura" -> {
+                val root = chord.optDouble(0, 130.81).coerceAtLeast(55.0)
+                val fifth = root * 1.5
+                val oct = root * 2.0
+                val pluckCycle = (t % 1.8).toFloat()
+                val pluckEnv = exp(-pluckCycle * 1.6f)
+                cs += (sin(2.0 * PI * fifth * t) * 0.45 + sin(2.0 * PI * oct * t) * 0.55 + sin(2.0 * PI * root * t) * 0.65).toFloat() * (0.55f + 0.45f * pluckEnv)
+                return cs * 0.055f
+            }
+            "strings", "pad" -> {
+                for (ci in 0 until len) {
+                    val cf = chord.optDouble(ci, 0.0)
+                    if (cf > 10.0) cs += (sin(2.0 * PI * cf * t) * 0.65 + sin(2.0 * PI * (cf * 1.004) * t) * 0.35).toFloat()
+                }
+                return cs * (0.068f / max(1, len))
+            }
+            "piano", "santoor", "guitar" -> {
+                val env = exp(-stepPhase * 2.1f)
+                for (ci in 0 until len) {
+                    val cf = chord.optDouble(ci, 0.0)
+                    if (cf > 10.0) cs += (sin(2.0 * PI * cf * t) * 0.78 + sin(2.0 * PI * cf * 2.0 * t) * 0.22).toFloat()
+                }
+                return cs * env * (0.085f / max(1, len))
+            }
+            else -> {
+                for (ci in 0 until len) {
+                    val cf = chord.optDouble(ci, 0.0)
+                    if (cf > 10.0) cs += sin(2.0 * PI * cf * t).toFloat()
+                }
+                return cs * (0.06f / max(1, len))
+            }
+        }
+    }
+
+    class SfxNoiseFilter(private val mode: String, private val sampleRate: Int) {
+        private var lp = 0f
+        private var hp = 0f
+        private var prevIn = 0f
+        fun process(input: Float, cutoffHz: Double): Float {
+            val fc = cutoffHz.toFloat().coerceIn(60f, sampleRate * 0.45f)
+            val aLp = (2.0 * PI * fc / (2.0 * PI * fc + sampleRate)).toFloat().coerceIn(0.01f, 0.98f)
+            lp += aLp * (input - lp)
+            return when (mode.lowercase()) {
+                "highpass" -> {
+                    val aHp = (sampleRate / (2.0 * PI * fc + sampleRate)).toFloat().coerceIn(0.01f, 0.98f)
+                    hp = aHp * (hp + input - prevIn)
+                    prevIn = input
+                    hp
+                }
+                "bandpass" -> {
+                    val aHp = (sampleRate / (2.0 * PI * (fc * 0.55f) + sampleRate)).toFloat().coerceIn(0.01f, 0.98f)
+                    hp = aHp * (hp + lp - prevIn)
+                    prevIn = lp
+                    hp * 1.45f
+                }
+                else -> lp
+            }
+        }
+    }
+
     private fun mixSfxInto(mix: FloatArray, sfxSpec: JSONObject, baseStartIdx: Int, sfxVol: Float) {
         val layers = sfxSpec.optJSONArray("layers") ?: return
         val rng = Random(baseStartIdx + 31)
@@ -582,6 +643,7 @@ object OfflineAudioMixer {
             val l = layers.optJSONObject(li) ?: continue
             val kind = l.optString("kind", "tone")
             val wave = l.optString("wave", "sine")
+            val filterMode = l.optString("filter", "lowpass")
             val f0 = l.optDouble("freq0", 420.0)
             val f1 = l.optDouble("freq1", f0)
             val dur = l.optDouble("dur", 0.25).coerceIn(0.03, 1.8)
@@ -595,6 +657,7 @@ object OfflineAudioMixer {
                 if (startIdx >= mix.size) break
                 val len = (dur * SAMPLE_RATE).toInt()
                 var phase = 0.0
+                val noiseFilter = if (kind == "noise") SfxNoiseFilter(filterMode, SAMPLE_RATE) else null
                 for (k in 0 until len) {
                     val idx = startIdx + k
                     if (idx < 0) continue
@@ -603,7 +666,7 @@ object OfflineAudioMixer {
                     val freq = f0 + (f1 - f0) * p
                     phase += 2.0 * PI * freq / SAMPLE_RATE
                     val raw = if (kind == "noise") {
-                        rng.nextFloat() * 2f - 1f
+                        noiseFilter!!.process(rng.nextFloat() * 2f - 1f, freq)
                     } else {
                         when (wave) {
                             "triangle" -> (2.0 / PI * kotlin.math.asin(sin(phase))).toFloat()

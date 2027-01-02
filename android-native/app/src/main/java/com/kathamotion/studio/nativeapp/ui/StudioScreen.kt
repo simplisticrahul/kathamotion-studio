@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -400,8 +401,11 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 KmButton("Select", { vm.stageTool = "select" }, teal = vm.stageTool == "select")
-                KmButton("Pan", { vm.stageTool = "pan" }, teal = vm.stageTool == "pan")
+                KmButton("Cam", { vm.stageTool = "pan" }, teal = vm.stageTool == "pan")
                 KmButton("Reset", { vm.resetCamera() })
+                if (vm.stageViewScale > 1.02f || kotlin.math.abs(vm.stageViewPanX) > 4f || kotlin.math.abs(vm.stageViewPanY) > 4f) {
+                    KmButton("🔍 ${String.format(Locale.US, "%.1fx", vm.stageViewScale)}", { vm.resetStageInspect() }, active = true)
+                }
                 KmButton("Gizmos", { vm.showGizmos = !vm.showGizmos }, active = vm.showGizmos)
                 KmButton(if (vm.fastPreview) "⚡ Fast" else "HQ", { vm.fastPreview = !vm.fastPreview }, teal = vm.fastPreview)
                 if (!vm.isSimpleMode) {
@@ -703,7 +707,7 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
-    Canvas(
+    Box(
         modifier = modifier
             .pointerInput(vm.activeShotIdx, vm.activeInstIdx, vm.stageTool, vm.poseMode, vm.fxDrawMode, vm.selectedPropIdx) {
                 val slop = viewConfiguration.touchSlop
@@ -716,12 +720,20 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                     val cw = size.width.toFloat().coerceAtLeast(1f)
                     val chH = size.height.toFloat().coerceAtLeast(1f)
                     val ptAtDown = vm.playTime
-                    val downNx = down.position.x / cw
-                    val downNy = down.position.y / chH
+                    fun toCanvasPos(p: Offset): Offset {
+                        val s = vm.stageViewScale.coerceAtLeast(1f)
+                        return Offset(
+                            (p.x - cw * 0.5f - vm.stageViewPanX) / s + cw * 0.5f,
+                            (p.y - chH * 0.5f - vm.stageViewPanY) / s + chH * 0.5f
+                        )
+                    }
+                    val downCanvas = toCanvasPos(down.position)
+                    val downNx = downCanvas.x / cw
+                    val downNy = downCanvas.y / chH
 
                     // FX Draw Grease-Pencil stroke mode
                     if (vm.fxDrawMode) {
-                        val wDown = vm.renderer.screenToWorldNorm(vm.proj, vm.activeShotIdx, ptAtDown, down.position.x, down.position.y, cw, chH)
+                        val wDown = vm.renderer.screenToWorldNorm(vm.proj, vm.activeShotIdx, ptAtDown, downCanvas.x, downCanvas.y, cw, chH)
                         vm.beginFxStroke(wDown.first, wDown.second)
                         while (true) {
                             val ev = awaitPointerEvent()
@@ -729,7 +741,8 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                             if (p.isEmpty()) break
                             val ch = p.first()
                             ch.consume()
-                            val wNow = vm.renderer.screenToWorldNorm(vm.proj, vm.activeShotIdx, ptAtDown, ch.position.x, ch.position.y, cw, chH)
+                            val cNow = toCanvasPos(ch.position)
+                            val wNow = vm.renderer.screenToWorldNorm(vm.proj, vm.activeShotIdx, ptAtDown, cNow.x, cNow.y, cw, chH)
                             vm.appendFxStroke(wNow.first, wNow.second)
                         }
                         vm.finishDragCommit()
@@ -767,13 +780,20 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                             usedMultiTouch = true
                             val zoom = event.calculateZoom()
                             val pan = event.calculatePan()
-                            if (kotlin.math.abs(zoom - 1f) > 0.004f) vm.zoomCameraBy(zoom)
-                            if (pan != Offset.Zero) vm.panCameraBy(-pan.x * 2.0f, -pan.y * 2.0f)
+                            if (vm.stageTool == "pan") {
+                                if (kotlin.math.abs(zoom - 1f) > 0.004f) vm.zoomCameraBy(zoom)
+                                if (pan != Offset.Zero) vm.panCameraBy(-pan.x * 2.0f, -pan.y * 2.0f)
+                            } else {
+                                if (kotlin.math.abs(zoom - 1f) > 0.004f || pan != Offset.Zero) {
+                                    vm.inspectStageBy(zoom, pan.x, pan.y)
+                                }
+                            }
                             event.changes.forEach { it.consume() }
                         } else if (!usedMultiTouch) {
                             val ch = pressed.first()
                             val delta = ch.position - prevPos
-                            val prevScreen = prevPos
+                            val prevScreen = toCanvasPos(prevPos)
+                            val nowScreen = toCanvasPos(ch.position)
                             prevPos = ch.position
                             totalDist += delta.getDistance()
                             if (dragged || totalDist > slop) {
@@ -781,7 +801,7 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                                 ch.consume()
                                 if (vm.stageTool == "select") {
                                     val wPrev = vm.renderer.screenToWorldNorm(vm.proj, vm.activeShotIdx, vm.playTime, prevScreen.x, prevScreen.y, cw, chH)
-                                    val wNow = vm.renderer.screenToWorldNorm(vm.proj, vm.activeShotIdx, vm.playTime, ch.position.x, ch.position.y, cw, chH)
+                                    val wNow = vm.renderer.screenToWorldNorm(vm.proj, vm.activeShotIdx, vm.playTime, nowScreen.x, nowScreen.y, cw, chH)
                                     val inst = vm.curInst()
                                     if (activePoseHandle != null && inst != null) {
                                         val facing = if (inst.optInt("facing", 1) < 0) -1f else 1f
@@ -821,23 +841,51 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                 }
             }
     ) {
-        val t0 = System.nanoTime()
-        val nativeC = drawContext.canvas.nativeCanvas
-        val wInt = size.width.toInt().coerceAtLeast(1)
-        val hInt = size.height.toInt().coerceAtLeast(1)
-        try {
-            if (vm.proxyPreview && wInt > 420 && hInt > 240) {
-                val pw = (wInt * 0.6f).toInt().coerceAtLeast(320)
-                val ph = (hInt * 0.6f).toInt().coerceAtLeast(180)
-                val pBmp = android.graphics.Bitmap.createBitmap(pw, ph, android.graphics.Bitmap.Config.ARGB_8888)
-                try {
-                    val pc = android.graphics.Canvas(pBmp)
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(
+                    scaleX = vm.stageViewScale,
+                    scaleY = vm.stageViewScale,
+                    translationX = vm.stageViewPanX,
+                    translationY = vm.stageViewPanY
+                )
+        ) {
+            val t0 = System.nanoTime()
+            val nativeC = drawContext.canvas.nativeCanvas
+            val wInt = size.width.toInt().coerceAtLeast(1)
+            val hInt = size.height.toInt().coerceAtLeast(1)
+            try {
+                if (vm.proxyPreview && wInt > 420 && hInt > 240) {
+                    val pw = (wInt * 0.6f).toInt().coerceAtLeast(320)
+                    val ph = (hInt * 0.6f).toInt().coerceAtLeast(180)
+                    val pBmp = android.graphics.Bitmap.createBitmap(pw, ph, android.graphics.Bitmap.Config.ARGB_8888)
+                    try {
+                        val pc = android.graphics.Canvas(pBmp)
+                        val liveWordIdx = if (vm.isPlaying) vm.getLiveSpokenWordIndex() else null
+                        vm.renderer.renderFrame(
+                            canvas = pc, w = pw, h = ph, proj = vm.proj, playTime = pt,
+                            isPlaying = vm.isPlaying, activeShotIdx = vm.activeShotIdx, selectedInstIdx = vm.activeInstIdx,
+                            showGizmos = vm.showGizmos, showCamBox = vm.showCamBox, showGuides = vm.showGuides,
+                            showCaptions = vm.showCaptions, fastPreview = true, suppressOverlays = false,
+                            freezeSelectedAtStart = vm.isDraggingWalkArrow,
+                            lipSyncLevel = if (vm.isPlaying) vm.audio.getLiveLipSyncLevel() else null,
+                            showOnionSkin = vm.showOnionSkin, showSafeZones = vm.showSafeZones,
+                            snapGuideX = vm.snapGuideX, snapGuideY = vm.snapGuideY,
+                            selectedPropIdx = vm.selectedPropIdx, showPoseHandles = vm.poseMode,
+                            activeWordOverride = liveWordIdx
+                        )
+                        nativeC.drawBitmap(pBmp, null, android.graphics.RectF(0f, 0f, size.width, size.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                    } finally {
+                        pBmp.recycle()
+                    }
+                } else {
                     val liveWordIdx = if (vm.isPlaying) vm.getLiveSpokenWordIndex() else null
                     vm.renderer.renderFrame(
-                        canvas = pc, w = pw, h = ph, proj = vm.proj, playTime = pt,
+                        canvas = nativeC, w = wInt, h = hInt, proj = vm.proj, playTime = pt,
                         isPlaying = vm.isPlaying, activeShotIdx = vm.activeShotIdx, selectedInstIdx = vm.activeInstIdx,
                         showGizmos = vm.showGizmos, showCamBox = vm.showCamBox, showGuides = vm.showGuides,
-                        showCaptions = vm.showCaptions, fastPreview = true, suppressOverlays = false,
+                        showCaptions = vm.showCaptions, fastPreview = vm.fastPreview, suppressOverlays = false,
                         freezeSelectedAtStart = vm.isDraggingWalkArrow,
                         lipSyncLevel = if (vm.isPlaying) vm.audio.getLiveLipSyncLevel() else null,
                         showOnionSkin = vm.showOnionSkin, showSafeZones = vm.showSafeZones,
@@ -845,40 +893,44 @@ private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                         selectedPropIdx = vm.selectedPropIdx, showPoseHandles = vm.poseMode,
                         activeWordOverride = liveWordIdx
                     )
-                    nativeC.drawBitmap(pBmp, null, android.graphics.RectF(0f, 0f, size.width, size.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
-                } finally {
-                    pBmp.recycle()
                 }
-            } else {
-                val liveWordIdx = if (vm.isPlaying) vm.getLiveSpokenWordIndex() else null
-                vm.renderer.renderFrame(
-                    canvas = nativeC, w = wInt, h = hInt, proj = vm.proj, playTime = pt,
-                    isPlaying = vm.isPlaying, activeShotIdx = vm.activeShotIdx, selectedInstIdx = vm.activeInstIdx,
-                    showGizmos = vm.showGizmos, showCamBox = vm.showCamBox, showGuides = vm.showGuides,
-                    showCaptions = vm.showCaptions, fastPreview = vm.fastPreview, suppressOverlays = false,
-                    freezeSelectedAtStart = vm.isDraggingWalkArrow,
-                    lipSyncLevel = if (vm.isPlaying) vm.audio.getLiveLipSyncLevel() else null,
-                    showOnionSkin = vm.showOnionSkin, showSafeZones = vm.showSafeZones,
-                    snapGuideX = vm.snapGuideX, snapGuideY = vm.snapGuideY,
-                    selectedPropIdx = vm.selectedPropIdx, showPoseHandles = vm.poseMode,
-                    activeWordOverride = liveWordIdx
-                )
+            } catch (t: Throwable) {
+                val errP = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.parseColor("#FCA5A5")
+                    textSize = 22f
+                }
+                nativeC.drawColor(android.graphics.Color.parseColor("#111827"))
+                val msg = "Render error: ${t.javaClass.simpleName}: ${t.message.orEmpty()}"
+                msg.chunked(46).take(4).forEachIndexed { idx, line ->
+                    nativeC.drawText(line, 16f, hInt * 0.35f + idx * 28f, errP)
+                }
             }
-        } catch (t: Throwable) {
-            val errP = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.parseColor("#FCA5A5")
-                textSize = 22f
-            }
-            nativeC.drawColor(android.graphics.Color.parseColor("#111827"))
-            val msg = "Render error: ${t.javaClass.simpleName}: ${t.message.orEmpty()}"
-            msg.chunked(46).take(4).forEachIndexed { idx, line ->
-                nativeC.drawText(line, 16f, hInt * 0.35f + idx * 28f, errP)
+            val ms = (System.nanoTime() - t0) / 1_000_000f
+            if (!vm.isSimpleMode) {
+                val fps = if (ms > 0.5f) (1000f / ms).toInt().coerceAtMost(60) else 60
+                vm.perfBadgeText = String.format(Locale.US, "%.1fms · ~%dfps%s", ms, fps, if (vm.proxyPreview) " (P)" else "")
             }
         }
-        val ms = (System.nanoTime() - t0) / 1_000_000f
-        if (!vm.isSimpleMode) {
-            val fps = if (ms > 0.5f) (1000f / ms).toInt().coerceAtMost(60) else 60
-            vm.perfBadgeText = String.format(Locale.US, "%.1fms · ~%dfps%s", ms, fps, if (vm.proxyPreview) " (P)" else "")
+        if (vm.stageViewScale > 1.02f || kotlin.math.abs(vm.stageViewPanX) > 4f || kotlin.math.abs(vm.stageViewPanY) > 4f) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(Color(0xCC0B111C))
+                    .border(1.dp, KmColors.TealBorder, RoundedCornerShape(99.dp))
+                    .clickable { vm.resetStageInspect() }
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    "🔍 ${String.format(Locale.US, "%.1fx", vm.stageViewScale)} · Reset",
+                    color = Color(0xFF99F6E4),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }
@@ -994,7 +1046,14 @@ private fun TimelineBar(vm: StudioViewModel) {
             }
         }
         val tlHaptics = LocalHapticFeedback.current
+        val tlListState = androidx.compose.foundation.lazy.rememberLazyListState()
+        LaunchedEffect(vm.activeShotIdx, shotList.size) {
+            if (shotList.isNotEmpty()) {
+                tlListState.animateScrollToItem(vm.activeShotIdx.coerceIn(0, shotList.lastIndex))
+            }
+        }
         LazyRow(
+            state = tlListState,
             modifier = Modifier.fillMaxWidth().height(92.dp).padding(horizontal = 10.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically

@@ -576,6 +576,7 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
 
                 val tempoSec = bgm?.optDouble("tempoSec", 0.44)?.coerceIn(0.16, 1.5) ?: 0.44
                 val inst = bgm?.optString("instrument", "piano") ?: "piano"
+                val padInst = bgm?.optString("padInstrument", "strings") ?: "strings"
                 val perc = bgm?.optString("percussion", "none") ?: "none"
                 val chords = bgm?.optJSONArray("chords")
                 val melody = bgm?.optJSONArray("melody")
@@ -610,16 +611,11 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
                             }
                         }
 
-                        // Pad chord
+                        // Pad / Tanpura drone chord
                         if (chords != null && chords.length() > 0) {
                             val chord = chords.optJSONArray((step / 4) % chords.length())
                             if (chord != null) {
-                                var cs = 0f
-                                for (cIdx in 0 until chord.length()) {
-                                    val cf = chord.optDouble(cIdx, 0.0)
-                                    if (cf > 10.0) cs += sin(2.0 * PI * cf * t).toFloat()
-                                }
-                                sample += cs * (0.06f / max(1, chord.length())) * bgmVol * duckFactor
+                                sample += OfflineAudioMixer.evalPadChordSample(padInst, chord, stepPhase, t) * bgmVol * duckFactor
                             }
                         }
 
@@ -695,6 +691,7 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
                 val l = layers.optJSONObject(li) ?: continue
                 val kind = l.optString("kind", "tone")
                 val wave = l.optString("wave", "sine")
+                val filterMode = l.optString("filter", "lowpass")
                 val f0 = l.optDouble("freq0", 420.0)
                 val f1 = l.optDouble("freq1", f0)
                 val dur = l.optDouble("dur", 0.25).coerceIn(0.03, 1.8)
@@ -707,6 +704,7 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
                     val startIdx = ((delay + rep * interval) * sampleRate).toInt()
                     val len = (dur * sampleRate).toInt()
                     var phase = 0.0
+                    val noiseFilter = if (kind == "noise") OfflineAudioMixer.SfxNoiseFilter(filterMode, sampleRate) else null
                     for (k in 0 until len) {
                         val idx = startIdx + k
                         if (idx >= totalSamples) break
@@ -714,7 +712,7 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
                         val freq = f0 + (f1 - f0) * p
                         phase += 2.0 * PI * freq / sampleRate
                         val raw = if (kind == "noise") {
-                            Random.nextFloat() * 2f - 1f
+                            noiseFilter!!.process(Random.nextFloat() * 2f - 1f, freq)
                         } else {
                             when (wave) {
                                 "triangle" -> (2.0 / PI * kotlin.math.asin(sin(phase))).toFloat()
@@ -760,15 +758,54 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         }
     }
 
+    var voFilePath: String? = null
+        private set
+
     fun speak(
         text: String,
         pitch: Float = ttsPitch,
         rate: Float = ttsRate,
         voiceNameOverride: String? = null,
         force: Boolean = false,
-        shotId: String? = null
+        shotId: String? = null,
+        voiceFx: String? = null
     ) {
         if ((!ttsEnabled && !force) || !ttsReady || text.isBlank()) return
+        val cleanFx = voiceFx?.trim().orEmpty()
+        if (cleanFx.isNotBlank() && cleanFx != "normal") {
+            stopTts()
+            stopShotTts()
+            val playToken = System.currentTimeMillis()
+            shotTtsPlayingId = shotId ?: "__preview__$playToken"
+            thread(start = true, name = "KathaLiveFxTts") {
+                try {
+                    val tmpDry = File(context.cacheDir, "live_fx_dry.wav")
+                    val ok = synthesizeLineToFile(text, pitch, rate, voiceNameOverride, tmpDry, 14_000L)
+                    if (ok && tmpDry.exists() && shotTtsPlayingId.isNotBlank()) {
+                        val processed = renderFxWav(tmpDry, File(context.cacheDir, "live_fx_out.wav"), cleanFx)
+                        if (processed != null && processed.exists() && shotTtsPlayingId.isNotBlank()) {
+                            playMediaFileAsShotTts(processed, shotId ?: "__preview__", 0)
+                            return@thread
+                        }
+                    }
+                    // Fallback to normal TTS if offline file synth fails
+                    speakDryInternal(text, pitch, rate, voiceNameOverride, shotId)
+                } catch (_: Throwable) {
+                    speakDryInternal(text, pitch, rate, voiceNameOverride, shotId)
+                }
+            }
+            return
+        }
+        speakDryInternal(text, pitch, rate, voiceNameOverride, shotId)
+    }
+
+    private fun speakDryInternal(
+        text: String,
+        pitch: Float,
+        rate: Float,
+        voiceNameOverride: String?,
+        shotId: String?
+    ) {
         val eng = tts ?: return
         val chosenVoice = if (!voiceNameOverride.isNullOrBlank()) voiceNameOverride else selectedVoiceName
         if (chosenVoice.isNotBlank()) {
@@ -795,13 +832,51 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         try { tts?.stop() } catch (_: Exception) {}
     }
 
-    fun isTtsSpeaking(): Boolean = try { tts?.isSpeaking == true } catch (_: Exception) { false }
+    fun isTtsSpeaking(): Boolean = try {
+        tts?.isSpeaking == true || shotTtsPlayer?.isPlaying == true || micPlayer?.isPlaying == true
+    } catch (_: Exception) { false }
 
-    // Per-shot Microphone Recording
+    private fun fxCacheDir(): File = File(context.filesDir, "fx_cache").apply { if (!exists()) mkdirs() }
+
+    fun invalidateVoiceFxCache(shotId: String? = null) {
+        try {
+            val dir = fxCacheDir()
+            val files = dir.listFiles() ?: return
+            if (shotId.isNullOrBlank()) {
+                files.forEach { it.delete() }
+            } else {
+                val safe = shotId.replace(Regex("[^a-zA-Z0-9_]"), "_")
+                files.filter { it.name.startsWith("${safe}_") }.forEach { it.delete() }
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun renderFxWav(srcFile: File, dstFile: File, fxMode: String): File? {
+        val dry = OfflineAudioMixer.readAudioFileToMonoFloat(context, srcFile, OfflineAudioMixer.SAMPLE_RATE) ?: return null
+        if (dry.isEmpty()) return null
+        val asShort = ShortArray(dry.size) { i -> (dry[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
+        val fxShort = VoiceEffectsProcessor.applyVoiceFx(asShort, OfflineAudioMixer.SAMPLE_RATE, fxMode)
+        val fxFloat = FloatArray(fxShort.size) { i -> fxShort[i] / 32768f }
+        return if (OfflineAudioMixer.writeMonoFloatToWav(fxFloat, OfflineAudioMixer.SAMPLE_RATE, dstFile)) dstFile else null
+    }
+
+    private fun resolveFxCachedFile(srcFile: File, shotId: String, kind: String, fxMode: String): File? {
+        val safe = shotId.replace(Regex("[^a-zA-Z0-9_]"), "_")
+        val safeFx = fxMode.replace(Regex("[^a-zA-Z0-9_]"), "_")
+        val cached = File(fxCacheDir(), "${safe}_${kind}_${safeFx}.wav")
+        if (cached.exists() && cached.length() > 44L && cached.lastModified() >= srcFile.lastModified()) {
+            return cached
+        }
+        return renderFxWav(srcFile, cached, fxMode)
+    }
+
+    // Per-shot Microphone Recording (persisted in filesDir/mic_clips/)
     fun startMicRecording(shotId: String): Boolean {
         stopMicRecording()
+        invalidateVoiceFxCache(shotId)
         return try {
-            val out = File(context.cacheDir, "mic_${shotId.replace(Regex("[^a-zA-Z0-9_]"), "_")}.m4a")
+            val dir = File(context.filesDir, "mic_clips").apply { if (!exists()) mkdirs() }
+            val out = File(dir, "mic_${shotId.replace(Regex("[^a-zA-Z0-9_]"), "_")}.m4a")
             val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 MediaRecorder(context)
             } else {
@@ -837,21 +912,38 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         micRecorder = null
     }
 
-    fun playShotMic(shotId: String): Boolean {
+    fun playShotMic(shotId: String, voiceFx: String = ""): Boolean {
         stopShotMic()
         val f = shotMicFiles[shotId] ?: return false
         if (!f.exists()) return false
-        return try {
-            micPlayer = MediaPlayer().apply {
-                setDataSource(f.absolutePath)
-                setVolume(masterVol, masterVol)
-                prepare()
-                start()
+        val cleanFx = voiceFx.trim()
+        if (cleanFx.isNotBlank() && cleanFx != "normal") {
+            val safe = shotId.replace(Regex("[^a-zA-Z0-9_]"), "_")
+            val safeFx = cleanFx.replace(Regex("[^a-zA-Z0-9_]"), "_")
+            val cached = File(fxCacheDir(), "${safe}_mic_${safeFx}.wav")
+            if (cached.exists() && cached.length() > 44L && cached.lastModified() >= f.lastModified()) {
+                return playMicFileInternal(cached)
             }
-            true
-        } catch (_: Exception) {
-            false
+            thread(start = true, name = "KathaMicFx") {
+                val fxFile = resolveFxCachedFile(f, shotId, "mic", cleanFx) ?: f
+                playMicFileInternal(fxFile)
+            }
+            return true
         }
+        return playMicFileInternal(f)
+    }
+
+    private fun playMicFileInternal(f: File): Boolean = try {
+        stopShotMic()
+        micPlayer = MediaPlayer().apply {
+            setDataSource(f.absolutePath)
+            setVolume(masterVol, masterVol)
+            prepare()
+            start()
+        }
+        true
+    } catch (_: Exception) {
+        false
     }
 
     fun stopShotMic() {
@@ -860,27 +952,47 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         micPlayer = null
     }
 
-    // Per-shot generated TTS WAV playback (exact timeline sync!)
-    fun playShotTts(shotId: String, seekMs: Int = 0): Boolean {
+    private fun playMediaFileAsShotTts(f: File, shotId: String, seekMs: Int): Boolean = try {
+        stopShotTts()
+        val mp = MediaPlayer().apply {
+            setDataSource(f.absolutePath)
+            setVolume(masterVol, masterVol)
+            prepare()
+            if (seekMs in 1 until duration) seekTo(seekMs)
+            start()
+        }
+        shotTtsPlayer = mp
+        shotTtsPlayingId = shotId
+        liveTtsPulse = 0.72f
+        liveTtsPulseAtMs = System.currentTimeMillis()
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    // Per-shot generated TTS WAV playback (exact timeline sync + live Voice FX parity!)
+    fun playShotTts(shotId: String, seekMs: Int = 0, voiceFx: String = ""): Boolean {
         stopShotTts()
         val f = shotTtsFiles[shotId] ?: return false
         if (!f.exists() || f.length() <= 44L) return false
-        return try {
-            val mp = MediaPlayer().apply {
-                setDataSource(f.absolutePath)
-                setVolume(masterVol, masterVol)
-                prepare()
-                if (seekMs in 1 until duration) seekTo(seekMs)
-                start()
+        val cleanFx = voiceFx.trim()
+        if (cleanFx.isNotBlank() && cleanFx != "normal") {
+            val safe = shotId.replace(Regex("[^a-zA-Z0-9_]"), "_")
+            val safeFx = cleanFx.replace(Regex("[^a-zA-Z0-9_]"), "_")
+            val cached = File(fxCacheDir(), "${safe}_tts_${safeFx}.wav")
+            if (cached.exists() && cached.length() > 44L && cached.lastModified() >= f.lastModified()) {
+                return playMediaFileAsShotTts(cached, shotId, seekMs)
             }
-            shotTtsPlayer = mp
             shotTtsPlayingId = shotId
-            liveTtsPulse = 0.72f
-            liveTtsPulseAtMs = System.currentTimeMillis()
-            true
-        } catch (_: Exception) {
-            false
+            thread(start = true, name = "KathaTtsFx") {
+                val fxFile = resolveFxCachedFile(f, shotId, "tts", cleanFx) ?: f
+                if (shotTtsPlayingId == shotId) {
+                    playMediaFileAsShotTts(fxFile, shotId, seekMs)
+                }
+            }
+            return true
         }
+        return playMediaFileAsShotTts(f, shotId, seekMs)
     }
 
     fun isShotTtsPlaying(): Boolean = try { shotTtsPlayer?.isPlaying == true } catch (_: Exception) { false }
@@ -913,9 +1025,54 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         stopShotTts()
         shotTtsFiles.values.forEach { f -> try { if (f.exists()) f.delete() } catch (_: Exception) {} }
         shotTtsFiles.clear()
+        invalidateVoiceFxCache()
     }
 
-    // External Voiceover Track (MP3/WAV)
+    // Persistent External Voiceover Track (MP3/WAV)
+    fun copyAndLoadVoiceover(uri: Uri, slug: String): Pair<File, Float>? {
+        clearVoiceover()
+        return try {
+            var ext = "m4a"
+            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val dn = c.getString(idx).orEmpty()
+                        val e = dn.substringAfterLast('.', "").lowercase()
+                        if (e in setOf("mp3", "wav", "m4a", "aac", "ogg")) ext = e
+                    }
+                }
+            }
+            val safeSlug = slug.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "project" }
+            val dir = File(context.filesDir, "voiceovers").apply { if (!exists()) mkdirs() }
+            val dst = File(dir, "${safeSlug}_vo.$ext")
+            context.contentResolver.openInputStream(uri)?.use { src ->
+                dst.outputStream().use { out -> src.copyTo(out) }
+            } ?: return null
+            val dur = loadVoiceoverFromFile(dst) ?: return null
+            dst to dur
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun loadVoiceoverFromFile(file: File): Float? {
+        if (!file.exists() || file.length() <= 0L) return null
+        clearVoiceover()
+        return try {
+            val mp = MediaPlayer().apply {
+                setDataSource(file.absolutePath)
+                prepare()
+            }
+            voPlayer = mp
+            voUri = Uri.fromFile(file)
+            voFilePath = file.absolutePath
+            mp.duration / 1000f
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun loadVoiceover(uri: Uri): Float? {
         clearVoiceover()
         return try {
@@ -925,10 +1082,58 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
             }
             voPlayer = mp
             voUri = uri
+            voFilePath = null
             mp.duration / 1000f
         } catch (_: Exception) {
             null
         }
+    }
+
+    fun relinkSavedAudio(proj: JSONObject, slug: String): Int {
+        var linked = 0
+        shotMicFiles.clear()
+        shotTtsFiles.clear()
+        val safeSlug = slug.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "project" }
+        val ttsDir = File(context.filesDir, "generated_tts/$safeSlug")
+        val micDir = File(context.filesDir, "mic_clips")
+        val shots = proj.optJSONArray("shots")
+        if (shots != null) {
+            for (i in 0 until shots.length()) {
+                val sh = shots.optJSONObject(i) ?: continue
+                val shId = sh.optString("id", "shot_$i")
+                val safeId = shId.replace(Regex("[^a-zA-Z0-9_]"), "_")
+                // Relink mic recording
+                val micPath = sh.optString("audio_path").ifBlank { sh.optString("vo_path") }
+                val micCand = when {
+                    micPath.isNotBlank() && File(micPath).exists() -> File(micPath)
+                    File(micDir, "mic_$safeId.m4a").exists() -> File(micDir, "mic_$safeId.m4a")
+                    else -> null
+                }
+                if (micCand != null && micCand.length() > 64L) {
+                    shotMicFiles[shId] = micCand
+                    linked++
+                }
+                // Relink generated TTS WAV
+                val wavPath = sh.optString("tts_wav_path")
+                val wavCand = when {
+                    wavPath.isNotBlank() && File(wavPath).exists() -> File(wavPath)
+                    File(ttsDir, "$shId.wav").exists() -> File(ttsDir, "$shId.wav")
+                    else -> null
+                }
+                if (wavCand != null && wavCand.length() > 44L) {
+                    shotTtsFiles[shId] = wavCand
+                    linked++
+                }
+            }
+        }
+        // Relink project external voiceover if saved in meta
+        val voSaved = proj.optJSONObject("meta")?.optString("voiceover_path").orEmpty()
+        if (voSaved.isNotBlank() && File(voSaved).exists()) {
+            loadVoiceoverFromFile(File(voSaved))?.let { linked++ }
+        } else {
+            clearVoiceover()
+        }
+        return linked
     }
 
     fun playVoiceoverAt(sec: Float) {
@@ -949,6 +1154,7 @@ class NativeAudioSynth(private val context: Context) : TextToSpeech.OnInitListen
         try { voPlayer?.release() } catch (_: Exception) {}
         voPlayer = null
         voUri = null
+        voFilePath = null
     }
 
     fun release() {
