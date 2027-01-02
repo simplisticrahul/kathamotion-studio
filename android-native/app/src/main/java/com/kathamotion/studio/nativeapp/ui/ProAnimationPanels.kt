@@ -85,7 +85,7 @@ fun GraphCurveEditorCard(vm: StudioViewModel) {
                 modifier = Modifier
                     .size(124.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF0A0F1A))
+                    .background(KmColors.InputBg)
                     .border(1.dp, KmColors.Border, RoundedCornerShape(8.dp))
                     .pointerInput(Unit) {
                         detectDragGestures(
@@ -119,27 +119,27 @@ fun GraphCurveEditorCard(vm: StudioViewModel) {
                     val pad = 16f
                     val gw = size.width - pad * 2f
                     val gh = size.height - pad * 2f
-                    val gridC = Color(0xFF1E293B)
+                    val gridC = Color(0xFF262830)
                     for (k in 0..4) {
                         val f = k / 4f
                         drawLine(gridC, Offset(pad + f * gw, pad), Offset(pad + f * gw, pad + gh), 1f)
                         drawLine(gridC, Offset(pad, pad + f * gh), Offset(pad + gw, pad + f * gh), 1f)
                     }
                     // Diagonal linear reference
-                    drawLine(Color(0x4494A3B8), Offset(pad, pad + gh), Offset(pad + gw, pad), 1.5f)
+                    drawLine(Color(0x449CA3AF), Offset(pad, pad + gh), Offset(pad + gw, pad), 1.5f)
                     val p0 = Offset(pad, pad + gh)
                     val p1 = Offset(pad + x1 * gw, pad + (1f - y1) * gh)
                     val p2 = Offset(pad + x2 * gw, pad + (1f - y2) * gh)
                     val p3 = Offset(pad + gw, pad)
-                    drawLine(Color(0x88F59E0B), p0, p1, 2f)
-                    drawLine(Color(0x8838BDF8), p3, p2, 2f)
+                    drawLine(Color(0x88F5A623), p0, p1, 2f)
+                    drawLine(Color(0x8860A5FA), p3, p2, 2f)
                     val path = Path().apply {
                         moveTo(p0.x, p0.y)
                         cubicTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y)
                     }
                     drawPath(path, Color(0xFF2DD4BF), style = Stroke(width = 3.2f, cap = StrokeCap.Round))
-                    drawCircle(Color(0xFFF59E0B), 7f, p1)
-                    drawCircle(Color(0xFF38BDF8), 7f, p2)
+                    drawCircle(Color(0xFFF5A623), 7f, p1)
+                    drawCircle(Color(0xFF60A5FA), 7f, p2)
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -186,7 +186,7 @@ fun PoseModeBar(vm: StudioViewModel) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xEE0F172A))
+            .background(Color(0xF015161B))
             .border(0.5.dp, Color(0xFFEC4899))
             .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -227,14 +227,14 @@ fun FxDrawToolbar(vm: StudioViewModel) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xEE0F172A))
-            .border(0.5.dp, KmColors.Accent)
+            .background(Color(0xF015161B))
+            .border(0.5.dp, KmColors.ClipGold)
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Text("FX DRAW", color = KmColors.Accent, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+        Text("FX DRAW", color = KmColors.ClipGold, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
         colors.forEach { hex ->
             val col = Color(android.graphics.Color.parseColor(hex))
             val sel = vm.fxBrushColor.equals(hex, ignoreCase = true)
@@ -243,7 +243,7 @@ fun FxDrawToolbar(vm: StudioViewModel) {
                     .size(18.dp)
                     .clip(CircleShape)
                     .background(col)
-                    .border(if (sel) 2.2.dp else 1.dp, if (sel) Color.White else Color(0xFF475569), CircleShape)
+                    .border(if (sel) 2.2.dp else 1.dp, if (sel) Color.White else KmColors.Border, CircleShape)
                     .clickable { vm.fxBrushColor = hex }
             )
         }
@@ -291,7 +291,7 @@ fun PropsLibrarySection(vm: StudioViewModel, onPickSticker: () -> Unit) {
                         .clickable { selectedCat = cat }
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
-                    Text(cat, color = if (act) KmColors.Bg else Color(0xFFCBD5E1), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text(cat, color = if (act) KmColors.OnAccent else KmColors.Text, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -310,7 +310,7 @@ fun PropsLibrarySection(vm: StudioViewModel, onPickSticker: () -> Unit) {
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(preset.icon, fontSize = 15.sp)
-                        Text(preset.name, color = Color(0xFFE2E8F0), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(preset.name, color = KmColors.Text, fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -332,12 +332,12 @@ fun PropsLibrarySection(vm: StudioViewModel, onPickSticker: () -> Unit) {
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (sel) Color(0x33F59E0B) else KmColors.Panel2)
-                            .border(1.dp, if (sel) KmColors.Accent else KmColors.Border, RoundedCornerShape(6.dp))
+                            .background(if (sel) KmColors.AmberBg else KmColors.Panel2)
+                            .border(1.dp, if (sel) KmColors.ClipGold else KmColors.Border, RoundedCornerShape(6.dp))
                             .clickable { vm.selectedPropIdx = i; vm.bumpRev() }
                             .padding(horizontal = 7.dp, vertical = 4.dp)
                     ) {
-                        Text("$ico $lbl", color = if (sel) KmColors.Accent else Color(0xFFCBD5E1), fontSize = 9.sp, maxLines = 1)
+                        Text("$ico $lbl", color = if (sel) Color(0xFFFDE68A) else KmColors.Text, fontSize = 9.sp, maxLines = 1)
                     }
                 }
             }
@@ -527,7 +527,7 @@ fun DopeSheetWaveformAndBeats(vm: StudioViewModel, total: Float) {
                 .fillMaxWidth()
                 .height(22.dp)
                 .clip(RoundedCornerShape(3.dp))
-                .background(Color(0xFF0A1120))
+                .background(KmColors.InputBg)
                 .border(0.5.dp, KmColors.Border, RoundedCornerShape(3.dp))
         ) {
             Canvas(Modifier.fillMaxSize()) {
@@ -538,7 +538,7 @@ fun DopeSheetWaveformAndBeats(vm: StudioViewModel, total: Float) {
                     for (i in 0 until count) {
                         val x = (i.toFloat() / count) * size.width
                         val h = (peaks[i] * size.height * 0.88f).coerceAtLeast(2f)
-                        drawRect(Color(0xFF38BDF8).copy(alpha = 0.78f), Offset(x, midY - h * 0.5f), Size(barW, h))
+                        drawRect(KmColors.Accent2.copy(alpha = 0.78f), Offset(x, midY - h * 0.5f), Size(barW, h))
                     }
                 }
                 val headX = (vm.playTime / max(0.5f, total)).coerceIn(0f, 1f) * size.width
@@ -554,7 +554,7 @@ fun DopeSheetWaveformAndBeats(vm: StudioViewModel, total: Float) {
                     .fillMaxWidth()
                     .height(20.dp)
                     .clip(RoundedCornerShape(3.dp))
-                    .background(Color(0xFF131B2E))
+                    .background(KmColors.Panel2)
                     .onSizeChanged { laneW = max(1f, it.width.toFloat()) }
             ) {
                 for (bi in 0 until beats.length()) {
@@ -567,7 +567,7 @@ fun DopeSheetWaveformAndBeats(vm: StudioViewModel, total: Float) {
                             modifier = Modifier
                                 .size(14.dp)
                                 .clip(RoundedCornerShape(3.dp))
-                                .background(if (bi % 2 == 0) Color(0xFFF59E0B) else Color(0xFFEC4899))
+                                .background(if (bi % 2 == 0) KmColors.ClipGold else Color(0xFFEC4899))
                                 .border(1.dp, Color.White, RoundedCornerShape(3.dp))
                                 .pointerInput(bi, dur, laneW) {
                                     detectHorizontalDragGestures(
@@ -584,7 +584,7 @@ fun DopeSheetWaveformAndBeats(vm: StudioViewModel, total: Float) {
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("${bi + 1}", color = Color(0xFF090C12), fontSize = 7.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("${bi + 1}", color = KmColors.Bg, fontSize = 7.sp, fontWeight = FontWeight.ExtraBold)
                         }
                         if (1f - frac > 0.01f) Spacer(Modifier.weight(1f - frac))
                     }

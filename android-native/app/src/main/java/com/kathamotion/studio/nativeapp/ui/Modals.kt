@@ -154,8 +154,8 @@ private fun ProjectsModal(vm: StudioViewModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF172033))
-                            .border(1.dp, Color(0x44F59E0B), RoundedCornerShape(8.dp))
+                            .background(KmColors.Panel2)
+                            .border(1.dp, KmColors.ClipGold.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                             .padding(8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -592,7 +592,7 @@ private fun QuickSearchModal(vm: StudioViewModel) {
                 ) {
                     Text(
                         e.category,
-                        color = Color(0xFF0B1120),
+                        color = KmColors.Bg,
                         fontSize = 8.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier

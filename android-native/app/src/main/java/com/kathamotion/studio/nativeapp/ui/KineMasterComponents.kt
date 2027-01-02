@@ -79,8 +79,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
-private val KmRed = Color(0xFFEF4444)
-private val KmCoral = Color(0xFFF97316)
+private val KmRed = Color(0xFFF04438)
+private val KmCoral = Color(0xFFFF6B4A)
 
 /**
  * Full KineMaster-inspired Landscape Studio Workstation.
@@ -220,14 +220,14 @@ private fun KmLandscapeTopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) 
                         if (vm.activeTab == InspectorTab.JSON) vm.activeTab = InspectorTab.SCENE
                     }
                     .padding(horizontal = 6.dp, vertical = 1.5.dp)
-            ) { Text("Easy", color = if (sAct) KmColors.Bg else KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold) }
+            ) { Text("Easy", color = if (sAct) KmColors.OnAccent else KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold) }
             Box(
                 Modifier
                     .clip(RoundedCornerShape(99.dp))
                     .background(if (!sAct) KmColors.Accent else Color.Transparent)
                     .clickable { vm.isSimpleMode = false }
                     .padding(horizontal = 6.dp, vertical = 1.5.dp)
-            ) { Text("Pro", color = if (!sAct) KmColors.Bg else KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold) }
+            ) { Text("Pro", color = if (!sAct) KmColors.OnAccent else KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold) }
         }
 
         // Quick Scrollable Bar
@@ -373,7 +373,7 @@ private fun KmRailButton(
     val bg = when {
         teal -> KmColors.TealBg
         active -> KmColors.AmberBg
-        else -> Color(0xFF131B2B)
+        else -> KmColors.Panel2
     }
     val bd = when {
         teal -> KmColors.TealBorder
@@ -422,7 +422,7 @@ private fun KmCenterStageMonitor(vm: StudioViewModel, modifier: Modifier) {
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(Brush.radialGradient(listOf(Color(0xFF151C2C), Color(0xFF06080D))))
+                .background(Brush.radialGradient(listOf(Color(0xFF15161B), Color(0xFF070709))))
                 .padding(horizontal = 6.dp, vertical = 4.dp)
         ) {
             val isVert = vm.proj.optJSONObject("meta")?.optString("aspect") == "9:16"
@@ -440,7 +440,7 @@ private fun KmCenterStageMonitor(vm: StudioViewModel, modifier: Modifier) {
                         }
                     )
                     .clip(RoundedCornerShape(8.dp))
-                    .border(1.dp, Color(0xFF28354E), RoundedCornerShape(8.dp))
+                    .border(1.dp, KmColors.Border, RoundedCornerShape(8.dp))
             )
 
             // Subtle Top Overlay Row (Stage Tool + Fast/HQ + Quick Actor Actions Toggle)
@@ -453,7 +453,7 @@ private fun KmCenterStageMonitor(vm: StudioViewModel, modifier: Modifier) {
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(99.dp))
-                        .background(Color(0xD60C121E))
+                        .background(Color(0xE014151A))
                         .border(1.dp, KmColors.Border, RoundedCornerShape(99.dp))
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 5.dp, vertical = 2.dp),
@@ -483,8 +483,8 @@ private fun KmCenterStageMonitor(vm: StudioViewModel, modifier: Modifier) {
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(99.dp))
-                            .background(Color(0xE80D1422))
-                            .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(99.dp))
+                            .background(Color(0xEB15161B))
+                            .border(1.dp, KmColors.ClipGold.copy(alpha = 0.5f), RoundedCornerShape(99.dp))
                             .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -542,7 +542,7 @@ private fun KmCenterStageMonitor(vm: StudioViewModel, modifier: Modifier) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
-                        .background(if (useNarrCap) Color(0xFF0E3A29) else Color(0xFF1E293B))
+                        .background(if (useNarrCap) Color(0xFF12231B) else KmColors.Panel2)
                         .border(1.dp, if (useNarrCap) KmColors.Ok else KmColors.Border, RoundedCornerShape(4.dp))
                         .clickable { vm.setUseNarratedCaptions(!useNarrCap) }
                         .padding(horizontal = 5.dp, vertical = 2.dp)
@@ -632,7 +632,7 @@ private fun KmVerticalTransportStrip(vm: StudioViewModel) {
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(5.dp))
-                    .background(Color(0xFF131B2B))
+                    .background(KmColors.Panel2)
                     .border(1.dp, KmColors.Border, RoundedCornerShape(5.dp))
                     .clickable { vm.prevShot() }
                     .padding(vertical = 4.dp),
@@ -642,7 +642,7 @@ private fun KmVerticalTransportStrip(vm: StudioViewModel) {
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(5.dp))
-                    .background(Color(0xFF131B2B))
+                    .background(KmColors.Panel2)
                     .border(1.dp, KmColors.Border, RoundedCornerShape(5.dp))
                     .clickable { vm.nextShot() }
                     .padding(vertical = 4.dp),
@@ -656,7 +656,7 @@ private fun KmVerticalTransportStrip(vm: StudioViewModel) {
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(5.dp))
-                        .background(Color(0xFF131B2B))
+                        .background(KmColors.Panel2)
                         .border(1.dp, KmColors.Border, RoundedCornerShape(5.dp))
                         .clickable { vm.stepFrame(-1) }
                         .padding(vertical = 3.dp),
@@ -666,7 +666,7 @@ private fun KmVerticalTransportStrip(vm: StudioViewModel) {
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(5.dp))
-                        .background(Color(0xFF131B2B))
+                        .background(KmColors.Panel2)
                         .border(1.dp, KmColors.Border, RoundedCornerShape(5.dp))
                         .clickable { vm.stepFrame(1) }
                         .padding(vertical = 3.dp),
@@ -758,7 +758,7 @@ private fun KmRightWheelAndInspector(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .background(if (active) Color(0x16F59E0B) else Color.Transparent)
+                        .background(if (active) KmColors.CrimsonBg else Color.Transparent)
                         .clickable {
                             vm.activeTab = tab
                             if (tab == InspectorTab.JSON) vm.syncJsonFromScope(force = true)
@@ -868,7 +868,7 @@ private fun KineMasterWheelHub(
 
                 drawCircle(
                     brush = Brush.radialGradient(
-                        listOf(Color(0xFF1D273B), Color(0xFF0E1422)),
+                        listOf(Color(0xFF252730), Color(0xFF131418)),
                         center = center,
                         radius = rOuter
                     ),
@@ -876,7 +876,7 @@ private fun KineMasterWheelHub(
                     center = center
                 )
                 drawCircle(
-                    color = Color(0xFF334155),
+                    color = Color(0xFF3F424E),
                     radius = rOuter,
                     center = center,
                     style = Stroke(width = 2.5f)
@@ -890,7 +890,7 @@ private fun KineMasterWheelHub(
                     Offset(center.x - diagOffset, center.y + diagOffset) to Offset(center.x - innerOff, center.y + innerOff),
                     Offset(center.x + diagOffset, center.y + diagOffset) to Offset(center.x + innerOff, center.y + innerOff)
                 ).forEach { (a, b) ->
-                    drawLine(Color(0xAA24304A), a, b, strokeWidth = 2f)
+                    drawLine(Color(0xCC2E313B), a, b, strokeWidth = 2f)
                 }
             }
 
@@ -905,7 +905,7 @@ private fun KineMasterWheelHub(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text("🏞", fontSize = 15.sp)
-                Text("Media", color = Color(0xFF7DD3FC), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Text("Media", color = Color(0xFFDBEAFE), fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
 
             // LEFT Quadrant: LAYER / FX
@@ -933,7 +933,7 @@ private fun KineMasterWheelHub(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text("🎭", fontSize = 15.sp)
-                Text("Cast", color = Color(0xFFF472B6), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Text("Cast", color = Color(0xFFE5E7EB), fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
 
             // BOTTOM Quadrant: AUDIO & TTS
@@ -947,7 +947,7 @@ private fun KineMasterWheelHub(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text("🎙", fontSize = 15.sp)
-                Text("Audio", color = Color(0xFF86EFAC), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Text("Audio", color = Color(0xFFD1FAE5), fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
 
             // CENTER Circle: Primary Coral-Red KineMaster Button (+ Add Shot!)
@@ -969,11 +969,11 @@ private fun KineMasterWheelHub(
         // Organized Quick Studio Tiles right below the Wheel
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             KmHubQuickTile("🎬 Anim (136+)", KmColors.Accent2, Modifier.weight(1f)) { vm.activeTab = InspectorTab.ANIM }
-            KmHubQuickTile("🗣 Cast Voices", KmColors.Accent, Modifier.weight(1f)) { vm.activeModal = StudioModal.VOICE_CAST }
+            KmHubQuickTile("🗣 Cast Voices", KmColors.ClipGold, Modifier.weight(1f)) { vm.activeModal = StudioModal.VOICE_CAST }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            KmHubQuickTile("🌄 Rooms (37)", Color(0xFF38BDF8), Modifier.weight(1f)) { vm.activeVisualPicker = "room" }
-            KmHubQuickTile("🎨 Looks (7)", Color(0xFFFBBF24), Modifier.weight(1f)) { vm.activeVisualPicker = "look" }
+            KmHubQuickTile("🌄 Rooms (37)", KmColors.Accent2, Modifier.weight(1f)) { vm.activeVisualPicker = "room" }
+            KmHubQuickTile("🎨 Looks (7)", KmColors.ClipGold, Modifier.weight(1f)) { vm.activeVisualPicker = "look" }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             KmHubQuickTile(
@@ -988,8 +988,8 @@ private fun KineMasterWheelHub(
             KmHubQuickTile("👔 Outfit Grid", Color(0xFFF472B6), Modifier.weight(1f)) { vm.activeVisualPicker = "outfit" }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            KmHubQuickTile("✨ AI Wizard", KmColors.Accent, Modifier.weight(1f)) { vm.activeModal = StudioModal.NEW_WIZARD }
-            KmHubQuickTile("🎧 Voiceover", Color(0xFF34D399), Modifier.weight(1f)) { onPickVoiceover() }
+            KmHubQuickTile("✨ AI Wizard", KmColors.ClipGold, Modifier.weight(1f)) { vm.activeModal = StudioModal.NEW_WIZARD }
+            KmHubQuickTile("🎧 Voiceover", KmColors.TealTrack, Modifier.weight(1f)) { onPickVoiceover() }
         }
     }
 }
@@ -1052,13 +1052,13 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(5.dp))
-                    .background(Color(0xFF1A0F14))
+                    .background(Color(0xFF1A1113))
                     .border(1.dp, KmRed.copy(alpha = 0.65f), RoundedCornerShape(5.dp))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(if (vm.isPlaying) KmRed else KmColors.Accent))
+                Box(Modifier.size(6.dp).clip(CircleShape).background(if (vm.isPlaying) KmRed else KmColors.ClipGold))
                 Text(
                     "${fmtTime(vm.playTime)} / ${fmtTime(total)}",
                     color = Color(0xFFFEE2E2),
@@ -1068,7 +1068,7 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                 )
                 Text(
                     "S${vm.activeShotIdx + 1}/${shotList.size}",
-                    color = KmColors.Accent,
+                    color = KmColors.ClipGold,
                     fontSize = 8.5.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.ExtraBold
@@ -1103,7 +1103,7 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(22.dp)
-                .background(Color(0xFF0A0F1A))
+                .background(Color(0xFF0E0F13))
                 .padding(horizontal = 8.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -1116,7 +1116,7 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                     val totalInt = total.toInt().coerceAtMost(240)
                     for (sec in 0..totalInt) {
                         val rx = (sec / total).coerceIn(0f, 1f) * size.width
-                        drawLine(Color(0x3394A3B8), Offset(rx, 0f), Offset(rx, if (sec % 5 == 0) 6f else 3f), 1f)
+                        drawLine(Color(0x389CA3AF), Offset(rx, 0f), Offset(rx, if (sec % 5 == 0) 6f else 3f), 1f)
                     }
                     for (i in 0 until shots.length()) {
                         val sh = shots.optJSONObject(i) ?: continue
@@ -1135,7 +1135,7 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                                 )
                                 drawLine(Color(0xFF2DD4BF), Offset(bx, midY - 7f), Offset(bx, midY + 7f), 2.5f)
                             } else {
-                                drawLine(Color(0xAA94A3B8), Offset(bx, midY - 4f), Offset(bx, midY + 4f), 1.6f)
+                                drawLine(Color(0xAA9CA3AF), Offset(bx, midY - 4f), Offset(bx, midY + 4f), 1.6f)
                             }
                         }
                         val cast = sh.optJSONArray("cast")
@@ -1156,7 +1156,7 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                                         dPath.reset()
                                         dPath.moveTo(gx, cy - r); dPath.lineTo(gx + r, cy)
                                         dPath.lineTo(gx, cy + r); dPath.lineTo(gx - r, cy); dPath.close()
-                                        drawPath(dPath, color = KmColors.Accent.copy(alpha = if (isCur) 0.98f else 0.55f))
+                                        drawPath(dPath, color = KmColors.ClipGold.copy(alpha = if (isCur) 0.98f else 0.55f))
                                     }
                                 }
                             }
@@ -1173,7 +1173,7 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                                 dPath.reset()
                                 dPath.moveTo(gx, cy - r); dPath.lineTo(gx + r, cy)
                                 dPath.lineTo(gx, cy + r); dPath.lineTo(gx - r, cy); dPath.close()
-                                drawPath(dPath, color = Color(0xFF2DD4BF).copy(alpha = if (isCur) 0.98f else 0.55f))
+                                drawPath(dPath, color = KmColors.TealTrack.copy(alpha = if (isCur) 0.98f else 0.55f))
                             }
                         }
                         acc += dur
@@ -1191,8 +1191,8 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                 modifier = Modifier.fillMaxWidth().height(20.dp),
                 colors = SliderDefaults.colors(
                     thumbColor = KmRed,
-                    activeTrackColor = KmRed.copy(alpha = 0.7f),
-                    inactiveTrackColor = Color(0xFF26334D)
+                    activeTrackColor = KmRed.copy(alpha = 0.72f),
+                    inactiveTrackColor = Color(0xFF2B2D36)
                 )
             )
         }
@@ -1214,7 +1214,7 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(64.dp)
-                    .background(Color(0xFF070A10))
+                    .background(Color(0xFF0A0B0E))
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1254,7 +1254,7 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                                 .background(KmColors.Panel2)
                                 .border(
                                     width = if (isReordering || active) 2.dp else 1.dp,
-                                    color = if (isReordering) KmColors.Accent2 else if (active) KmColors.Accent else KmColors.Border,
+                                    color = if (isReordering) KmColors.Accent2 else if (active) KmColors.ClipGold else KmColors.Border,
                                     shape = RoundedCornerShape(6.dp)
                                 )
                                 .clickable { vm.jumpToShot(idx) }
@@ -1292,8 +1292,8 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                                     contentScale = ContentScale.Crop
                                 )
                             } else {
-                                Box(Modifier.fillMaxSize().background(Color(0xFF0A0E17)), contentAlignment = Alignment.Center) {
-                                    Text("Shot ${idx + 1}", color = Color(0xFF475569), fontSize = 9.sp)
+                                Box(Modifier.fillMaxSize().background(Color(0xFF14151A)), contentAlignment = Alignment.Center) {
+                                    Text("Shot ${idx + 1}", color = KmColors.Muted, fontSize = 9.sp)
                                 }
                             }
                             // Top & bottom subtle gradient scrim for crisp labels
@@ -1302,7 +1302,7 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                                     .fillMaxSize()
                                     .background(
                                         Brush.verticalGradient(
-                                            listOf(Color(0xAA05070C), Color.Transparent, Color(0xCC05070C))
+                                            listOf(Color(0xB007070A), Color.Transparent, Color(0xD007070A))
                                         )
                                     )
                             )
@@ -1313,14 +1313,14 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                                         .align(Alignment.CenterStart)
                                         .width(5.dp)
                                         .fillMaxHeight()
-                                        .background(KmColors.Accent)
+                                        .background(KmColors.ClipGold)
                                 )
                                 Box(
                                     Modifier
                                         .align(Alignment.CenterEnd)
                                         .width(5.dp)
                                         .fillMaxHeight()
-                                        .background(KmColors.Accent)
+                                        .background(KmColors.ClipGold)
                                 )
                             }
                             Row(
@@ -1340,7 +1340,7 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                                 )
                                 Text(
                                     String.format(Locale.US, "%.1fs", dur),
-                                    color = Color(0xFFBAE6FD),
+                                    color = Color(0xFFE5E7EB),
                                     fontSize = 8.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold
@@ -1348,7 +1348,7 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                             }
                             Text(
                                 "${humanizeId(sh.optString("scene"))} · ${humanizeId(camType)}",
-                                color = Color(0xFFE2E8F0),
+                                color = KmColors.Text,
                                 fontSize = 8.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,

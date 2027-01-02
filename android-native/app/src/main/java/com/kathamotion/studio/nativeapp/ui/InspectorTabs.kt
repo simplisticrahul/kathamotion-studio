@@ -208,9 +208,9 @@ fun KmSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>
             },
             valueRange = range,
             modifier = Modifier.weight(1f).height(24.dp),
-            colors = SliderDefaults.colors(thumbColor = KmColors.Accent2, activeTrackColor = KmColors.Accent2, inactiveTrackColor = KmColors.Border)
+            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = KmColors.Accent, inactiveTrackColor = KmColors.Border)
         )
-        Text(valueText, color = Color(0xFF94A3B8), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(42.dp))
+        Text(valueText, color = KmColors.Muted, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(42.dp))
     }
 }
 
@@ -224,17 +224,17 @@ fun KmButton(text: String, onClick: () -> Unit, active: Boolean = false, primary
         else -> KmColors.Panel2
     }
     val fg = when {
-        primary -> KmColors.Bg
+        primary -> KmColors.OnAccent
         danger -> Color(0xFFFCA5A5)
-        teal -> Color(0xFF7DD3FC)
-        active -> Color(0xFFFCD34D)
+        teal -> Color(0xFFDBEAFE)
+        active -> Color(0xFFFDE68A)
         else -> KmColors.Text
     }
     val bd = when {
         primary -> Color.Transparent
         danger -> Color(0x66EF4444)
         teal -> KmColors.TealBorder
-        active -> KmColors.Accent
+        active -> KmColors.ClipGold
         else -> KmColors.Border
     }
     Surface(
@@ -1303,7 +1303,7 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
             val useNarratedCap = subMeta.optBoolean("useNarratedText", true)
 
             Surface(
-                color = if (useNarratedCap) Color(0xFF0B291E) else KmColors.InputBg,
+                color = if (useNarratedCap) Color(0xFF12231B) else KmColors.InputBg,
                 shape = RoundedCornerShape(7.dp),
                 border = BorderStroke(1.dp, if (useNarratedCap) KmColors.Ok else KmColors.Border)
             ) {
@@ -1366,7 +1366,7 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(7.dp))
-                    .background(Color(0xFF090D16))
+                    .background(KmColors.InputBg)
                     .border(1.dp, KmColors.Border, RoundedCornerShape(7.dp))
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center
@@ -1374,7 +1374,7 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "Caption Preview",
-                        color = Color(0xFFF8FAFC),
+                        color = KmColors.Text,
                         fontSize = 13.sp,
                         fontFamily = androidx.compose.ui.text.font.FontFamily(previewTf),
                         fontWeight = if (subMeta.optBoolean("bold", !isCustomActive)) FontWeight.Bold else FontWeight.Normal
@@ -1388,7 +1388,7 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
                     )
                 }
             }
-            Text("Supports .ttf / .otf / .ttc · Bundled in .kmproj backups & MP4/GIF exports", color = Color(0xFF64748B), fontSize = 8.5.sp)
+            Text("Supports .ttf / .otf / .ttc · Bundled in .kmproj backups & MP4/GIF exports", color = KmColors.Muted, fontSize = 8.5.sp)
 
             KmSlider("Sub Size", subMeta.optDouble("size", 1.0).toFloat(), 0.7f..1.5f, String.format(Locale.US, "%.2fx", subMeta.optDouble("size", 1.0))) {
                 vm.mutateProject { _ -> subMeta.put("size", it.toDouble()) }
@@ -1622,7 +1622,7 @@ fun JsonInspectorTab(vm: StudioViewModel, onPickJsonFile: () -> Unit) {
             }
             if (vm.isLargeJsonLoaded) {
                 Surface(
-                    color = Color(0xFF0E2A22),
+                    color = Color(0xFF12231B),
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, KmColors.Ok)
                 ) {
@@ -1664,7 +1664,7 @@ fun JsonInspectorTab(vm: StudioViewModel, onPickJsonFile: () -> Unit) {
                         }
                         Text(
                             "Full JSON stays in background memory so Android doesn't freeze or crash — tap Apply, Auto-Fix & Apply, + Merge, or Save.",
-                            color = Color(0xFF94A3B8),
+                            color = KmColors.Muted,
                             fontSize = 8.5.sp
                         )
                     }
@@ -1747,7 +1747,7 @@ fun ExportInspectorTab(vm: StudioViewModel, onPickWatermark: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Burn-In Subtitles / Karaoke", color = KmColors.Text, fontSize = 10.5.sp)
-                Switch(checked = vm.exportBurnCaptions, onCheckedChange = { vm.exportBurnCaptions = it }, colors = SwitchDefaults.colors(checkedTrackColor = KmColors.Accent))
+                Switch(checked = vm.exportBurnCaptions, onCheckedChange = { vm.exportBurnCaptions = it }, colors = SwitchDefaults.colors(checkedTrackColor = KmColors.ClipGold))
             }
             if (vm.isExporting) {
                 LinearProgressIndicator(
@@ -1762,7 +1762,7 @@ fun ExportInspectorTab(vm: StudioViewModel, onPickWatermark: () -> Unit) {
                     Button(
                         onClick = { vm.startNativeMp4Export() },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = KmColors.Accent, contentColor = KmColors.Bg),
+                        colors = ButtonDefaults.buttonColors(containerColor = KmColors.Accent, contentColor = KmColors.OnAccent),
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text("Render Native MP4", fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -1774,7 +1774,7 @@ fun ExportInspectorTab(vm: StudioViewModel, onPickWatermark: () -> Unit) {
                 KmButton("Render 16:9 + 9:16 (Reels + YouTube)", { vm.exportDualAspectMp4() }, teal = true, modifier = Modifier.fillMaxWidth())
             }
             Text(vm.exportStatus, color = KmColors.Muted, fontSize = 10.5.sp)
-            Text("Saves directly to Downloads/KathaMotion/ with exact monotonic frame timestamps, auto-ducked AAC audio & real TTS lip-sync.", color = Color(0xFF64748B), fontSize = 9.5.sp)
+            Text("Saves directly to Downloads/KathaMotion/ with exact monotonic frame timestamps, auto-ducked AAC audio & real TTS lip-sync.", color = KmColors.Muted, fontSize = 9.5.sp)
         }
 
         InspectorCard("Channel Logo / Watermark") {
@@ -1808,7 +1808,7 @@ fun ExportInspectorTab(vm: StudioViewModel, onPickWatermark: () -> Unit) {
                 KmButton("Animated GIF", { vm.exportGifNow() }, active = true, modifier = Modifier.weight(1f))
                 KmButton("PNG Seq ZIP", { vm.exportPngSeqNow() }, modifier = Modifier.weight(1f))
             }
-            Text("Use Green Screen + GIF / PNG Seq to composite characters into CapCut, Alight Motion, or Premiere.", color = Color(0xFF64748B), fontSize = 9.sp)
+            Text("Use Green Screen + GIF / PNG Seq to composite characters into CapCut, Alight Motion, or Premiere.", color = KmColors.Muted, fontSize = 9.sp)
         }
 
         InspectorCard("Captions, Thumbnails & Tools") {

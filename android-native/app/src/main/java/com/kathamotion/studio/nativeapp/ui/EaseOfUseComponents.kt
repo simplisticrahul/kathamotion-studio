@@ -138,7 +138,7 @@ fun CanvasFloatingQuickBar(vm: StudioViewModel, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(99.dp),
-        color = Color(0xE60B1220),
+        color = Color(0xEB15161B),
         border = BorderStroke(1.dp, if (mode == "prop") KmColors.Accent2 else KmColors.Border),
         shadowElevation = 6.dp
     ) {
@@ -357,8 +357,8 @@ fun VisualPickerModal(vm: StudioViewModel) {
                     Column(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (isSel) Color(0x28F59E0B) else KmColors.InputBg)
-                            .border(if (isSel) 1.5.dp else 1.dp, if (isSel) KmColors.Accent else KmColors.Border, RoundedCornerShape(8.dp))
+                            .background(if (isSel) KmColors.AmberBg else KmColors.InputBg)
+                            .border(if (isSel) 1.5.dp else 1.dp, if (isSel) KmColors.ClipGold else KmColors.Border, RoundedCornerShape(8.dp))
                             .clickable {
                                 when (kind) {
                                     "hair" -> if (actorKey.isNotBlank()) vm.setActorHairStyle(actorKey, itemId)
@@ -400,7 +400,7 @@ fun VisualPickerModal(vm: StudioViewModel) {
                                     .fillMaxWidth()
                                     .aspectRatio(if (kind == "room") 16f / 9f else 1f)
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFF0A0F1A)),
+                                    .background(Color(0xFF0E0F13)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (bmp != null) {
@@ -531,7 +531,7 @@ fun NewVideoWizardModal(vm: StudioViewModel) {
                                 }
                                 if (vm.isLargeJsonLoaded && rawJson.isBlank()) {
                                     Surface(
-                                        color = Color(0xFF0E2A22),
+                                        color = Color(0xFF12231B),
                                         shape = RoundedCornerShape(7.dp),
                                         border = BorderStroke(1.dp, KmColors.Ok)
                                     ) {
@@ -676,15 +676,15 @@ fun TransitionPickerModal(vm: StudioViewModel) {
                             .clip(RoundedCornerShape(8.dp))
                             .background(
                                 when {
-                                    isSel && spec.id == "cut" -> Color(0x28F59E0B)
-                                    isSel -> Color(0x282DD4BF)
+                                    isSel && spec.id == "cut" -> KmColors.AmberBg
+                                    isSel -> KmColors.TealBg
                                     else -> KmColors.InputBg
                                 }
                             )
                             .border(
                                 width = if (isSel) 1.5.dp else 1.dp,
                                 color = when {
-                                    isSel && spec.id == "cut" -> KmColors.Accent
+                                    isSel && spec.id == "cut" -> KmColors.ClipGold
                                     isSel -> KmColors.Accent2
                                     else -> KmColors.Border
                                 },

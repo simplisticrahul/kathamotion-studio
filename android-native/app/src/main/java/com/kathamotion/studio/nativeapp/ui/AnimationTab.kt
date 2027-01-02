@@ -269,7 +269,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                 Row(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF1E293B))
+                                        .background(KmColors.Panel2)
                                         .border(1.dp, KmColors.Border, RoundedCornerShape(6.dp))
                                         .padding(horizontal = 5.dp, vertical = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -277,7 +277,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                 ) {
                                     Text(
                                         "${cmb.name} (${cmb.count}·${fmtSecBadge(cmb.totalSec.toDouble())})",
-                                        color = Color(0xFFE2E8F0),
+                                        color = KmColors.Text,
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.clickable { vm.applySavedCombo(cmb) }
@@ -318,7 +318,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                             .fillMaxWidth()
                             .height(26.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF0A0F1A))
+                            .background(KmColors.InputBg)
                             .border(1.dp, KmColors.Border, RoundedCornerShape(6.dp))
                     ) {
                         Row(Modifier.fillMaxSize()) {
@@ -345,7 +345,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                 ) {
                                     Text(
                                         "${i + 1} $icon",
-                                        color = Color(0xFFF8FAFC),
+                                        color = KmColors.Text,
                                         fontSize = 8.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1
@@ -415,8 +415,8 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                     .clip(RoundedCornerShape(7.dp))
                                     .background(
                                         when {
-                                            isDraggingThis -> Color(0xFF283548)
-                                            isLoopingStep -> Color(0xFF172554)
+                                            isDraggingThis -> Color(0xFF2D303A)
+                                            isLoopingStep -> Color(0xFF1E2634)
                                             isActiveNow -> KmColors.AmberBg
                                             else -> KmColors.InputBg
                                         }
@@ -424,9 +424,9 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                     .border(
                                         width = if (isDraggingThis || isActiveNow || isLoopingStep) 1.5.dp else 1.dp,
                                         color = when {
-                                            isDraggingThis -> KmColors.Accent
-                                            isLoopingStep -> Color(0xFF38BDF8)
-                                            isActiveNow -> KmColors.Accent.copy(alpha = 0.85f)
+                                            isDraggingThis -> KmColors.ClipGold
+                                            isLoopingStep -> KmColors.Accent2
+                                            isActiveNow -> KmColors.ClipGold.copy(alpha = 0.85f)
                                             else -> KmColors.Border
                                         },
                                         shape = RoundedCornerShape(7.dp)
@@ -442,7 +442,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(4.dp))
-                                            .background(Color(0xFF1E293B))
+                                            .background(KmColors.Panel2)
                                             .pointerInput(beatCount, i) {
                                                 detectVerticalDragGestures(
                                                     onDragStart = {
@@ -738,7 +738,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                                 if (isNew) {
                                                     Text(
                                                         "NEW",
-                                                        color = Color(0xFF0B1120),
+                                                        color = KmColors.Bg,
                                                         fontSize = 7.sp,
                                                         fontWeight = FontWeight.ExtraBold,
                                                         modifier = Modifier

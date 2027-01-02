@@ -164,7 +164,7 @@ fun StudioScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(20.dp)
-                                                .background(Color(0xFF0A0F1A))
+                                                .background(KmColors.PanelDark)
                                                 .border(0.5.dp, KmColors.Border)
                                                 .pointerInput(containerHeightPx) {
                                                     detectVerticalDragGestures(
@@ -233,8 +233,8 @@ fun StudioScreen(
         ) {
             Surface(
                 shape = RoundedCornerShape(99.dp),
-                color = Color(0xFF1E293B),
-                border = BorderStroke(1.dp, if (vm.toastShowUndo) KmColors.Accent else KmColors.Accent2),
+                color = KmColors.Panel2,
+                border = BorderStroke(1.dp, if (vm.toastShowUndo) KmColors.ClipGold else KmColors.Accent2),
                 shadowElevation = 8.dp
             ) {
                 Row(
@@ -244,7 +244,7 @@ fun StudioScreen(
                 ) {
                     Text(
                         vm.toastMsg.orEmpty(),
-                        color = Color(0xFFF8FAFC),
+                        color = KmColors.Text,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 2
@@ -252,7 +252,7 @@ fun StudioScreen(
                     if (vm.toastShowUndo && vm.historyCount > 0) {
                         Text(
                             "UNDO",
-                            color = KmColors.Bg,
+                            color = KmColors.OnAccent,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier
@@ -280,7 +280,7 @@ private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp)
-            .background(KmColors.Panel)
+            .background(KmColors.PanelDark)
             .border(width = 0.5.dp, color = KmColors.Border)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -300,8 +300,8 @@ private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier
                     .clip(RoundedCornerShape(99.dp))
-                    .background(Color(0xFF0F172A))
-                    .border(1.dp, if (vm.isSaving) Color(0x88F59E0B) else Color(0x5522C55E), RoundedCornerShape(99.dp))
+                    .background(KmColors.InputBg)
+                    .border(1.dp, if (vm.isSaving) Color(0x88F5A623) else Color(0x5522C55E), RoundedCornerShape(99.dp))
                     .clickable { vm.activeModal = StudioModal.PROJECTS }
                     .padding(horizontal = 5.dp, vertical = 2.dp)
             ) {
@@ -309,7 +309,7 @@ private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
                     Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(if (vm.isSaving) KmColors.Accent else Color(0xFF22C55E))
+                        .background(if (vm.isSaving) KmColors.ClipGold else Color(0xFF22C55E))
                 )
                 Text(
                     if (vm.isSaving) "Saving" else "Saved",
@@ -335,14 +335,14 @@ private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
                             if (vm.activeTab == InspectorTab.JSON) vm.activeTab = InspectorTab.SCENE
                         }
                         .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) { Text("Easy", color = if (sAct) KmColors.Bg else KmColors.Muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold) }
+                ) { Text("Easy", color = if (sAct) KmColors.OnAccent else KmColors.Muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold) }
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(99.dp))
                         .background(if (!sAct) KmColors.Accent else Color.Transparent)
                         .clickable { vm.isSimpleMode = false }
                         .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) { Text("Pro", color = if (!sAct) KmColors.Bg else KmColors.Muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold) }
+                ) { Text("Pro", color = if (!sAct) KmColors.OnAccent else KmColors.Muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold) }
             }
         }
 
@@ -399,7 +399,7 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0D121D))
+                .background(KmColors.PanelDark)
                 .padding(horizontal = 8.dp, vertical = 4.dp)
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -409,7 +409,7 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                 Modifier
                     .clip(RoundedCornerShape(99.dp))
                     .background(KmColors.Panel)
-                    .border(1.dp, KmColors.TealBorder, RoundedCornerShape(99.dp))
+                    .border(1.dp, KmColors.Border, RoundedCornerShape(99.dp))
                     .padding(horizontal = 4.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -423,7 +423,7 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                 KmButton("Gizmos", { vm.showGizmos = !vm.showGizmos }, active = vm.showGizmos)
                 KmButton(if (vm.fastPreview) "⚡ Fast" else "HQ", { vm.fastPreview = !vm.fastPreview }, teal = vm.fastPreview)
                 if (!vm.isSimpleMode) {
-                    Text(vm.perfBadgeText, color = Color(0xFF94A3B8), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(horizontal = 6.dp))
+                    Text(vm.perfBadgeText, color = KmColors.Muted, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(horizontal = 6.dp))
                 }
             }
             if (inst != null) {
@@ -432,7 +432,7 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                     Modifier
                         .clip(RoundedCornerShape(99.dp))
                         .background(KmColors.Panel)
-                        .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(99.dp))
+                        .border(1.dp, KmColors.ClipGold.copy(alpha = 0.45f), RoundedCornerShape(99.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -466,7 +466,7 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(Brush.radialGradient(listOf(Color(0xFF141A28), Color(0xFF070A0F))))
+                .background(Brush.radialGradient(listOf(Color(0xFF15161B), Color(0xFF070709))))
                 .padding(6.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -596,16 +596,16 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                         valueRange = 0f..total.coerceAtLeast(0.5f),
                         modifier = Modifier.fillMaxWidth().height(28.dp),
                         colors = SliderDefaults.colors(
-                            thumbColor = KmColors.Accent,
+                            thumbColor = Color.White,
                             activeTrackColor = KmColors.Accent,
-                            inactiveTrackColor = Color(0xFF334155)
+                            inactiveTrackColor = Color(0xFF2B2D36)
                         )
                     )
                 }
                 Surface(color = KmColors.Panel2, shape = RoundedCornerShape(5.dp), border = BorderStroke(1.dp, KmColors.Border)) {
                     Text(
                         "${fmtTime(total)} · S${vm.activeShotIdx + 1}/$shotCount",
-                        color = Color(0xFFCBD5E1), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace,
+                        color = KmColors.Text, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace,
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                     )
                 }
@@ -666,7 +666,7 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(if (useNarrCap) Color(0xFF0E3A29) else Color(0xFF1E293B))
+                            .background(if (useNarrCap) Color(0xFF12231B) else KmColors.Panel2)
                             .border(1.dp, if (useNarrCap) KmColors.Ok else KmColors.Border, RoundedCornerShape(4.dp))
                             .clickable { vm.setUseNarratedCaptions(!useNarrCap) }
                             .padding(horizontal = 5.dp, vertical = 2.dp)
@@ -690,7 +690,7 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                                 if (capVal.isEmpty()) {
                                     Text(
                                         if (useNarrCap) "Tap to type narrated TTS caption…" else "Tap to type custom caption…",
-                                        color = Color(0xFF475569),
+                                        color = Color(0xFF6B7280),
                                         fontSize = 10.sp
                                     )
                                 }
@@ -931,7 +931,7 @@ internal fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
                     .clip(RoundedCornerShape(99.dp))
-                    .background(Color(0xCC0B111C))
+                    .background(Color(0xEB15161B))
                     .border(1.dp, KmColors.TealBorder, RoundedCornerShape(99.dp))
                     .clickable { vm.resetStageInspect() }
                     .padding(horizontal = 8.dp, vertical = 3.dp),
@@ -940,7 +940,7 @@ internal fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
             ) {
                 Text(
                     "🔍 ${String.format(Locale.US, "%.1fx", vm.stageViewScale)} · Reset",
-                    color = Color(0xFF99F6E4),
+                    color = Color(0xFFDBEAFE),
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -988,7 +988,7 @@ private fun InspectorPane(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .background(if (active) Color(0x10F59E0B) else Color.Transparent)
+                        .background(if (active) KmColors.CrimsonBg else Color.Transparent)
                         .clickable {
                             vm.activeTab = tab
                             if (tab == InspectorTab.JSON) vm.syncJsonFromScope(force = true)
@@ -1103,8 +1103,8 @@ private fun TimelineBar(vm: StudioViewModel) {
                             .width(150.dp)
                             .height(82.dp)
                             .clip(RoundedCornerShape(7.dp))
-                            .background(if (isReordering) Color(0xFF283548) else if (active) Color(0xFF1E283C) else KmColors.Panel2)
-                            .border(if (isReordering) 2.5.dp else 2.dp, if (isReordering) KmColors.Accent2 else if (active) KmColors.Accent else KmColors.Border, RoundedCornerShape(7.dp))
+                            .background(if (isReordering) Color(0xFF2B2D36) else if (active) Color(0xFF231F18) else KmColors.Panel2)
+                            .border(if (isReordering) 2.5.dp else 2.dp, if (isReordering) KmColors.Accent2 else if (active) KmColors.ClipGold else KmColors.Border, RoundedCornerShape(7.dp))
                             .clickable { vm.jumpToShot(idx) }
                             .pointerInput(sid, idx, shotList.size) {
                                 val stepPx = 110f * density
@@ -1147,9 +1147,9 @@ private fun TimelineBar(vm: StudioViewModel) {
                             )
                         } else {
                             Box(
-                                Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF05070C)),
+                                Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(4.dp)).background(KmColors.InputBg),
                                 contentAlignment = Alignment.Center
-                            ) { Text("No preview", color = Color(0xFF475569), fontSize = 8.5.sp) }
+                            ) { Text("No preview", color = KmColors.Muted, fontSize = 8.5.sp) }
                         }
                         Text("${humanizeId(sh.optString("scene"))} • ${humanizeId(camType)}", color = KmColors.Text, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -1187,7 +1187,7 @@ internal fun TransitionBridgePill(
                 Modifier
                     .fillMaxWidth()
                     .height(2.dp)
-                    .background(if (isFx) KmColors.Accent2.copy(alpha = 0.72f) else Color(0xFF334155))
+                    .background(if (isFx) KmColors.Accent2.copy(alpha = 0.72f) else KmColors.Border)
             )
         }
         Column(
@@ -1195,10 +1195,10 @@ internal fun TransitionBridgePill(
                 .fillMaxWidth()
                 .padding(horizontal = if (isIntro) 0.dp else 4.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(if (isFx) Color(0xFF102A3A) else Color(0xFF151E2E))
+                .background(if (isFx) Color(0xFF1A222E) else KmColors.Panel2)
                 .border(
                     width = if (isFx) 1.5.dp else 1.dp,
-                    color = if (isFx) KmColors.Accent2 else Color(0xFF2B3852),
+                    color = if (isFx) KmColors.Accent2 else KmColors.Border,
                     shape = RoundedCornerShape(8.dp)
                 )
                 .clickable { onClick() }
@@ -1215,7 +1215,7 @@ internal fun TransitionBridgePill(
             )
             Text(
                 if (isIntro && !isFx) "Intro" else spec.shortLabel,
-                color = if (isFx) KmColors.Accent2 else Color(0xFF94A3B8),
+                color = if (isFx) Color(0xFFDBEAFE) else KmColors.Muted,
                 fontSize = 7.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
@@ -1224,7 +1224,7 @@ internal fun TransitionBridgePill(
             if (isFx) {
                 Text(
                     String.format(Locale.US, "%.1fs", trDur),
-                    color = Color(0xFFBAE6FD),
+                    color = KmColors.Muted,
                     fontSize = 6.5.sp,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1
@@ -1248,7 +1248,7 @@ internal fun MultiTrackDrawer(vm: StudioViewModel, shotList: List<org.json.JSONO
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF070B14))
+            .background(Color(0xFF0C0D10))
             .border(0.5.dp, KmColors.Border)
             .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -1262,7 +1262,7 @@ internal fun MultiTrackDrawer(vm: StudioViewModel, shotList: List<org.json.JSONO
         DopeSheetWaveformAndBeats(vm, total)
 
         // Between-shot transition effects lane (tap any segment to pick/edit transition!)
-        TrackLaneRow(label = "TRANS", labelColor = Color(0xFF38BDF8), headFrac = headFrac) {
+        TrackLaneRow(label = "TRANS", labelColor = KmColors.Accent2, headFrac = headFrac) {
             shotList.forEachIndexed { sIdx, sh ->
                 val dur = sh.optDouble("duration", 3.0).toFloat().coerceAtLeast(0.1f)
                 val trId = sh.optString("transition_in", "cut").ifBlank { "cut" }
@@ -1274,14 +1274,14 @@ internal fun MultiTrackDrawer(vm: StudioViewModel, shotList: List<org.json.JSONO
                         .fillMaxHeight()
                         .padding(horizontal = 0.5.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(if (isFx) Color(0x442DD4BF) else Color(0x1494A3B8))
-                        .border(if (isFx) 0.7.dp else 0.dp, if (isFx) Color(0xAA2DD4BF) else Color.Transparent, RoundedCornerShape(2.dp))
+                        .background(if (isFx) Color(0x382DD4BF) else Color(0x169CA3AF))
+                        .border(if (isFx) 0.7.dp else 0.dp, if (isFx) KmColors.TealTrack.copy(alpha = 0.7f) else Color.Transparent, RoundedCornerShape(2.dp))
                         .clickable { vm.openTransitionPicker(sIdx) },
                     contentAlignment = Alignment.CenterStart
                 ) {
                     Text(
                         if (isFx) " ${spec.icon} ${spec.shortLabel}" else if (sIdx > 0) " ✂" else " ▶|",
-                        color = if (isFx) Color(0xFFA5F3FC) else Color(0xFF64748B),
+                        color = if (isFx) Color(0xFFA5F3FC) else KmColors.Muted,
                         fontSize = 6.5.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -1347,7 +1347,7 @@ internal fun MultiTrackDrawer(vm: StudioViewModel, shotList: List<org.json.JSONO
                                         .border(0.5.dp, Color(0x88A78BFA), RoundedCornerShape(2.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(foundInst.optString("motion").take(6), color = Color(0xFFE2E8F0), fontSize = 6.5.sp, maxLines = 1)
+                                    Text(foundInst.optString("motion").take(6), color = KmColors.Text, fontSize = 6.5.sp, maxLines = 1)
                                 }
                             }
                         }
@@ -1357,7 +1357,7 @@ internal fun MultiTrackDrawer(vm: StudioViewModel, shotList: List<org.json.JSONO
         }
 
         // Dialogue / TTS track
-        TrackLaneRow(label = "TTS", labelColor = Color(0xFFF59E0B), headFrac = headFrac) {
+        TrackLaneRow(label = "TTS", labelColor = KmColors.ClipGold, headFrac = headFrac) {
             shotList.forEachIndexed { sIdx, sh ->
                 val dur = sh.optDouble("duration", 3.0).toFloat().coerceAtLeast(0.1f)
                 val txt = sh.optString("tts_text").ifBlank { sh.optString("caption") }
@@ -1367,7 +1367,7 @@ internal fun MultiTrackDrawer(vm: StudioViewModel, shotList: List<org.json.JSONO
                         .fillMaxHeight()
                         .padding(horizontal = 0.5.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(if (txt.isNotBlank()) Color(0x66F59E0B) else Color(0x18FFFFFF))
+                        .background(if (txt.isNotBlank()) Color(0x58F5A623) else Color(0x14FFFFFF))
                         .clickable { vm.jumpToShot(sIdx) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -1377,7 +1377,7 @@ internal fun MultiTrackDrawer(vm: StudioViewModel, shotList: List<org.json.JSONO
         }
 
         // SFX cues track
-        TrackLaneRow(label = "SFX", labelColor = Color(0xFF2DD4BF), headFrac = headFrac) {
+        TrackLaneRow(label = "SFX", labelColor = KmColors.TealTrack, headFrac = headFrac) {
             shotList.forEachIndexed { sIdx, sh ->
                 val dur = sh.optDouble("duration", 3.0).toFloat().coerceAtLeast(0.1f)
                 val cues = sh.optJSONArray("sfx_cues")
@@ -1395,7 +1395,7 @@ internal fun MultiTrackDrawer(vm: StudioViewModel, shotList: List<org.json.JSONO
                                 val cue = cues.optJSONObject(ci) ?: continue
                                 val at = cue.optDouble("at", 0.0).toFloat()
                                 val x = (at / dur).coerceIn(0.02f, 0.98f) * size.width
-                                drawRect(Color(0xFF2DD4BF), Offset(x - 2f, 1f), androidx.compose.ui.geometry.Size(4f, size.height - 2f))
+                                drawRect(KmColors.TealTrack, Offset(x - 2f, 1f), androidx.compose.ui.geometry.Size(4f, size.height - 2f))
                             }
                         }
                     }
@@ -1414,7 +1414,7 @@ internal fun MultiTrackDrawer(vm: StudioViewModel, shotList: List<org.json.JSONO
                         .fillMaxHeight()
                         .padding(horizontal = 0.5.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(if (bgm != null) Color(0x4434D399) else Color(0x12FFFFFF))
+                        .background(if (bgm != null) Color(0x3D34D399) else Color(0x12FFFFFF))
                         .clickable { vm.jumpToShot(sIdx) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -1450,7 +1450,7 @@ private fun TrackLaneRow(
                 .weight(1f)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(3.dp))
-                .background(Color(0xFF0F172A))
+                .background(KmColors.PanelDark)
         ) {
             Row(Modifier.fillMaxSize(), content = content)
             Row(Modifier.fillMaxSize()) {
