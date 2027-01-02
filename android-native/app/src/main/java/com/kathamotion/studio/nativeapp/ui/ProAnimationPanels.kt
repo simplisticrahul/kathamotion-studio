@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -306,10 +307,16 @@ fun PropsLibrarySection(vm: StudioViewModel, onPickSticker: () -> Unit) {
                             .background(KmColors.InputBg)
                             .border(1.dp, KmColors.Border, RoundedCornerShape(7.dp))
                             .clickable { vm.addPropToShot(preset) }
-                            .padding(vertical = 5.dp, horizontal = 3.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .padding(vertical = 6.dp, horizontal = 3.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Text(preset.icon, fontSize = 15.sp)
+                        Icon(
+                            kmPropIcon(preset.id, preset.category),
+                            contentDescription = preset.name,
+                            tint = KmColors.Text,
+                            modifier = Modifier.size(16.dp)
+                        )
                         Text(preset.name, color = KmColors.Text, fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -327,17 +334,26 @@ fun PropsLibrarySection(vm: StudioViewModel, onPickSticker: () -> Unit) {
                 for (i in 0 until props.length()) {
                     val p = props.optJSONObject(i) ?: continue
                     val sel = i == vm.selectedPropIdx
-                    val ico = PropCatalog.find(p.optString("kind"))?.icon ?: "🖼"
-                    val lbl = p.optString("label").ifBlank { p.optString("kind") }
-                    Box(
+                    val pKind = p.optString("kind")
+                    val cat = PropCatalog.find(pKind)?.category.orEmpty()
+                    val lbl = p.optString("label").ifBlank { pKind }
+                    Row(
                         Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (sel) KmColors.AmberBg else KmColors.Panel2)
                             .border(1.dp, if (sel) KmColors.ClipGold else KmColors.Border, RoundedCornerShape(6.dp))
                             .clickable { vm.selectedPropIdx = i; vm.bumpRev() }
-                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("$ico $lbl", color = if (sel) Color(0xFFFDE68A) else KmColors.Text, fontSize = 9.sp, maxLines = 1)
+                        Icon(
+                            kmPropIcon(pKind, cat),
+                            contentDescription = null,
+                            tint = if (sel) Color(0xFFFDE68A) else KmColors.Text,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(lbl, color = if (sel) Color(0xFFFDE68A) else KmColors.Text, fontSize = 9.sp, maxLines = 1)
                     }
                 }
             }

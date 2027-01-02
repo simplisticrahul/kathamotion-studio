@@ -1,5 +1,8 @@
 package com.kathamotion.studio.nativeapp.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.rounded.Loop
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +21,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,17 +60,6 @@ import com.kathamotion.studio.nativeapp.theme.KmColors
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
-
-private val EXTRA_PREBUILT_ICONS = mapOf(
-    "bow_apologize" to "🙇", "brush_teeth" to "🪥", "carry_suitcase" to "🧳",
-    "chop_veggies" to "🥕", "cook_stir" to "🍳", "fold_laundry" to "👕",
-    "hammer_fix" to "🔨", "hero_stance" to "🦸", "iron_clothes" to "👔",
-    "jog" to "🏃", "march_stride" to "🥾", "paint_brush" to "🖌",
-    "play_guitar" to "🎸", "reach_high" to "⬆", "search_look" to "🔍",
-    "sit_tense_nervous" to "😰", "step_back" to "↩", "sweep_floor" to "🧹",
-    "take_photo" to "📷", "take_selfie" to "🤳", "thumbs_up" to "👍",
-    "wash_dishes" to "🍽", "water_plants" to "🪴", "wipe_table" to "🧽"
-)
 
 private fun categoryColor(cat: String): Color = when (cat) {
     "Walking & Locomotion" -> Color(0xFFF59E0B)
@@ -126,8 +129,8 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
     val poseKeys: List<String> = remember(vm.librariesData) {
         vm.librariesData.optJSONObject("POSE_PRESETS")?.keys()?.asSequence()?.toList().orEmpty()
     }
-    val studioIconById: Map<String, Pair<String, String>> = remember(studioItems) {
-        studioItems.associate { it.optString("id") to (it.optString("icon", "🎬") to it.optString("category", "")) }
+    val studioCatById: Map<String, String> = remember(studioItems) {
+        studioItems.associate { it.optString("id") to it.optString("category", "") }
     }
     val studioById: Map<String, JSONObject> = remember(studioItems) {
         studioItems.associateBy { it.optString("id") }
@@ -162,15 +165,9 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
     }
 
     fun labelForPrefixedKey(key: String): String = when {
-        key.startsWith("sa:") -> {
-            val it = studioById[key.removePrefix("sa:")]
-            "${it?.optString("icon", "🎬") ?: "🎬"} ${it?.optString("name", key.removePrefix("sa:")) ?: key}"
-        }
-        key.startsWith("pb:") -> {
-            val k = key.removePrefix("pb:")
-            "${EXTRA_PREBUILT_ICONS[k] ?: "🎬"} ${prettyAnimLabel(k)}"
-        }
-        key.startsWith("pp:") -> "🧍 ${prettyAnimLabel(key.removePrefix("pp:"))}"
+        key.startsWith("sa:") -> studioById[key.removePrefix("sa:")]?.optString("name", key.removePrefix("sa:")) ?: key
+        key.startsWith("pb:") -> prettyAnimLabel(key.removePrefix("pb:"))
+        key.startsWith("pp:") -> prettyAnimLabel(key.removePrefix("pp:"))
         else -> key
     }
 
@@ -200,12 +197,13 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                         val c = cast.optJSONObject(i) ?: continue
                         val sel = i == vm.activeInstIdx
                         val qCnt = c.optJSONArray("beats")?.length() ?: 0
-                        val lockTag = if (c.optBoolean("locked", false)) " 🔒" else ""
-                        val hideTag = if (c.optBoolean("hidden", false)) " ◌" else ""
+                        val lockTag = if (c.optBoolean("locked", false)) " (Locked)" else ""
+                        val hideTag = if (c.optBoolean("hidden", false)) " (Hidden)" else ""
                         KmButton(
                             text = "${c.optString("actor")}$lockTag$hideTag${if (qCnt > 0) " ($qCnt)" else ""}",
                             onClick = { vm.activeInstIdx = i; expandedIdx = -1 },
-                            active = sel
+                            active = sel,
+                            icon = if (c.optBoolean("locked", false)) Icons.Rounded.Lock else null
                         )
                     }
                 }
@@ -225,7 +223,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                 title = "Sequence Queue · $actorName ($beatCount)",
                 trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        KmButton("▶ Play", { vm.previewAnimQueueFromStart() }, primary = true)
+                        KmButton("Play", { vm.previewAnimQueueFromStart() }, primary = true, icon = Icons.Rounded.PlayArrow)
                         if (beatCount > 0) {
                             KmButton("Fit", { vm.fitShotDurationToQueue() }, teal = true)
                         }
@@ -240,7 +238,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                 ) {
                     KmButton("Copy Q", { vm.copyAnimQueue() })
                     KmButton("Paste Q", { vm.pasteAnimQueue() }, teal = vm.copiedQueueJson != null)
-                    KmButton("⇄ Rev", { vm.reverseAnimQueue() })
+                    KmButton("Rev", { vm.reverseAnimQueue() })
                     KmButton("+ Current", { vm.addBeatNow() })
                     if (beatCount > 0) {
                         KmButton("Clear", { vm.clearAnimQueue(); expandedIdx = -1 }, danger = true)
@@ -250,10 +248,10 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                 if (beatCount > 0) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                         KmTextField("", comboName, { comboName = it }, modifier = Modifier.weight(1f))
-                        KmButton("★ Save Combo", {
+                        KmButton("Save Combo", {
                             vm.saveCurrentQueueAsCombo(comboName)
                             comboName = ""
-                        }, active = true)
+                        }, active = true, icon = Icons.Rounded.Star)
                     }
                 }
 
@@ -325,9 +323,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                             for (i in 0 until beatCount) {
                                 val b = beats.optJSONObject(i) ?: continue
                                 val mot = b.optString("motion")
-                                val pair = studioIconById[mot]
-                                val icon = b.optString("icon").ifBlank { pair?.first ?: EXTRA_PREBUILT_ICONS[mot] ?: "🎬" }
-                                val cat = b.optString("category").ifBlank { pair?.second ?: if (b.optString("label").startsWith("Pose:")) "Pose" else "Extra Prebuilt" }
+                                val cat = b.optString("category").ifBlank { studioCatById[mot] ?: if (b.optString("label").startsWith("Pose:")) "Pose" else "Extra Prebuilt" }
                                 val col = categoryColor(cat)
                                 val hold = b.optDouble("hold", 1.6).toFloat().coerceAtLeast(0.3f)
                                 val wFrac = (hold / stripTotal).coerceAtLeast(0.04f)
@@ -343,13 +339,24 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                         .clickable { vm.seekToAnimBeat(i) },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        "${i + 1} $icon",
-                                        color = KmColors.Text,
-                                        fontSize = 8.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            "${i + 1}",
+                                            color = KmColors.Text,
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                        Icon(
+                                            imageVector = if (cat == "Extra Prebuilt") kmExtraAnimIcon(mot) else kmAnimCategoryIcon(cat),
+                                            contentDescription = null,
+                                            tint = KmColors.Text,
+                                            modifier = Modifier.size(9.dp)
+                                        )
+                                    }
                                 }
                             }
                             if (shotDur > queueTotal + 0.05f) {
@@ -382,9 +389,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                         for (i in 0 until beatCount) {
                             val b = beats.optJSONObject(i) ?: continue
                             val mot = b.optString("motion").ifBlank { inst.optString("motion", "idle") }
-                            val pair = studioIconById[mot]
-                            val icon = b.optString("icon").ifBlank { pair?.first ?: EXTRA_PREBUILT_ICONS[mot] ?: "🎬" }
-                            val cat = b.optString("category").ifBlank { pair?.second ?: if (b.optString("label").startsWith("Pose:")) "Pose" else "Extra Prebuilt" }
+                            val cat = b.optString("category").ifBlank { studioCatById[mot] ?: if (b.optString("label").startsWith("Pose:")) "Pose" else "Extra Prebuilt" }
                             val rawLabel = b.optString("label").ifBlank { prettyAnimLabel(mot) }
                             val catCol = categoryColor(cat)
                             val at = b.optDouble("at", 0.0).toFloat()
@@ -482,8 +487,14 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                             .padding(horizontal = 6.dp, vertical = 6.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text("⋮⋮", color = KmColors.Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Icon(Icons.Rounded.DragIndicator, contentDescription = "Reorder", tint = KmColors.Muted, modifier = Modifier.size(14.dp))
                                     }
+                                    Icon(
+                                        imageVector = if (cat == "Extra Prebuilt") kmExtraAnimIcon(mot) else kmAnimCategoryIcon(cat),
+                                        contentDescription = null,
+                                        tint = categoryColor(cat),
+                                        modifier = Modifier.size(14.dp)
+                                    )
 
                                     Column(
                                         modifier = Modifier
@@ -491,7 +502,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                             .clickable { expandedIdx = if (isExpanded) -1 else i }
                                     ) {
                                         Text(
-                                            "${i + 1}. $icon $rawLabel",
+                                            "${i + 1}. $rawLabel",
                                             color = KmColors.Text,
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Bold,
@@ -509,13 +520,53 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                         }
                                     }
 
-                                    KmButton("↻", { vm.toggleLoopBeat(i) }, teal = isLoopingStep)
-                                    KmButton("▲", { vm.moveAnimBeat(i, i - 1); haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) })
-                                    KmButton("▼", { vm.moveAnimBeat(i, i + 1); haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) })
-                                    KmButton("×", {
-                                        vm.removeAnimBeat(i)
-                                        if (expandedIdx == i) expandedIdx = -1
-                                    }, danger = true)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(if (isLoopingStep) Color(0xFF0F3538) else KmColors.Panel)
+                                            .border(1.dp, if (isLoopingStep) Color(0xFF14B8A6) else KmColors.Border, RoundedCornerShape(5.dp))
+                                            .clickable { vm.toggleLoopBeat(i) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.Loop, contentDescription = "Loop beat", tint = if (isLoopingStep) Color(0xFF5EEAD4) else KmColors.Text, modifier = Modifier.size(13.dp))
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(KmColors.Panel)
+                                            .border(1.dp, KmColors.Border, RoundedCornerShape(5.dp))
+                                            .clickable { vm.moveAnimBeat(i, i - 1); haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move up", tint = KmColors.Text, modifier = Modifier.size(14.dp))
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(KmColors.Panel)
+                                            .border(1.dp, KmColors.Border, RoundedCornerShape(5.dp))
+                                            .clickable { vm.moveAnimBeat(i, i + 1); haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move down", tint = KmColors.Text, modifier = Modifier.size(14.dp))
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(Color(0xFF2B1215))
+                                            .border(1.dp, Color(0xFF7F1D1D), RoundedCornerShape(5.dp))
+                                            .clickable {
+                                                vm.removeAnimBeat(i)
+                                                if (expandedIdx == i) expandedIdx = -1
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Remove beat", tint = Color(0xFFFCA5A5), modifier = Modifier.size(13.dp))
+                                    }
                                 }
 
                                 if (isExpanded) {
@@ -581,7 +632,10 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
             // Favorites & Recent 1-tap strip
             if (vm.favoriteAnims.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("★ Favorites", color = Color(0xFFFDE68A), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Icon(Icons.Rounded.Star, contentDescription = null, tint = Color(0xFFFDE68A), modifier = Modifier.size(11.dp))
+                        Text("Favorites", color = Color(0xFFFDE68A), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -648,7 +702,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                 RenderKeyGrid(
                     keys = filteredPoses,
                     category = "Pose",
-                    iconFor = { "🧍" },
+                    iconFor = { kmAnimCategoryIcon("Pose") },
                     durBadgeFor = { fmtSecBadge(vm.animDefaultHoldSec.toDouble()) },
                     queueMode = vm.animQueueMode,
                     favPrefix = "pp:",
@@ -669,7 +723,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                 RenderKeyGrid(
                     keys = filteredExtra,
                     category = "Extra Prebuilt",
-                    iconFor = { EXTRA_PREBUILT_ICONS[it] ?: "🎬" },
+                    iconFor = { kmExtraAnimIcon(it) },
                     durBadgeFor = { fmtSecBadge(vm.animDefaultHoldSec.toDouble()) },
                     queueMode = vm.animQueueMode,
                     favPrefix = "pb:",
@@ -726,12 +780,20 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                Text(item.optString("icon", "🎬"), fontSize = 13.sp)
-                                                Text(
-                                                    if (isFav) "★" else "☆",
-                                                    color = if (isFav) Color(0xFFFDE047) else Color(0xFF64748B),
-                                                    fontSize = 12.sp,
-                                                    modifier = Modifier.clickable { vm.toggleFavoriteAnim(favKey) }.padding(horizontal = 2.dp)
+                                                Icon(
+                                                    imageVector = kmAnimCategoryIcon(cat),
+                                                    contentDescription = null,
+                                                    tint = col,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Icon(
+                                                    imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                                    contentDescription = "Favorite",
+                                                    tint = if (isFav) Color(0xFFFDE047) else Color(0xFF64748B),
+                                                    modifier = Modifier
+                                                        .size(15.dp)
+                                                        .clickable { vm.toggleFavoriteAnim(favKey) }
+                                                        .padding(1.dp)
                                                 )
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -772,7 +834,18 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
                                             fontWeight = FontWeight.Bold
                                         )
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            KmButton("▶", { vm.applyStudioAnimation(item) }, modifier = Modifier.weight(1f))
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(26.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(KmColors.Panel)
+                                                    .border(1.dp, KmColors.Border, RoundedCornerShape(6.dp))
+                                                    .clickable { vm.applyStudioAnimation(item) },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Apply", tint = KmColors.Text, modifier = Modifier.size(14.dp))
+                                            }
                                             KmButton("+ Q", { vm.enqueueStudioAnimation(item) }, teal = true, modifier = Modifier.weight(1f))
                                         }
                                     }
@@ -791,7 +864,7 @@ fun AnimationInspectorTab(vm: StudioViewModel) {
 private fun RenderKeyGrid(
     keys: List<String>,
     category: String,
-    iconFor: (String) -> String,
+    iconFor: (String) -> androidx.compose.ui.graphics.vector.ImageVector,
     durBadgeFor: (String) -> String,
     queueMode: Boolean,
     favPrefix: String,
@@ -824,12 +897,20 @@ private fun RenderKeyGrid(
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(iconFor(key), fontSize = 13.sp)
-                                Text(
-                                    if (isFav) "★" else "☆",
-                                    color = if (isFav) Color(0xFFFDE047) else Color(0xFF64748B),
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.clickable { onToggleFav(favKey) }.padding(horizontal = 2.dp)
+                                Icon(
+                                    imageVector = iconFor(key),
+                                    contentDescription = null,
+                                    tint = col,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Icon(
+                                    imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                    contentDescription = "Favorite",
+                                    tint = if (isFav) Color(0xFFFDE047) else Color(0xFF64748B),
+                                    modifier = Modifier
+                                        .size(15.dp)
+                                        .clickable { onToggleFav(favKey) }
+                                        .padding(1.dp)
                                 )
                             }
                             Text(durBadgeFor(key), color = Color(0xFFFDE68A), fontSize = 8.5.sp, fontFamily = FontFamily.Monospace)
@@ -844,7 +925,18 @@ private fun RenderKeyGrid(
                         )
                         Text(category, color = col, fontSize = 8.sp, fontWeight = FontWeight.Bold)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            KmButton("▶", { onReplace(key) }, modifier = Modifier.weight(1f))
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(26.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(KmColors.Panel)
+                                    .border(1.dp, KmColors.Border, RoundedCornerShape(6.dp))
+                                    .clickable { onReplace(key) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Apply", tint = KmColors.Text, modifier = Modifier.size(14.dp))
+                            }
                             KmButton("+ Q", { onQueue(key) }, teal = true, modifier = Modifier.weight(1f))
                         }
                     }

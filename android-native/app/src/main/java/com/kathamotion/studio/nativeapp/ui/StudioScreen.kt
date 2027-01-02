@@ -41,8 +41,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.NearMe
+import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -351,8 +367,8 @@ private fun TopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            KmButton("+ New", { vm.activeModal = StudioModal.NEW_WIZARD }, primary = true)
-            KmButton("🔍 Search", { vm.activeModal = StudioModal.QUICK_SEARCH }, teal = true)
+            KmButton("New", { vm.activeModal = StudioModal.NEW_WIZARD }, primary = true)
+            KmButton("Search", { vm.activeModal = StudioModal.QUICK_SEARCH }, teal = true, icon = Icons.Rounded.Search)
             KmButton("Projects", { vm.activeModal = StudioModal.PROJECTS })
             KmButton("Vault", { vm.activeModal = StudioModal.VAULT })
             KmButton("Storyboard", { vm.activeModal = StudioModal.STORYBOARD })
@@ -395,7 +411,7 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
     val total = vm.totalDuration()
 
     Column(modifier = modifier.background(KmColors.Bg)) {
-        // Stage Toolbar + Floating Actor Quick Bar (with Walk, Flip, Talk, Reset Cam!)
+        // Stage Toolbar + Floating Actor Quick Bar (strictly outside the video canvas)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -414,14 +430,14 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                KmButton("Select", { vm.stageTool = "select" }, teal = vm.stageTool == "select")
-                KmButton("Cam", { vm.stageTool = "pan" }, teal = vm.stageTool == "pan")
+                KmButton("Select", { vm.stageTool = "select" }, teal = vm.stageTool == "select", icon = Icons.Rounded.NearMe)
+                KmButton("Pan", { vm.stageTool = "pan" }, teal = vm.stageTool == "pan", icon = Icons.Rounded.OpenWith)
                 KmButton("Reset", { vm.resetCamera() })
                 if (vm.stageViewScale > 1.02f || kotlin.math.abs(vm.stageViewPanX) > 4f || kotlin.math.abs(vm.stageViewPanY) > 4f) {
-                    KmButton("🔍 ${String.format(Locale.US, "%.1fx", vm.stageViewScale)}", { vm.resetStageInspect() }, active = true)
+                    KmButton(String.format(Locale.US, "%.1fx", vm.stageViewScale), { vm.resetStageInspect() }, active = true, icon = Icons.Rounded.ZoomIn)
                 }
                 KmButton("Gizmos", { vm.showGizmos = !vm.showGizmos }, active = vm.showGizmos)
-                KmButton(if (vm.fastPreview) "⚡ Fast" else "HQ", { vm.fastPreview = !vm.fastPreview }, teal = vm.fastPreview)
+                KmButton(if (vm.fastPreview) "Fast" else "HQ", { vm.fastPreview = !vm.fastPreview }, teal = vm.fastPreview, icon = if (vm.fastPreview) Icons.Rounded.Speed else Icons.Rounded.HighQuality)
                 if (!vm.isSimpleMode) {
                     Text(vm.perfBadgeText, color = KmColors.Muted, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(horizontal = 6.dp))
                 }
@@ -446,22 +462,22 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                     KmButton("Run", { vm.applyPrebuiltAction("run") }, teal = inst.optString("motion") == "run")
                     KmButton(if (isAutoWalk) "AutoWalk" else "Static", { vm.mutateProject { _ -> inst.put("autoWalk", !isAutoWalk) } }, active = isAutoWalk)
                     KmButton("Flip", { vm.mutateProject { _ -> inst.put("facing", if (inst.optInt("facing", 1) >= 0) -1 else 1) } })
-                    KmButton(if (inst.optBoolean("talking", false)) "Talk ●" else "Talk", { vm.mutateProject { _ -> inst.put("talking", !inst.optBoolean("talking", false)) } }, active = inst.optBoolean("talking", false))
-                    KmButton("Copy Pose", { vm.copyActorPose() })
+                    KmButton(if (inst.optBoolean("talking", false)) "Talk On" else "Talk", { vm.mutateProject { _ -> inst.put("talking", !inst.optBoolean("talking", false)) } }, active = inst.optBoolean("talking", false))
+                    KmButton("Copy", { vm.copyActorPose() })
                     KmButton("Paste", { vm.pasteActorPose() }, teal = vm.copiedPoseJson != null)
-                    KmButton("Z↓", { vm.shiftActorZ(-1) })
-                    KmButton("Z↑", { vm.shiftActorZ(1) })
+                    KmButton("Z-", { vm.shiftActorZ(-1) })
+                    KmButton("Z+", { vm.shiftActorZ(1) })
                     KmButton("Dup", { vm.duplicateActiveActor() })
                     val isLocked = inst.optBoolean("locked", false)
                     val isHidden = inst.optBoolean("hidden", false)
-                    KmButton(if (isLocked) "🔒" else "🔓", { vm.toggleActorLock(vm.activeInstIdx) }, active = isLocked)
-                    KmButton(if (isHidden) "🙈" else "👁", { vm.toggleActorHidden(vm.activeInstIdx) }, danger = isHidden)
+                    KmButton("", { vm.toggleActorLock(vm.activeInstIdx) }, active = isLocked, icon = if (isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen)
+                    KmButton("", { vm.toggleActorHidden(vm.activeInstIdx) }, danger = isHidden, icon = if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility)
                     KmButton("Anim →", { vm.activeTab = InspectorTab.ANIM }, teal = true)
                 }
             }
         }
 
-        // Stage Preview Canvas
+        // Unobstructed Stage Preview Canvas
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -476,14 +492,13 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                 modifier = Modifier
                     .aspectRatio(if (isVert) 9f / 16f else 16f / 9f)
                     .clip(RoundedCornerShape(9.dp))
-                    .border(1.dp, Color(0xFF26334D), RoundedCornerShape(9.dp))
+                    .border(1.dp, KmColors.Border, RoundedCornerShape(9.dp))
             )
-            CanvasFloatingQuickBar(
-                vm = vm,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 8.dp, start = 10.dp, end = 10.dp)
-            )
+        }
+
+        // Docked Context Strip safely outside the video screen
+        if (!vm.isPlaying && !vm.poseMode && !vm.fxDrawMode) {
+            CanvasFloatingQuickBar(vm)
         }
 
         // Timeline Scrubber + Transport Dock (2 rows so the slider is always full-width and visible!)
@@ -618,8 +633,8 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                KmButton(if (vm.isPlaying) "Pause" else "Play", { vm.togglePlay() }, primary = true)
-                KmButton("▶ Shot", { vm.previewActiveShotWithAudio() }, teal = true)
+                KmButton(if (vm.isPlaying) "Pause" else "Play", { vm.togglePlay() }, primary = true, icon = if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow)
+                KmButton("Shot", { vm.previewActiveShotWithAudio() }, teal = true, icon = Icons.Rounded.PlayArrow)
                 if (!vm.isSimpleMode) {
                     KmButton("-1f", { vm.stepFrame(-1) })
                     KmButton("+1f", { vm.stepFrame(1) })
@@ -925,7 +940,7 @@ internal fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                 vm.perfBadgeText = String.format(Locale.US, "%.1fms · ~%dfps%s", ms, fps, if (vm.proxyPreview) " (P)" else "")
             }
         }
-        if (vm.stageViewScale > 1.02f || kotlin.math.abs(vm.stageViewPanX) > 4f || kotlin.math.abs(vm.stageViewPanY) > 4f) {
+        if (vm.isFullscreen && (vm.stageViewScale > 1.02f || kotlin.math.abs(vm.stageViewPanX) > 4f || kotlin.math.abs(vm.stageViewPanY) > 4f)) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -939,7 +954,7 @@ internal fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    "🔍 ${String.format(Locale.US, "%.1fx", vm.stageViewScale)} · Reset",
+                    "${String.format(Locale.US, "%.1fx", vm.stageViewScale)} · Reset",
                     color = Color(0xFFDBEAFE),
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold
@@ -1048,12 +1063,12 @@ private fun TimelineBar(vm: StudioViewModel) {
                 KmButton("+ Shot", { vm.addShot() }, teal = true)
                 KmButton("+ Cont", { vm.addContinueShot() }, active = true)
                 KmButton("+ React", { vm.addReactionShot() })
-                KmButton("⇄ Rev", { vm.addReverseShot() })
-                KmButton("⇄ FX", { vm.openTransitionPicker(vm.activeShotIdx) }, active = activeTrans != "cut")
+                KmButton("Rev", { vm.addReverseShot() })
+                KmButton("FX", { vm.openTransitionPicker(vm.activeShotIdx) }, active = activeTrans != "cut")
                 KmButton("Split", { vm.splitCurrentShot() })
                 KmButton("Tracks", { vm.showMultiTrack = !vm.showMultiTrack }, teal = vm.showMultiTrack)
-                KmButton("◀", { vm.moveShot(vm.activeShotIdx, vm.activeShotIdx - 1) })
-                KmButton("▶", { vm.moveShot(vm.activeShotIdx, vm.activeShotIdx + 1) })
+                KmButton("<", { vm.moveShot(vm.activeShotIdx, vm.activeShotIdx - 1) })
+                KmButton(">", { vm.moveShot(vm.activeShotIdx, vm.activeShotIdx + 1) })
                 KmButton("Dup", { vm.duplicateCurrentShot() })
                 KmButton("Thumb", { vm.exportThumbnailPng() })
                 KmButton("Del", { vm.deleteCurrentShot() }, danger = true)
@@ -1078,8 +1093,8 @@ private fun TimelineBar(vm: StudioViewModel) {
                 val thumb = vm.shotThumbnails[sid]
                 val camType = sh.optJSONObject("camera")?.optString("shot_type") ?: "wide"
                 val dur = sh.optDouble("duration", 3.0)
-                val micBadge = if (vm.audio.shotMicFiles.containsKey(sid)) " 🎙" else ""
-                val ttsBadge = if (vm.audio.shotTtsFiles.containsKey(sid)) " 🔊" else ""
+                val hasMic = vm.audio.shotMicFiles.containsKey(sid)
+                val hasTts = vm.audio.shotTtsFiles.containsKey(sid)
                 val beats = (sh.optJSONArray("cast")?.let { c ->
                     (0 until c.length()).sumOf { c.optJSONObject(it)?.optJSONArray("beats")?.length() ?: 0 }
                 } ?: 0)
@@ -1134,8 +1149,13 @@ private fun TimelineBar(vm: StudioViewModel) {
                             .padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("SHOT ${idx + 1}$micBadge$ttsBadge${if (beats > 0) " ◆$beats" else ""}${if (sfxCnt > 0) " ♪$sfxCnt" else ""}", color = if (active) Color(0xFFFDE68A) else KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                val badgeCol = if (active) Color(0xFFFDE68A) else KmColors.Muted
+                                Text("SHOT ${idx + 1}${if (beats > 0) " ◆$beats" else ""}${if (sfxCnt > 0) " ♪$sfxCnt" else ""}", color = badgeCol, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                if (hasMic) Icon(Icons.Rounded.Mic, contentDescription = null, tint = badgeCol, modifier = Modifier.size(9.dp))
+                                if (hasTts) Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = badgeCol, modifier = Modifier.size(9.dp))
+                            }
                             Text(String.format(Locale.US, "%.1fs", dur), color = KmColors.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         }
                         if (thumb != null) {
@@ -1206,12 +1226,11 @@ internal fun TransitionBridgePill(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            Text(
-                spec.icon,
-                color = if (isFx) Color(0xFFFDE68A) else KmColors.Muted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
+            Icon(
+                kmTransitionIcon(trId),
+                contentDescription = spec.label,
+                tint = if (isFx) Color(0xFFFDE68A) else KmColors.Muted,
+                modifier = Modifier.size(13.dp)
             )
             Text(
                 if (isIntro && !isFx) "Intro" else spec.shortLabel,
@@ -1279,14 +1298,37 @@ internal fun MultiTrackDrawer(vm: StudioViewModel, shotList: List<org.json.JSONO
                         .clickable { vm.openTransitionPicker(sIdx) },
                     contentAlignment = Alignment.CenterStart
                 ) {
-                    Text(
-                        if (isFx) " ${spec.icon} ${spec.shortLabel}" else if (sIdx > 0) " ✂" else " ▶|",
-                        color = if (isFx) Color(0xFFA5F3FC) else KmColors.Muted,
-                        fontSize = 6.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (isFx) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = kmTransitionIcon(spec.id),
+                                contentDescription = null,
+                                tint = Color(0xFFA5F3FC),
+                                modifier = Modifier.size(8.dp)
+                            )
+                            Text(
+                                spec.shortLabel,
+                                color = Color(0xFFA5F3FC),
+                                fontSize = 6.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Text(
+                            if (sIdx > 0) " CUT" else " IN",
+                            color = KmColors.Muted,
+                            fontSize = 6.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

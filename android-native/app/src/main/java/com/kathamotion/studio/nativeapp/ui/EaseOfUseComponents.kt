@@ -26,6 +26,24 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Checkroom
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.Landscape
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Mood
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -116,13 +134,13 @@ private fun lookSwatchColors(lookId: String): Pair<Color, Color> = when (lookId)
 }
 
 /**
- * Context-sensitive mini bar docked inside the bottom of the stage preview frame.
+ * Context-sensitive action bar docked cleanly outside the video monitor frame.
  * Adapts to whether the user tapped an actor, a prop, or the empty background.
  */
 @Composable
 fun CanvasFloatingQuickBar(vm: StudioViewModel, modifier: Modifier = Modifier) {
     val _rev = vm.revision
-    if (vm.isPlaying || vm.poseMode || vm.fxDrawMode) return
+    if (vm.poseMode || vm.fxDrawMode) return
     val inst = vm.curInst()
     val shot = vm.curShot() ?: return
     val propsArr = shot.optJSONArray("props")
@@ -136,16 +154,15 @@ fun CanvasFloatingQuickBar(vm: StudioViewModel, modifier: Modifier = Modifier) {
     }
 
     Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(99.dp),
-        color = Color(0xEB15161B),
-        border = BorderStroke(1.dp, if (mode == "prop") KmColors.Accent2 else KmColors.Border),
-        shadowElevation = 6.dp
+        modifier = modifier.fillMaxWidth(),
+        color = KmColors.PanelDark,
+        border = BorderStroke(0.5.dp, if (mode == "prop") KmColors.Accent2.copy(alpha = 0.65f) else KmColors.Border)
     ) {
         Row(
             modifier = Modifier
+                .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -154,30 +171,35 @@ fun CanvasFloatingQuickBar(vm: StudioViewModel, modifier: Modifier = Modifier) {
                     val pObj = propsArr?.optJSONObject(vm.selectedPropIdx)
                     val pLabel = humanizeId(pObj?.optString("kind").orEmpty())
                     val zLayer = pObj?.optString("z_layer", "behind").orEmpty().ifBlank { "behind" }
-                    Text(pLabel, color = KmColors.Accent2, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
-                    KmButton(humanizeId(zLayer), { vm.shiftSelectedPropLayer() }, teal = true)
-                    KmButton("Flip", { vm.flipSelectedProp() })
-                    KmButton("−", { vm.scaleSelectedProp(-0.12f) })
-                    KmButton("+", { vm.scaleSelectedProp(0.12f) })
+                    Text("Prop · $pLabel", color = KmColors.Accent2, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 3.dp))
+                    KmButton(humanizeId(zLayer), { vm.shiftSelectedPropLayer() }, teal = true, icon = Icons.Rounded.Layers)
+                    KmButton("Flip", { vm.flipSelectedProp() }, icon = Icons.Rounded.Flip)
+                    KmButton("", { vm.scaleSelectedProp(-0.12f) }, icon = Icons.Rounded.Remove)
+                    KmButton("", { vm.scaleSelectedProp(0.12f) }, icon = Icons.Rounded.Add)
                     KmButton("Done", { vm.selectedPropIdx = -1; vm.canvasSelectionMode = "bg" })
-                    KmButton("Del", { vm.deleteSelectedProp() }, danger = true)
+                    KmButton("Del", { vm.deleteSelectedProp() }, danger = true, icon = Icons.Rounded.Delete)
                 }
                 "bg" -> {
-                    Text("Scene", color = Color(0xFFFDE68A), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
-                    KmButton("Rooms", { vm.activeVisualPicker = "room" }, teal = true)
-                    KmButton("Looks", { vm.activeVisualPicker = "look" })
-                    KmButton("Horror Edit", { vm.autoHorrorEdit() }, danger = true)
-                    KmButton("FX", { vm.activeTab = InspectorTab.SCENE })
+                    Text("Scene", color = Color(0xFFFDE68A), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 3.dp))
+                    KmButton("Rooms", { vm.activeVisualPicker = "room" }, teal = true, icon = Icons.Rounded.Landscape)
+                    KmButton("Looks", { vm.activeVisualPicker = "look" }, icon = Icons.Rounded.Palette)
+                    KmButton("Horror", { vm.autoHorrorEdit() }, danger = true, icon = Icons.Rounded.Bolt)
+                    KmButton("FX & Tools", { vm.activeTab = InspectorTab.SCENE }, icon = Icons.Rounded.Tune)
                 }
                 else -> {
                     if (inst != null) {
-                        Text(inst.optString("actor"), color = Color(0xFFFDE68A), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
-                        KmButton("Hair", { vm.activeVisualPicker = "hair" }, teal = true)
-                        KmButton("Outfit", { vm.activeVisualPicker = "outfit" })
-                        KmButton("Expr", { vm.activeVisualPicker = "expression" })
-                        KmButton(if (inst.optBoolean("talking", false)) "Talk ●" else "Talk", { vm.mutateProject { _ -> inst.put("talking", !inst.optBoolean("talking", false)) } }, active = inst.optBoolean("talking", false))
-                        KmButton("Flip", { vm.mutateProject { _ -> inst.put("facing", if (inst.optInt("facing", 1) >= 0) -1 else 1) } })
-                        KmButton("Del", { vm.deleteActiveActor() }, danger = true)
+                        Text(inst.optString("actor"), color = Color(0xFFFDE68A), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 3.dp))
+                        KmButton("Hair", { vm.activeVisualPicker = "hair" }, teal = true, icon = Icons.Rounded.Face)
+                        KmButton("Outfit", { vm.activeVisualPicker = "outfit" }, icon = Icons.Rounded.Checkroom)
+                        KmButton("Expr", { vm.activeVisualPicker = "expression" }, icon = Icons.Rounded.Mood)
+                        KmButton(
+                            if (inst.optBoolean("talking", false)) "Talk On" else "Talk",
+                            { vm.mutateProject { _ -> inst.put("talking", !inst.optBoolean("talking", false)) } },
+                            active = inst.optBoolean("talking", false),
+                            icon = Icons.Rounded.RecordVoiceOver
+                        )
+                        KmButton("Flip", { vm.mutateProject { _ -> inst.put("facing", if (inst.optInt("facing", 1) >= 0) -1 else 1) } }, icon = Icons.Rounded.Flip)
+                        KmButton("Del", { vm.deleteActiveActor() }, danger = true, icon = Icons.Rounded.Delete)
                     }
                 }
             }
@@ -652,13 +674,21 @@ fun TransitionPickerModal(vm: StudioViewModel) {
                 Column(Modifier.weight(1f)) {
                     Text(title, color = KmColors.Text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                     val curSpec = ProjectEngine.findTransitionSpec(curTrans)
-                    Text(
-                        if (curTrans == "cut") "Current: ✂ Hard Cut (no blend)"
-                        else "Current: ${curSpec.icon} ${curSpec.label} · ${String.format(Locale.US, "%.2fs", curDur)}",
-                        color = if (curTrans == "cut") KmColors.Muted else KmColors.Accent2,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(
+                            imageVector = kmTransitionIcon(curTrans),
+                            contentDescription = null,
+                            tint = if (curTrans == "cut") KmColors.Muted else KmColors.Accent2,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            if (curTrans == "cut") "Current: Hard Cut (no blend)"
+                            else "Current: ${curSpec.label} · ${String.format(Locale.US, "%.2fs", curDur)}",
+                            color = if (curTrans == "cut") KmColors.Muted else KmColors.Accent2,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
                 KmButton("Done", { vm.editingTransitionShotIdx = -1 }, primary = true)
             }
@@ -695,7 +725,12 @@ fun TransitionPickerModal(vm: StudioViewModel) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Text(spec.icon, fontSize = 17.sp, color = if (isSel) Color(0xFFFDE68A) else KmColors.Text)
+                        Icon(
+                            kmTransitionIcon(spec.id),
+                            contentDescription = spec.label,
+                            tint = if (isSel) Color(0xFFFDE68A) else KmColors.Text,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Text(
                             spec.label,
                             color = if (isSel) Color(0xFFFDE68A) else KmColors.Text,
@@ -746,8 +781,8 @@ fun TransitionPickerModal(vm: StudioViewModel) {
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                KmButton("▶ Preview", { vm.previewTransitionIntoShot(shotIdx) }, teal = true, modifier = Modifier.weight(1f))
-                KmButton("🔊 + Seam SFX", { vm.applyTransitionSfxPreset(shotIdx, curTrans) }, active = true, modifier = Modifier.weight(1f))
+                KmButton("Preview", { vm.previewTransitionIntoShot(shotIdx) }, teal = true, modifier = Modifier.weight(1f), icon = Icons.Rounded.PlayArrow)
+                KmButton("+ Seam SFX", { vm.applyTransitionSfxPreset(shotIdx, curTrans) }, active = true, modifier = Modifier.weight(1f), icon = Icons.Rounded.VolumeUp)
                 KmButton("All Cuts", { vm.applyTransitionToAllShots(curTrans, curDur) }, modifier = Modifier.weight(0.9f))
             }
         }
@@ -836,7 +871,7 @@ fun CastVoicesModal(vm: StudioViewModel) {
                                     Text("ID: $aid · FX: $curFx", color = KmColors.Muted, fontSize = 9.sp)
                                 }
                                 KmButton(
-                                    "🔊 Test FX",
+                                    "Test FX",
                                     {
                                         val isHindi = vm.ttsVoices.firstOrNull { it.name == curVoice }?.localeTag?.startsWith("hi", true) == true ||
                                             vm.selectedTtsLocale.startsWith("hi", true)
@@ -849,7 +884,8 @@ fun CastVoicesModal(vm: StudioViewModel) {
                                             voiceFx = curFx
                                         )
                                     },
-                                    teal = true
+                                    teal = true,
+                                    icon = Icons.Rounded.VolumeUp
                                 )
                             }
 

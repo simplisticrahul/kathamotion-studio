@@ -39,8 +39,77 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Animation
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.BackHand
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.Chair
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Checkroom
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Landscape
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.NearMe
+import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Redo
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Undo
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.ViewCarousel
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WebAsset
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -62,6 +131,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -236,21 +306,21 @@ private fun KmLandscapeTopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) 
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            KmButton("+ New", { vm.activeModal = StudioModal.NEW_WIZARD }, primary = true)
-            KmButton("🔍 Search", { vm.activeModal = StudioModal.QUICK_SEARCH }, teal = true)
-            KmButton("Projects", { vm.activeModal = StudioModal.PROJECTS })
-            KmButton("Storyboard", { vm.activeModal = StudioModal.STORYBOARD })
-            KmButton("Script→Shots", { vm.activeModal = StudioModal.SCRIPT_GEN }, teal = true)
-            KmButton("⚡ Horror", { vm.autoHorrorEdit() }, danger = true)
-            KmButton("🎙 Voices", { vm.activeModal = StudioModal.VOICE_CAST }, active = true)
-            KmButton("Vault", { vm.activeModal = StudioModal.VAULT })
-            KmButton("Voiceover", onPickVoiceover)
+            KmButton("New", { vm.activeModal = StudioModal.NEW_WIZARD }, primary = true, icon = Icons.Rounded.Add)
+            KmButton("Search", { vm.activeModal = StudioModal.QUICK_SEARCH }, teal = true, icon = Icons.Rounded.Search)
+            KmButton("Projects", { vm.activeModal = StudioModal.PROJECTS }, icon = Icons.Rounded.Folder)
+            KmButton("Storyboard", { vm.activeModal = StudioModal.STORYBOARD }, icon = Icons.Rounded.ViewCarousel)
+            KmButton("Script", { vm.activeModal = StudioModal.SCRIPT_GEN }, teal = true, icon = Icons.Rounded.AutoFixHigh)
+            KmButton("Horror", { vm.autoHorrorEdit() }, danger = true, icon = Icons.Rounded.Bolt)
+            KmButton("Voices", { vm.activeModal = StudioModal.VOICE_CAST }, active = true, icon = Icons.Rounded.RecordVoiceOver)
+            KmButton("Vault", { vm.activeModal = StudioModal.VAULT }, icon = Icons.Rounded.Inventory2)
+            KmButton("Voiceover", onPickVoiceover, icon = Icons.Rounded.AudioFile)
             KmButton(aspect, { vm.toggleAspect() })
         }
 
         // Iconic KineMaster Top-Right Export Button
         val isOnExport = !vm.showKmHub && vm.activeTab == InspectorTab.EXPORT
-        Box(
+        Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(7.dp))
                 .background(
@@ -260,10 +330,18 @@ private fun KmLandscapeTopBar(vm: StudioViewModel, onPickVoiceover: () -> Unit) 
                     )
                 )
                 .clickable { vm.activeTab = InspectorTab.EXPORT }
-                .padding(horizontal = 10.dp, vertical = 5.dp)
+                .padding(horizontal = 9.dp, vertical = 4.5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Icon(
+                imageVector = Icons.Rounded.Upload,
+                contentDescription = "Export",
+                tint = Color.White,
+                modifier = Modifier.size(13.dp)
+            )
             Text(
-                if (vm.isExporting) "${vm.exportPct}%" else "Export 📤",
+                if (vm.isExporting) "${vm.exportPct}%" else "Export",
                 color = Color.White,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -291,13 +369,13 @@ private fun KmLeftToolRail(vm: StudioViewModel) {
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         KmRailButton(
-            icon = "↩",
+            icon = Icons.Rounded.Undo,
             label = if (vm.historyCount > 0) "Undo ${vm.historyCount}" else "Undo",
             enabled = vm.historyCount > 0,
             onClick = { if (!vm.undo()) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
         )
         KmRailButton(
-            icon = "↪",
+            icon = Icons.Rounded.Redo,
             label = if (vm.redoCount > 0) "Redo ${vm.redoCount}" else "Redo",
             enabled = vm.redoCount > 0,
             onClick = { if (!vm.redo()) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
@@ -305,13 +383,13 @@ private fun KmLeftToolRail(vm: StudioViewModel) {
         Box(Modifier.width(26.dp).height(0.8.dp).background(KmColors.Border))
 
         KmRailButton(
-            icon = "✂",
+            icon = Icons.Rounded.ContentCut,
             label = "Split",
             teal = true,
             onClick = { vm.splitCurrentShot() }
         )
         KmRailButton(
-            icon = "🎞",
+            icon = Icons.Rounded.ViewAgenda,
             label = "Tracks",
             active = vm.showMultiTrack,
             onClick = {
@@ -321,7 +399,7 @@ private fun KmLeftToolRail(vm: StudioViewModel) {
         )
         Box {
             KmRailButton(
-                icon = "👁",
+                icon = Icons.Rounded.Visibility,
                 label = "View",
                 active = vm.poseMode || vm.fxDrawMode || vm.showOnionSkin || vm.showSafeZones,
                 onClick = { overlaysMenu = true }
@@ -332,14 +410,14 @@ private fun KmLeftToolRail(vm: StudioViewModel) {
                 DropdownMenuItem(text = { Text("${if (vm.showSafeZones) "✓ " else ""}Safe Zones (9:16)", color = KmColors.Text, fontSize = 11.sp) }, onClick = { vm.showSafeZones = !vm.showSafeZones; overlaysMenu = false })
                 DropdownMenuItem(text = { Text("${if (vm.showOnionSkin) "✓ " else ""}Onion Skin Ghost", color = KmColors.Text, fontSize = 11.sp) }, onClick = { vm.showOnionSkin = !vm.showOnionSkin; overlaysMenu = false })
                 DropdownMenuItem(text = { Text("${if (vm.showGuides) "✓ " else ""}Grid Guides", color = KmColors.Text, fontSize = 11.sp) }, onClick = { vm.showGuides = !vm.showGuides; overlaysMenu = false })
-                DropdownMenuItem(text = { Text("${if (vm.poseMode) "✓ " else ""}Pose Mode (🦴 IK Pins)", color = KmColors.Accent2, fontSize = 11.sp) }, onClick = { vm.poseMode = !vm.poseMode; if (vm.poseMode) vm.fxDrawMode = false; overlaysMenu = false })
-                DropdownMenuItem(text = { Text("${if (vm.fxDrawMode) "✓ " else ""}FX Draw Mode (🎨)", color = KmColors.Accent, fontSize = 11.sp) }, onClick = { vm.fxDrawMode = !vm.fxDrawMode; if (vm.fxDrawMode) vm.poseMode = false; overlaysMenu = false })
+                DropdownMenuItem(text = { Text("${if (vm.poseMode) "✓ " else ""}Pose Mode (IK Pins)", color = KmColors.Accent2, fontSize = 11.sp) }, onClick = { vm.poseMode = !vm.poseMode; if (vm.poseMode) vm.fxDrawMode = false; overlaysMenu = false })
+                DropdownMenuItem(text = { Text("${if (vm.fxDrawMode) "✓ " else ""}FX Draw Mode", color = KmColors.ClipGold, fontSize = 11.sp) }, onClick = { vm.fxDrawMode = !vm.fxDrawMode; if (vm.fxDrawMode) vm.poseMode = false; overlaysMenu = false })
                 DropdownMenuItem(text = { Text("${if (vm.proxyPreview) "✓ " else ""}Proxy Fast Canvas", color = KmColors.Muted, fontSize = 11.sp) }, onClick = { vm.proxyPreview = !vm.proxyPreview; overlaysMenu = false })
             }
         }
         Box {
             KmRailButton(
-                icon = "⚙",
+                icon = Icons.Rounded.Tune,
                 label = "More",
                 onClick = { moreMenu = true }
             )
@@ -354,7 +432,7 @@ private fun KmLeftToolRail(vm: StudioViewModel) {
             }
         }
         KmRailButton(
-            icon = "⛶",
+            icon = Icons.Rounded.Fullscreen,
             label = "Full",
             onClick = { vm.isFullscreen = true }
         )
@@ -363,7 +441,7 @@ private fun KmLeftToolRail(vm: StudioViewModel) {
 
 @Composable
 private fun KmRailButton(
-    icon: String,
+    icon: ImageVector,
     label: String,
     active: Boolean = false,
     teal: Boolean = false,
@@ -377,8 +455,14 @@ private fun KmRailButton(
     }
     val bd = when {
         teal -> KmColors.TealBorder
-        active -> KmColors.Accent
+        active -> KmColors.ClipGold
         else -> KmColors.Border
+    }
+    val iconTint = when {
+        !enabled -> Color(0xFF525866)
+        active -> Color(0xFFFDE68A)
+        teal -> Color(0xFFDBEAFE)
+        else -> KmColors.Text
     }
     Column(
         modifier = Modifier
@@ -387,20 +471,19 @@ private fun KmRailButton(
             .background(bg)
             .border(1.dp, bd, RoundedCornerShape(7.dp))
             .clickable(enabled = enabled) { onClick() }
-            .padding(vertical = 3.5.dp, horizontal = 2.dp),
+            .padding(vertical = 4.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(1.dp)
+        verticalArrangement = Arrangement.spacedBy(1.5.dp)
     ) {
-        Text(
-            icon,
-            color = if (!enabled) Color(0xFF475569) else if (active) KmColors.Accent else if (teal) KmColors.Accent2 else KmColors.Text,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = iconTint,
+            modifier = Modifier.size(15.dp)
         )
         Text(
             label,
-            color = if (!enabled) Color(0xFF475569) else if (active) Color(0xFFFDE68A) else KmColors.Muted,
+            color = if (!enabled) Color(0xFF525866) else if (active) Color(0xFFFDE68A) else KmColors.Muted,
             fontSize = 7.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -417,7 +500,81 @@ private fun KmCenterStageMonitor(vm: StudioViewModel, modifier: Modifier) {
     var actorQuickOpen by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.background(KmColors.Bg)) {
-        // Stage Monitor Area
+        // 1) Docked Stage Viewport Toolbar strictly ABOVE the video screen (Select / Pan / Reset / Fast-HQ)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(KmColors.PanelDark)
+                .border(0.5.dp, KmColors.Border)
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                KmButton("Select", { vm.stageTool = "select" }, teal = vm.stageTool == "select", icon = Icons.Rounded.NearMe)
+                KmButton("Pan", { vm.stageTool = "pan" }, teal = vm.stageTool == "pan", icon = Icons.Rounded.OpenWith)
+                KmButton("Reset", { vm.resetCamera() }, icon = Icons.Rounded.CenterFocusStrong)
+                if (vm.stageViewScale > 1.02f || kotlin.math.abs(vm.stageViewPanX) > 4f || kotlin.math.abs(vm.stageViewPanY) > 4f) {
+                    KmButton(String.format(Locale.US, "%.1fx Reset", vm.stageViewScale), { vm.resetStageInspect() }, active = true, icon = Icons.Rounded.ZoomIn)
+                }
+                KmButton(
+                    if (vm.fastPreview) "Fast" else "HQ",
+                    { vm.fastPreview = !vm.fastPreview },
+                    teal = vm.fastPreview,
+                    icon = if (vm.fastPreview) Icons.Rounded.Speed else Icons.Rounded.HighQuality
+                )
+            }
+            if (inst != null) {
+                KmButton(
+                    "Walk & Rig",
+                    { actorQuickOpen = !actorQuickOpen },
+                    active = actorQuickOpen,
+                    icon = if (actorQuickOpen) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown
+                )
+            }
+        }
+
+        // Optional Docked Actor Precision Controls Bar (outside video screen)
+        if (actorQuickOpen && inst != null) {
+            val isAutoWalk = inst.optBoolean("autoWalk", true)
+            val isLocked = inst.optBoolean("locked", false)
+            val isHidden = inst.optBoolean("hidden", false)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(KmColors.Panel)
+                    .border(0.5.dp, KmColors.Border)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                KmButton("", { vm.walkInDirection("left") }, teal = inst.optDouble("x1", inst.optDouble("x", 0.5)) < inst.optDouble("x", 0.5) - 0.02, icon = Icons.Rounded.ArrowBack)
+                KmButton("", { vm.walkInDirection("right") }, teal = inst.optDouble("x1", inst.optDouble("x", 0.5)) > inst.optDouble("x", 0.5) + 0.02, icon = Icons.Rounded.ArrowForward)
+                KmButton("", { vm.walkInDirection("toward") }, teal = inst.optString("walk_mode") == "toward", icon = Icons.Rounded.ArrowDownward)
+                KmButton("", { vm.walkInDirection("away") }, teal = inst.optString("walk_mode") == "away", icon = Icons.Rounded.ArrowUpward)
+                KmButton("Walk", { vm.applyPrebuiltAction("walk") }, teal = inst.optString("motion") == "walk")
+                KmButton("Run", { vm.applyPrebuiltAction("run") }, teal = inst.optString("motion") == "run")
+                KmButton(if (isAutoWalk) "AutoWalk" else "Static", { vm.mutateProject { _ -> inst.put("autoWalk", !isAutoWalk) } }, active = isAutoWalk)
+                KmButton("Flip", { vm.mutateProject { _ -> inst.put("facing", if (inst.optInt("facing", 1) >= 0) -1 else 1) } }, icon = Icons.Rounded.Flip)
+                KmButton("Copy", { vm.copyActorPose() }, icon = Icons.Rounded.ContentCopy)
+                KmButton("Paste", { vm.pasteActorPose() }, teal = vm.copiedPoseJson != null, icon = Icons.Rounded.ContentPaste)
+                KmButton("Z-", { vm.shiftActorZ(-1) })
+                KmButton("Z+", { vm.shiftActorZ(1) })
+                KmButton("Dup", { vm.duplicateActiveActor() })
+                KmButton("", { vm.toggleActorLock(vm.activeInstIdx) }, active = isLocked, icon = if (isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen)
+                KmButton("", { vm.toggleActorHidden(vm.activeInstIdx) }, danger = isHidden, icon = if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility)
+                KmButton("Anim", { vm.activeTab = InspectorTab.ANIM }, teal = true, icon = Icons.Rounded.Animation)
+            }
+        }
+
+        // 2) Clean Unobstructed Stage Monitor Area (zero floating buttons over video)
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
@@ -442,97 +599,23 @@ private fun KmCenterStageMonitor(vm: StudioViewModel, modifier: Modifier) {
                     .clip(RoundedCornerShape(8.dp))
                     .border(1.dp, KmColors.Border, RoundedCornerShape(8.dp))
             )
-
-            // Subtle Top Overlay Row (Stage Tool + Fast/HQ + Quick Actor Actions Toggle)
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(4.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(Color(0xE014151A))
-                        .border(1.dp, KmColors.Border, RoundedCornerShape(99.dp))
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    KmButton("Select", { vm.stageTool = "select" }, teal = vm.stageTool == "select")
-                    KmButton("Cam", { vm.stageTool = "pan" }, teal = vm.stageTool == "pan")
-                    KmButton("Reset", { vm.resetCamera() })
-                    if (vm.stageViewScale > 1.02f || kotlin.math.abs(vm.stageViewPanX) > 4f || kotlin.math.abs(vm.stageViewPanY) > 4f) {
-                        KmButton("🔍 ${String.format(Locale.US, "%.1fx", vm.stageViewScale)}", { vm.resetStageInspect() }, active = true)
-                    }
-                    KmButton(if (vm.fastPreview) "⚡Fast" else "HQ", { vm.fastPreview = !vm.fastPreview }, teal = vm.fastPreview)
-                    if (inst != null) {
-                        KmButton(
-                            if (actorQuickOpen) "${inst.optString("actor")} ▾" else "${inst.optString("actor")} ▸",
-                            { actorQuickOpen = !actorQuickOpen },
-                            active = actorQuickOpen
-                        )
-                    }
-                }
-
-                if (actorQuickOpen && inst != null) {
-                    val isAutoWalk = inst.optBoolean("autoWalk", true)
-                    val isLocked = inst.optBoolean("locked", false)
-                    val isHidden = inst.optBoolean("hidden", false)
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(Color(0xEB15161B))
-                            .border(1.dp, KmColors.ClipGold.copy(alpha = 0.5f), RoundedCornerShape(99.dp))
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        KmButton("←", { vm.walkInDirection("left") }, teal = inst.optDouble("x1", inst.optDouble("x", 0.5)) < inst.optDouble("x", 0.5) - 0.02)
-                        KmButton("→", { vm.walkInDirection("right") }, teal = inst.optDouble("x1", inst.optDouble("x", 0.5)) > inst.optDouble("x", 0.5) + 0.02)
-                        KmButton("↓", { vm.walkInDirection("toward") }, teal = inst.optString("walk_mode") == "toward")
-                        KmButton("↑", { vm.walkInDirection("away") }, teal = inst.optString("walk_mode") == "away")
-                        KmButton("Walk", { vm.applyPrebuiltAction("walk") }, teal = inst.optString("motion") == "walk")
-                        KmButton("Run", { vm.applyPrebuiltAction("run") }, teal = inst.optString("motion") == "run")
-                        KmButton(if (isAutoWalk) "AutoWalk" else "Static", { vm.mutateProject { _ -> inst.put("autoWalk", !isAutoWalk) } }, active = isAutoWalk)
-                        KmButton("Flip", { vm.mutateProject { _ -> inst.put("facing", if (inst.optInt("facing", 1) >= 0) -1 else 1) } })
-                        KmButton(if (inst.optBoolean("talking", false)) "Talk●" else "Talk", { vm.mutateProject { _ -> inst.put("talking", !inst.optBoolean("talking", false)) } }, active = inst.optBoolean("talking", false))
-                        KmButton("Copy", { vm.copyActorPose() })
-                        KmButton("Paste", { vm.pasteActorPose() }, teal = vm.copiedPoseJson != null)
-                        KmButton("Z↓", { vm.shiftActorZ(-1) })
-                        KmButton("Z↑", { vm.shiftActorZ(1) })
-                        KmButton("Dup", { vm.duplicateActiveActor() })
-                        KmButton(if (isLocked) "🔒" else "🔓", { vm.toggleActorLock(vm.activeInstIdx) }, active = isLocked)
-                        KmButton(if (isHidden) "🙈" else "👁", { vm.toggleActorHidden(vm.activeInstIdx) }, danger = isHidden)
-                        KmButton("Anim→", { vm.activeTab = InspectorTab.ANIM }, teal = true)
-                    }
-                }
-            }
-
-            // Active Toolbars or Context Floating Quick Bar at Bottom of Monitor
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 3.dp, start = 6.dp, end = 6.dp)
-            ) {
-                when {
-                    vm.poseMode -> PoseModeBar(vm)
-                    vm.fxDrawMode -> FxDrawToolbar(vm)
-                    else -> CanvasFloatingQuickBar(vm)
-                }
-            }
         }
 
-        // Slim Inline Caption + Shot Timing Strip right beneath the Monitor
+        // 3) Docked Context Bar BELOW Video (Pose / FX Draw / Actor / Prop / Scene Quick Controls)
+        when {
+            vm.poseMode -> PoseModeBar(vm)
+            vm.fxDrawMode -> FxDrawToolbar(vm)
+            else -> CanvasFloatingQuickBar(vm)
+        }
+
+        // 4) Slim Inline Caption + Shot Timing Strip right beneath context bar
         if (shot != null) {
             val useNarrCap = vm.isUsingNarratedCaptions()
             val capVal = ProjectEngine.resolveCaptionText(vm.proj, shot)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(28.dp)
+                    .height(27.dp)
                     .background(KmColors.Panel)
                     .border(0.5.dp, KmColors.Border)
                     .padding(horizontal = 6.dp),
@@ -571,7 +654,7 @@ private fun KmCenterStageMonitor(vm: StudioViewModel, modifier: Modifier) {
                             if (capVal.isEmpty()) {
                                 Text(
                                     if (useNarrCap) "Type spoken caption…" else "Type subtitle…",
-                                    color = Color(0xFF475569),
+                                    color = KmColors.Muted,
                                     fontSize = 9.5.sp
                                 )
                             }
@@ -616,16 +699,16 @@ private fun KmVerticalTransportStrip(vm: StudioViewModel) {
                 .clickable { vm.togglePlay() },
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                if (vm.isPlaying) "⏸" else "▶",
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.ExtraBold
+            Icon(
+                imageVector = if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = if (vm.isPlaying) "Pause" else "Play",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
             )
         }
 
-        KmRailButton("▶S", "Shot", teal = true) { vm.previewActiveShotWithAudio() }
-        KmRailButton("🔁", "Loop", active = vm.loopShot) { vm.toggleLoopShot() }
+        KmRailButton(Icons.Rounded.PlayCircleOutline, "Shot", teal = true) { vm.previewActiveShotWithAudio() }
+        KmRailButton(Icons.Rounded.Repeat, "Loop", active = vm.loopShot) { vm.toggleLoopShot() }
 
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
             Box(
@@ -637,7 +720,7 @@ private fun KmVerticalTransportStrip(vm: StudioViewModel) {
                     .clickable { vm.prevShot() }
                     .padding(vertical = 4.dp),
                 contentAlignment = Alignment.Center
-            ) { Text("⏮", color = KmColors.Text, fontSize = 9.5.sp) }
+            ) { Icon(Icons.Rounded.SkipPrevious, contentDescription = "Prev Shot", tint = KmColors.Text, modifier = Modifier.size(13.dp)) }
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -647,7 +730,7 @@ private fun KmVerticalTransportStrip(vm: StudioViewModel) {
                     .clickable { vm.nextShot() }
                     .padding(vertical = 4.dp),
                 contentAlignment = Alignment.Center
-            ) { Text("⏭", color = KmColors.Text, fontSize = 9.5.sp) }
+            ) { Icon(Icons.Rounded.SkipNext, contentDescription = "Next Shot", tint = KmColors.Text, modifier = Modifier.size(13.dp)) }
         }
 
         if (!vm.isSimpleMode) {
@@ -677,7 +760,7 @@ private fun KmVerticalTransportStrip(vm: StudioViewModel) {
 
         Box {
             KmRailButton(
-                "🔊",
+                Icons.Rounded.VolumeUp,
                 "Mix",
                 active = vm.bgmOn && vm.ttsOn && vm.showCaptions
             ) { audioQuickMenu = true }
@@ -686,8 +769,8 @@ private fun KmVerticalTransportStrip(vm: StudioViewModel) {
                 DropdownMenuItem(text = { Text("${if (vm.sfxOn) "✓ " else ""}SFX Cues", color = KmColors.Text, fontSize = 11.sp) }, onClick = { vm.sfxOn = !vm.sfxOn; vm.syncAudioSettings() })
                 DropdownMenuItem(text = { Text("${if (vm.ttsOn) "✓ " else ""}TTS / Voice", color = KmColors.Text, fontSize = 11.sp) }, onClick = { vm.ttsOn = !vm.ttsOn; vm.syncAudioSettings() })
                 DropdownMenuItem(text = { Text("${if (vm.showCaptions) "✓ " else ""}Subtitles", color = KmColors.Accent, fontSize = 11.sp) }, onClick = { vm.showCaptions = !vm.showCaptions })
-                DropdownMenuItem(text = { Text("🎙 Open Cast Voices", color = KmColors.Accent2, fontSize = 11.sp) }, onClick = { audioQuickMenu = false; vm.activeModal = StudioModal.VOICE_CAST })
-                DropdownMenuItem(text = { Text("⚡ Fit All TTS WAV", color = Color(0xFF86EFAC), fontSize = 11.sp) }, onClick = { audioQuickMenu = false; vm.fitAllShotDurationsToTts() })
+                DropdownMenuItem(text = { Text("Open Cast Voices", color = KmColors.Accent2, fontSize = 11.sp) }, onClick = { audioQuickMenu = false; vm.activeModal = StudioModal.VOICE_CAST })
+                DropdownMenuItem(text = { Text("Fit All TTS WAV", color = Color(0xFF86EFAC), fontSize = 11.sp) }, onClick = { audioQuickMenu = false; vm.fitAllShotDurationsToTts() })
             }
         }
     }
@@ -714,7 +797,7 @@ private fun KmRightWheelAndInspector(
             .background(KmColors.Panel)
             .border(0.5.dp, KmColors.Border)
     ) {
-        // KineMaster Compact Tab Header: 🎡 Hub + Inspector Tabs
+        // KineMaster Compact Tab Header: Hub + Inspector Tabs
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -734,14 +817,25 @@ private fun KmRightWheelAndInspector(
                     },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    "🎡 Hub",
-                    color = if (hubSelected) KmRed else KmColors.Muted,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                Row(
                     modifier = Modifier.padding(vertical = 8.dp),
-                    maxLines = 1
-                )
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.TouchApp,
+                        contentDescription = "Hub",
+                        tint = if (hubSelected) KmRed else KmColors.Muted,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        "Hub",
+                        color = if (hubSelected) KmRed else KmColors.Muted,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1
+                    )
+                }
                 Box(Modifier.fillMaxWidth().height(2.5.dp).background(if (hubSelected) KmRed else Color.Transparent))
             }
 
@@ -800,6 +894,13 @@ private fun KmRightWheelAndInspector(
     }
 }
 
+private data class HubLayerAction(
+    val icon: ImageVector,
+    val title: String,
+    val sub: String,
+    val onClick: () -> Unit
+)
+
 @Composable
 private fun KineMasterWheelHub(
     vm: StudioViewModel,
@@ -820,35 +921,41 @@ private fun KineMasterWheelHub(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("✨ LAYER & OVERLAY STUDIO", color = KmColors.Accent2, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                Text("LAYER & OVERLAY STUDIO", color = KmColors.Accent2, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
                 KmButton("← Wheel", { vm.kmHubSubmenu = "hub" }, active = true)
             }
 
             val layerActions = listOf(
-                Triple("🪑 + Chair / Prop", "Add 2.5D scene props") { vm.insertQuickProp("chair"); vm.activeTab = InspectorTab.SCENE },
-                Triple("🖐 Hand Prop", "Give character item / size") { vm.activeTab = InspectorTab.RIG },
-                Triple("🖼 Upload BG", "Import photo background") { onPickBgImage() },
-                Triple("💬 Comic SFX", "Add THUD / WHOOSH bubble") { vm.activeTab = InspectorTab.SCENE },
-                Triple("📱 Story Insert", "Chat / Call / Breaking news") { vm.activeTab = InspectorTab.SCENE },
-                Triple("✏ FX Draw", "Freehand glow ink & smears") { vm.fxDrawMode = !vm.fxDrawMode },
-                Triple("🦴 IK Pose Pins", "Pin joints directly on stage") { vm.poseMode = !vm.poseMode },
-                Triple("🌧 Rain & Glow", "Atmosphere FX & Color Grade") { vm.activeTab = InspectorTab.SCENE }
+                HubLayerAction(Icons.Rounded.Chair, "+ Chair / Prop", "Add 2.5D scene props") { vm.insertQuickProp("chair"); vm.activeTab = InspectorTab.SCENE },
+                HubLayerAction(Icons.Rounded.BackHand, "Hand Prop", "Give character item / size") { vm.activeTab = InspectorTab.RIG },
+                HubLayerAction(Icons.Rounded.Image, "Upload BG", "Import photo background") { onPickBgImage() },
+                HubLayerAction(Icons.Rounded.ChatBubbleOutline, "Comic SFX", "Add THUD / WHOOSH bubble") { vm.activeTab = InspectorTab.SCENE },
+                HubLayerAction(Icons.Rounded.WebAsset, "Story Insert", "Chat / Call / Breaking news") { vm.activeTab = InspectorTab.SCENE },
+                HubLayerAction(Icons.Rounded.Brush, "FX Draw", "Freehand glow ink & smears") { vm.fxDrawMode = !vm.fxDrawMode },
+                HubLayerAction(Icons.Rounded.AccessibilityNew, "IK Pose Pins", "Pin joints directly on stage") { vm.poseMode = !vm.poseMode },
+                HubLayerAction(Icons.Rounded.WaterDrop, "Rain & Glow", "Atmosphere FX & Color Grade") { vm.activeTab = InspectorTab.SCENE }
             )
             layerActions.chunked(2).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEach { (title, sub, fn) ->
+                    row.forEach { item ->
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(9.dp))
                                 .background(KmColors.Panel2)
                                 .border(1.dp, KmColors.Border, RoundedCornerShape(9.dp))
-                                .clickable { fn() }
+                                .clickable { item.onClick() }
                                 .padding(horizontal = 8.dp, vertical = 7.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Text(title, color = KmColors.Text, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(sub, color = KmColors.Muted, fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(item.icon, contentDescription = null, tint = KmColors.Text, modifier = Modifier.size(13.dp))
+                                Text(item.title, color = KmColors.Text, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(item.sub, color = KmColors.Muted, fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -856,7 +963,7 @@ private fun KineMasterWheelHub(
             return
         }
 
-        // Classic Circular KineMaster Radial Wheel
+        // Classic Circular KineMaster Radial Wheel with Crisp Monochrome Sector Icons
         Box(
             modifier = Modifier.size(168.dp),
             contentAlignment = Alignment.Center
@@ -898,56 +1005,60 @@ private fun KineMasterWheelHub(
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 8.dp)
+                    .padding(top = 9.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable { vm.activeTab = InspectorTab.SCENE }
                     .padding(horizontal = 8.dp, vertical = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text("🏞", fontSize = 15.sp)
-                Text("Media", color = Color(0xFFDBEAFE), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Icon(Icons.Rounded.Image, contentDescription = "Media", tint = KmColors.Text, modifier = Modifier.size(17.dp))
+                Text("Media", color = KmColors.Text, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
             }
 
             // LEFT Quadrant: LAYER / FX
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .padding(start = 7.dp)
+                    .padding(start = 8.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable { vm.kmHubSubmenu = "layers" }
                     .padding(horizontal = 5.dp, vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text("✨", fontSize = 15.sp)
-                Text("Layer", color = Color(0xFFFDE68A), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Icon(Icons.Rounded.Layers, contentDescription = "Layer", tint = KmColors.Text, modifier = Modifier.size(17.dp))
+                Text("Layer", color = KmColors.Text, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
             }
 
             // RIGHT Quadrant: CAST & ANIM
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = 7.dp)
+                    .padding(end = 8.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable { vm.activeTab = InspectorTab.RIG }
                     .padding(horizontal = 5.dp, vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text("🎭", fontSize = 15.sp)
-                Text("Cast", color = Color(0xFFE5E7EB), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Icon(Icons.Rounded.Person, contentDescription = "Cast", tint = KmColors.Text, modifier = Modifier.size(17.dp))
+                Text("Cast", color = KmColors.Text, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
             }
 
             // BOTTOM Quadrant: AUDIO & TTS
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 8.dp)
+                    .padding(bottom = 9.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable { vm.activeTab = InspectorTab.AUDIO }
                     .padding(horizontal = 8.dp, vertical = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text("🎙", fontSize = 15.sp)
-                Text("Audio", color = Color(0xFFD1FAE5), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Icon(Icons.Rounded.GraphicEq, contentDescription = "Audio", tint = KmColors.Text, modifier = Modifier.size(17.dp))
+                Text("Audio", color = KmColors.Text, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
             }
 
             // CENTER Circle: Primary Coral-Red KineMaster Button (+ Add Shot!)
@@ -961,41 +1072,48 @@ private fun KineMasterWheelHub(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Text("+", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                Icon(Icons.Rounded.Add, contentDescription = "Add Shot", tint = Color.White, modifier = Modifier.size(20.dp))
                 Text("Shot", color = Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
             }
         }
 
-        // Organized Quick Studio Tiles right below the Wheel
+        // Organized Quick Studio Tiles right below the Wheel (Monochrome Studio Icons)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            KmHubQuickTile("🎬 Anim (136+)", KmColors.Accent2, Modifier.weight(1f)) { vm.activeTab = InspectorTab.ANIM }
-            KmHubQuickTile("🗣 Cast Voices", KmColors.ClipGold, Modifier.weight(1f)) { vm.activeModal = StudioModal.VOICE_CAST }
+            KmHubQuickTile(Icons.Rounded.Animation, "Anim (136+)", Modifier.weight(1f)) { vm.activeTab = InspectorTab.ANIM }
+            KmHubQuickTile(Icons.Rounded.RecordVoiceOver, "Cast Voices", Modifier.weight(1f)) { vm.activeModal = StudioModal.VOICE_CAST }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            KmHubQuickTile("🌄 Rooms (37)", KmColors.Accent2, Modifier.weight(1f)) { vm.activeVisualPicker = "room" }
-            KmHubQuickTile("🎨 Looks (7)", KmColors.ClipGold, Modifier.weight(1f)) { vm.activeVisualPicker = "look" }
+            KmHubQuickTile(Icons.Rounded.Landscape, "Rooms (37)", Modifier.weight(1f)) { vm.activeVisualPicker = "room" }
+            KmHubQuickTile(Icons.Rounded.Palette, "Looks (7)", Modifier.weight(1f)) { vm.activeVisualPicker = "look" }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             KmHubQuickTile(
-                if (vm.isFittingTts) "⏳ TTS WAV…" else "⚡ Fit All WAV",
-                KmColors.Ok,
+                Icons.Rounded.GraphicEq,
+                if (vm.isFittingTts) "TTS WAV…" else "Fit All WAV",
                 Modifier.weight(1f)
             ) { vm.fitAllShotDurationsToTts() }
-            KmHubQuickTile("👹 Horror Edit", KmRed, Modifier.weight(1f)) { vm.autoHorrorEdit() }
+            KmHubQuickTile(Icons.Rounded.Bolt, "Horror Edit", Modifier.weight(1f), dangerTint = true) { vm.autoHorrorEdit() }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            KmHubQuickTile("🦱 Hair Grid", Color(0xFFA78BFA), Modifier.weight(1f)) { vm.activeVisualPicker = "hair" }
-            KmHubQuickTile("👔 Outfit Grid", Color(0xFFF472B6), Modifier.weight(1f)) { vm.activeVisualPicker = "outfit" }
+            KmHubQuickTile(Icons.Rounded.Face, "Hair Grid", Modifier.weight(1f)) { vm.activeVisualPicker = "hair" }
+            KmHubQuickTile(Icons.Rounded.Checkroom, "Outfit Grid", Modifier.weight(1f)) { vm.activeVisualPicker = "outfit" }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            KmHubQuickTile("✨ AI Wizard", KmColors.ClipGold, Modifier.weight(1f)) { vm.activeModal = StudioModal.NEW_WIZARD }
-            KmHubQuickTile("🎧 Voiceover", KmColors.TealTrack, Modifier.weight(1f)) { onPickVoiceover() }
+            KmHubQuickTile(Icons.Rounded.AutoAwesome, "AI Wizard", Modifier.weight(1f)) { vm.activeModal = StudioModal.NEW_WIZARD }
+            KmHubQuickTile(Icons.Rounded.Headphones, "Voiceover", Modifier.weight(1f)) { onPickVoiceover() }
         }
     }
 }
 
 @Composable
-private fun KmHubQuickTile(label: String, accentColor: Color, modifier: Modifier, onClick: () -> Unit) {
+private fun KmHubQuickTile(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier,
+    dangerTint: Boolean = false,
+    onClick: () -> Unit
+) {
+    val tint = if (dangerTint) Color(0xFFFCA5A5) else KmColors.Text
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(7.dp))
@@ -1004,9 +1122,14 @@ private fun KmHubQuickTile(label: String, accentColor: Color, modifier: Modifier
             .clickable { onClick() }
             .padding(horizontal = 7.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(accentColor))
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(13.dp)
+        )
         Text(
             label,
             color = KmColors.Text,
@@ -1080,21 +1203,22 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                KmButton("+ Shot", { vm.addShot() }, teal = true)
+                KmButton("Shot", { vm.addShot() }, teal = true, icon = Icons.Rounded.Add)
                 KmButton("+ Cont", { vm.addContinueShot() }, active = true)
                 KmButton("+ React", { vm.addReactionShot() })
-                KmButton("⇄ Rev", { vm.addReverseShot() })
-                KmButton("⇄ Seam FX", { vm.openTransitionPicker(vm.activeShotIdx) }, active = activeTrans != "cut")
+                KmButton("Rev", { vm.addReverseShot() }, icon = Icons.Rounded.SwapHoriz)
+                KmButton("Seam FX", { vm.openTransitionPicker(vm.activeShotIdx) }, active = activeTrans != "cut", icon = Icons.Rounded.BlurOn)
                 KmButton("Dup", { vm.duplicateCurrentShot() })
-                KmButton("◀", { vm.moveShot(vm.activeShotIdx, vm.activeShotIdx - 1) })
-                KmButton("▶", { vm.moveShot(vm.activeShotIdx, vm.activeShotIdx + 1) })
+                KmButton("", { vm.moveShot(vm.activeShotIdx, vm.activeShotIdx - 1) }, icon = Icons.Rounded.ChevronLeft)
+                KmButton("", { vm.moveShot(vm.activeShotIdx, vm.activeShotIdx + 1) }, icon = Icons.Rounded.ChevronRight)
                 KmButton("Thumb", { vm.exportThumbnailPng() })
-                KmButton("Del", { vm.deleteCurrentShot() }, danger = true)
+                KmButton("Del", { vm.deleteCurrentShot() }, danger = true, icon = Icons.Rounded.Delete)
             }
 
             KmButton(
-                if (vm.timelineCollapsed) "▴ Show" else "▾ Hide",
-                { vm.timelineCollapsed = !vm.timelineCollapsed }
+                if (vm.timelineCollapsed) "Show" else "Hide",
+                { vm.timelineCollapsed = !vm.timelineCollapsed },
+                icon = if (vm.timelineCollapsed) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown
             )
         }
 
@@ -1213,9 +1337,9 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                 state = tlListState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
+                    .height(60.dp)
                     .background(Color(0xFF0A0B0E))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1225,8 +1349,8 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                     val thumb = vm.shotThumbnails[sid]
                     val camType = sh.optJSONObject("camera")?.optString("shot_type") ?: "wide"
                     val dur = sh.optDouble("duration", 3.0)
-                    val micBadge = if (vm.audio.shotMicFiles.containsKey(sid)) "🎙" else ""
-                    val ttsBadge = if (vm.audio.shotTtsFiles.containsKey(sid)) "🔊" else ""
+                    val hasMic = vm.audio.shotMicFiles.containsKey(sid)
+                    val hasTts = vm.audio.shotTtsFiles.containsKey(sid)
                     val beats = (sh.optJSONArray("cast")?.let { c ->
                         (0 until c.length()).sumOf { c.optJSONObject(it)?.optJSONArray("beats")?.length() ?: 0 }
                     } ?: 0)
@@ -1331,13 +1455,18 @@ private fun KmLandscapeTimelineDock(vm: StudioViewModel) {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    "S${idx + 1} $micBadge$ttsBadge${if (beats > 0) "◆$beats" else ""}${if (sfxCnt > 0) "♪$sfxCnt" else ""}",
-                                    color = if (active) Color(0xFFFDE68A) else Color.White,
-                                    fontSize = 8.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1
-                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    val badgeCol = if (active) Color(0xFFFDE68A) else Color.White
+                                    Text(
+                                        "S${idx + 1}${if (beats > 0) " ◆$beats" else ""}${if (sfxCnt > 0) " ♪$sfxCnt" else ""}",
+                                        color = badgeCol,
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1
+                                    )
+                                    if (hasMic) Icon(Icons.Rounded.Mic, contentDescription = null, tint = badgeCol, modifier = Modifier.size(8.5.dp))
+                                    if (hasTts) Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = badgeCol, modifier = Modifier.size(8.5.dp))
+                                }
                                 Text(
                                     String.format(Locale.US, "%.1fs", dur),
                                     color = Color(0xFFE5E7EB),

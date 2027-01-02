@@ -1,5 +1,7 @@
 package com.kathamotion.studio.nativeapp.ui
 
+import androidx.compose.material.icons.rounded.PlayArrow
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -21,10 +23,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -45,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -215,7 +231,16 @@ fun KmSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>
 }
 
 @Composable
-fun KmButton(text: String, onClick: () -> Unit, active: Boolean = false, primary: Boolean = false, teal: Boolean = false, danger: Boolean = false, modifier: Modifier = Modifier) {
+fun KmButton(
+    text: String,
+    onClick: () -> Unit,
+    active: Boolean = false,
+    primary: Boolean = false,
+    teal: Boolean = false,
+    danger: Boolean = false,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null
+) {
     val bg = when {
         primary -> KmColors.Accent
         danger -> Color(0x28EF4444)
@@ -243,8 +268,22 @@ fun KmButton(text: String, onClick: () -> Unit, active: Boolean = false, primary
         color = bg,
         border = BorderStroke(1.dp, bd)
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
-            Text(text, color = fg, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = if (text.isBlank()) 6.dp else 7.dp, vertical = 4.5.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = text.ifBlank { null },
+                    tint = fg,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
+            if (text.isNotEmpty()) {
+                Text(text, color = fg, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
         }
     }
 }
@@ -360,9 +399,9 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
                 KmButton("Comedy", { vm.autoGenreEdit("comedy") })
                 KmButton("Crime", { vm.autoGenreEdit("crime") })
                 KmButton("Myth", { vm.autoGenreEdit("mythology") })
-                KmButton(if (vm.isFittingTts) "⏳ WAV…" else "Fit All WAV", { vm.fitAllShotDurationsToTts() }, primary = true)
+                KmButton(if (vm.isFittingTts) "WAV…" else "Fit All WAV", { vm.fitAllShotDurationsToTts() }, primary = true, icon = Icons.Rounded.GraphicEq)
                 KmButton("Fit Shot", { vm.fitShotDurationToTts(vm.activeShotIdx) }, teal = true)
-                KmButton("▶ Shot", { vm.previewActiveShotWithAudio() }, active = true)
+                KmButton("Shot", { vm.previewActiveShotWithAudio() }, active = true, icon = Icons.Rounded.PlayArrow)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 KmDropdown("Scene", sceneKeys, shot.optString("scene"), { vm.mutateProject(true) { _ -> shot.put("scene", it) } }, Modifier.weight(1f))
@@ -396,7 +435,7 @@ fun SceneInspectorTab(vm: StudioViewModel, onPickBgImage: () -> Unit) {
                             vm.mutateProject(recordHistory = false) { _ -> shot.put("transition_dur", (kotlin.math.round(it * 20f) / 20f).toDouble()) }
                         }
                     }
-                    KmButton("▶ Seam", { vm.previewTransitionIntoShot(vm.activeShotIdx) }, teal = true)
+                    KmButton("Seam", { vm.previewTransitionIntoShot(vm.activeShotIdx) }, teal = true, icon = Icons.Rounded.PlayArrow)
                     KmButton("Picker", { vm.openTransitionPicker(vm.activeShotIdx) })
                 }
             }
@@ -591,7 +630,7 @@ fun RigInspectorTab(vm: StudioViewModel) {
     ) {
         InspectorCard("Actors in Shot", trailing = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                KmButton("🎙 Voices", { vm.activeModal = StudioModal.VOICE_CAST }, active = true)
+                KmButton("Voices", { vm.activeModal = StudioModal.VOICE_CAST }, active = true, icon = Icons.Rounded.RecordVoiceOver)
                 KmButton("Sheet", { vm.activeModal = StudioModal.CAST_SHEET })
                 KmButton("+ Spawn", { vm.addActorToShot() }, teal = true)
             }
@@ -617,7 +656,7 @@ fun RigInspectorTab(vm: StudioViewModel) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                c.optString("actor") + if (isLocked) " 🔒" else "" + if (isHidden) " (Hidden)" else "",
+                                c.optString("actor") + (if (isLocked) " (Locked)" else "") + if (isHidden) " (Hidden)" else "",
                                 color = if (isHidden) KmColors.Muted else KmColors.Text,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -626,8 +665,8 @@ fun RigInspectorTab(vm: StudioViewModel) {
                             )
                             Text("${c.optString("motion")} · ${c.optString("walk_mode", "auto")}", color = KmColors.Muted, fontSize = 9.5.sp, maxLines = 1)
                         }
-                        KmButton(if (isLocked) "🔒" else "🔓", { vm.toggleActorLock(i) }, active = isLocked)
-                        KmButton(if (isHidden) "🙈" else "👁", { vm.toggleActorHidden(i) }, danger = isHidden)
+                        KmButton("", { vm.toggleActorLock(i) }, active = isLocked, icon = if (isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen)
+                        KmButton("", { vm.toggleActorHidden(i) }, danger = isHidden, icon = if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility)
                     }
                 }
             }
@@ -661,9 +700,14 @@ fun RigInspectorTab(vm: StudioViewModel) {
                                 .clickable { vm.spawnCreature(preset) }
                                 .padding(horizontal = 4.dp, vertical = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Text(preset.icon, fontSize = 18.sp)
+                            Icon(
+                                kmCreatureIcon(preset.category, preset.id),
+                                contentDescription = preset.name,
+                                tint = KmColors.Text,
+                                modifier = Modifier.size(18.dp)
+                            )
                             Text(
                                 preset.name,
                                 color = KmColors.Text,
@@ -1143,7 +1187,7 @@ fun RigInspectorTab(vm: StudioViewModel) {
                     val aFx = rig.optString("voice_fx", "normal").ifBlank { "normal" }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
                         KmDropdown("Voice Preset", listOf("") + voiceKeys, rig.optString("voice_preset"), { if (it.isNotBlank()) vm.applyVoicePreset(it) }, Modifier.weight(1f))
-                        KmButton("🔊 Test", {
+                        KmButton("Test", {
                             vm.testTtsVoice(
                                 sampleText = "Hello, this is ${rig.optString("name", "your actor")}.",
                                 voiceOverride = rig.optString("tts_voice").ifBlank { null },
@@ -1151,7 +1195,7 @@ fun RigInspectorTab(vm: StudioViewModel) {
                                 rateOverride = aRate,
                                 voiceFx = aFx
                             )
-                        }, teal = true)
+                        }, teal = true, icon = Icons.Rounded.VolumeUp)
                     }
                     val actorVoiceLabels = listOf("Use Global Voice") + vm.ttsVoices.map { it.displayLabel }
                     val curActorVoice = rig.optString("tts_voice")
@@ -1413,7 +1457,7 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
 
         InspectorCard("TTS Engine & Voice Studio", trailing = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                KmButton("🎙 Cast Voices", { vm.activeModal = StudioModal.VOICE_CAST }, teal = true)
+                KmButton("Cast Voices", { vm.activeModal = StudioModal.VOICE_CAST }, teal = true, icon = Icons.Rounded.RecordVoiceOver)
                 KmButton("Refresh", { vm.refreshTtsOptions() })
             }
         }) {
@@ -1435,7 +1479,12 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
                     val match = vm.ttsLocales.firstOrNull { it.second == picked }
                     vm.selectTtsLocale(match?.first ?: "")
                 }, Modifier.weight(1f))
-                KmButton(if (vm.ttsFavoritesOnly) "★ Fav" else "☆ Fav", { vm.ttsFavoritesOnly = !vm.ttsFavoritesOnly }, active = vm.ttsFavoritesOnly)
+                KmButton(
+                    "Fav",
+                    { vm.ttsFavoritesOnly = !vm.ttsFavoritesOnly },
+                    active = vm.ttsFavoritesOnly,
+                    icon = if (vm.ttsFavoritesOnly) Icons.Rounded.Star else Icons.Rounded.StarBorder
+                )
             }
 
             // 3. Voice search filter
@@ -1463,10 +1512,10 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
                     vm.selectTtsVoice(match?.name ?: "")
                 }, Modifier.weight(1f))
                 val isFav = vm.selectedTtsVoice.isNotBlank() && vm.selectedTtsVoice in vm.favoriteVoices
-                KmButton(if (isFav) "★" else "☆", {
+                KmButton("", {
                     if (vm.selectedTtsVoice.isNotBlank()) vm.toggleFavoriteVoice(vm.selectedTtsVoice)
                     else vm.showToast("Pick a specific voice first to star it")
-                }, active = isFav)
+                }, active = isFav, icon = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder)
             }
 
             // 5. Pitch & Speech Rate tuning
@@ -1479,9 +1528,9 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
 
             // 6. Quick actions: Test Voice, Stop, Android TTS Settings
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                KmButton("🔊 Test Voice", { vm.testTtsVoice(shot.optString("tts_text").ifBlank { shot.optString("caption") }) }, teal = true, modifier = Modifier.weight(1f))
+                KmButton("Test Voice", { vm.testTtsVoice(shot.optString("tts_text").ifBlank { shot.optString("caption") }) }, teal = true, modifier = Modifier.weight(1f), icon = Icons.Rounded.VolumeUp)
                 KmButton("Stop", { vm.audio.stopTts() })
-                KmButton("⚙ System", { vm.openTtsSettings() })
+                KmButton("System", { vm.openTtsSettings() }, icon = Icons.Rounded.Settings)
             }
             // 7. 1-Click Generate & Fit All TTS WAVs onto timeline + Downloads/KathaMotion/
             KmButton(
@@ -1499,7 +1548,10 @@ fun AudioInspectorTab(vm: StudioViewModel, onPickVoiceover: () -> Unit, onReques
             if (vm.ttsWavCount > 0 || vm.lastMasterTtsWavPath != null) {
                 Surface(color = KmColors.InputBg, shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, KmColors.Ok)) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("🔊 ${vm.ttsWavCount} shot WAV(s) attached to timeline (used in preview & MP4 export)", color = Color(0xFF86EFAC), fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color(0xFF86EFAC), modifier = Modifier.size(13.dp))
+                            Text("${vm.ttsWavCount} shot WAV(s) attached to timeline (used in preview & MP4 export)", color = Color(0xFF86EFAC), fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
                         vm.lastMasterTtsWavPath?.let { mp ->
                             Text("Master WAV: $mp", color = KmColors.Muted, fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
@@ -1768,7 +1820,7 @@ fun ExportInspectorTab(vm: StudioViewModel, onPickWatermark: () -> Unit) {
                         Text("Render Native MP4", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                     if (vm.lastExportedShareFile != null) {
-                        KmButton("📤 Share", { vm.shareLastExport() }, teal = true)
+                        KmButton("Share", { vm.shareLastExport() }, teal = true, icon = Icons.Rounded.Share)
                     }
                 }
                 KmButton("Render 16:9 + 9:16 (Reels + YouTube)", { vm.exportDualAspectMp4() }, teal = true, modifier = Modifier.fillMaxWidth())

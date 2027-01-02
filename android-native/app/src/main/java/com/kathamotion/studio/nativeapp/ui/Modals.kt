@@ -324,7 +324,7 @@ private fun HelpModal(vm: StudioViewModel) {
         val tips = listOf(
             "Drag on Stage (Select mode)" to "Move active actor with smart-guide snaps",
             "Split Divider Handle" to "Drag between stage & inspector (or tap S/M/L)",
-            "Quick Search (🔍)" to "Jump to shots, actors, 158 anims, FX & tools",
+            "Quick Search" to "Jump to shots, actors, 158 anims, FX & tools",
             "Undo / Redo Sliders" to "1 clean snapshot per drag (no history spam)",
             "Onion Skin & Safe Zones" to "Prev-shot ghost & 9:16 Reels/Shorts margins",
             "Loop / -1f / +1f" to "Frame-step & loop active shot or queue step",
@@ -494,13 +494,12 @@ private fun QuickSearchModal(vm: StudioViewModel) {
             val id = item.optString("id")
             val nm = item.optString("name", id)
             val cat = item.optString("category")
-            val icon = item.optString("icon", "🎬")
             val dur = item.optDouble("duration", 2.0)
             out.add(
                 QuickJumpEntry(
                     "ANIM",
                     Color(0xFFF472B6),
-                    "$icon $nm",
+                    nm,
                     "$cat · ${String.format(Locale.US, "%.1fs", dur)} · ${if (vm.animQueueMode) "+ Queue" else "Apply"}",
                     "anim $id $nm $cat ${item.optString("prebuilt_ref")}".lowercase(Locale.US)
                 ) {
@@ -558,7 +557,7 @@ private fun QuickSearchModal(vm: StudioViewModel) {
         }
     }
 
-    ModalFrame("🔍 Quick Jump & Command Search", { vm.activeModal = StudioModal.NONE }) {
+    ModalFrame("Quick Jump & Command Search", { vm.activeModal = StudioModal.NONE }) {
         KmTextField(
             label = "Search shots, actors, 158 anims, FX, BGM, SFX, tools…",
             value = vm.quickSearchQuery,

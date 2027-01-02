@@ -1543,7 +1543,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
         audio.playSfx(lib)
         markLastHistoryLabel("Seam SFX: $sfxId")
-        showToast("Paired 🔊 $sfxId at seam", showUndo = true)
+        showToast("Paired $sfxId SFX at seam", showUndo = true)
     }
 
     fun nudgeShotDuration(delta: Float) {
