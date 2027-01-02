@@ -116,93 +116,107 @@ fun StudioScreen(
                     )
                 }
             } else {
-                Column(Modifier.fillMaxSize()) {
-                    // Top Bar with clean status bar + cutout padding so buttons NEVER sit behind system bar!
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(KmColors.Panel)
-                            .windowInsetsPadding(topInsets)
-                    ) {
-                        TopBar(vm, onPickVoiceover)
-                    }
-
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                        val isWide = maxWidth >= 760.dp
-                        val containerHeightPx = with(LocalDensity.current) { maxHeight.toPx().coerceAtLeast(240f) }
-                        if (isWide) {
-                            Row(Modifier.fillMaxSize()) {
-                                StagePane(vm, Modifier.weight(1f).fillMaxHeight())
-                                InspectorPane(
-                                    vm,
-                                    onPickJson,
-                                    onPickVoiceover,
-                                    onPickBgImage,
-                                    onPickWatermark,
-                                    onRequestMic,
-                                    Modifier.width(356.dp).fillMaxHeight()
-                                )
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val isLandscapeStudio = maxWidth > maxHeight && maxWidth >= 520.dp
+                    if (isLandscapeStudio) {
+                        KineMasterLandscapeWorkspace(
+                            vm = vm,
+                            onPickJson = onPickJson,
+                            onPickVoiceover = onPickVoiceover,
+                            onPickBgImage = onPickBgImage,
+                            onPickWatermark = onPickWatermark,
+                            onRequestMic = onRequestMic
+                        )
+                    } else {
+                        Column(Modifier.fillMaxSize()) {
+                            // Top Bar with clean status bar + cutout padding so buttons NEVER sit behind system bar!
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .background(KmColors.Panel)
+                                    .windowInsetsPadding(topInsets)
+                            ) {
+                                TopBar(vm, onPickVoiceover)
                             }
-                        } else {
-                            val topW = vm.stageSplitWeight.coerceIn(0.24f, 0.70f)
-                            Column(Modifier.fillMaxSize()) {
-                                StagePane(vm, Modifier.weight(topW).fillMaxWidth())
-                                // Draggable Split Divider with quick S/M/L snap buttons
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(20.dp)
-                                        .background(Color(0xFF0A0F1A))
-                                        .border(0.5.dp, KmColors.Border)
-                                        .pointerInput(containerHeightPx) {
-                                            detectVerticalDragGestures(
-                                                onDragEnd = { vm.updateStageSplitWeight(vm.stageSplitWeight, persist = true) },
-                                                onDragCancel = { vm.updateStageSplitWeight(vm.stageSplitWeight, persist = true) },
-                                                onVerticalDrag = { change, dragAmount ->
-                                                    change.consume()
-                                                    vm.updateStageSplitWeight(vm.stageSplitWeight + dragAmount / containerHeightPx)
-                                                }
-                                            )
-                                        }
-                                        .padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text("S", color = if (topW <= 0.34f) KmColors.Accent else KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { vm.updateStageSplitWeight(0.30f, true) }.padding(horizontal = 4.dp))
-                                        Text("M", color = if (topW in 0.35f..0.52f) KmColors.Accent else KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { vm.updateStageSplitWeight(0.45f, true) }.padding(horizontal = 4.dp))
-                                        Text("L", color = if (topW >= 0.53f) KmColors.Accent else KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { vm.updateStageSplitWeight(0.62f, true) }.padding(horizontal = 4.dp))
+
+                            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                                val isWide = maxWidth >= 760.dp
+                                val containerHeightPx = with(LocalDensity.current) { maxHeight.toPx().coerceAtLeast(240f) }
+                                if (isWide) {
+                                    Row(Modifier.fillMaxSize()) {
+                                        StagePane(vm, Modifier.weight(1f).fillMaxHeight())
+                                        InspectorPane(
+                                            vm,
+                                            onPickJson,
+                                            onPickVoiceover,
+                                            onPickBgImage,
+                                            onPickWatermark,
+                                            onRequestMic,
+                                            Modifier.width(356.dp).fillMaxHeight()
+                                        )
                                     }
-                                    Box(
-                                        Modifier
-                                            .width(44.dp)
-                                            .height(4.dp)
-                                            .clip(RoundedCornerShape(99.dp))
-                                            .background(Color(0xFF475569))
-                                    )
-                                    Text("${(topW * 100).toInt()}%", color = KmColors.Muted, fontSize = 8.5.sp, fontFamily = FontFamily.Monospace)
+                                } else {
+                                    val topW = vm.stageSplitWeight.coerceIn(0.24f, 0.70f)
+                                    Column(Modifier.fillMaxSize()) {
+                                        StagePane(vm, Modifier.weight(topW).fillMaxWidth())
+                                        // Draggable Split Divider with quick S/M/L snap buttons
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(20.dp)
+                                                .background(Color(0xFF0A0F1A))
+                                                .border(0.5.dp, KmColors.Border)
+                                                .pointerInput(containerHeightPx) {
+                                                    detectVerticalDragGestures(
+                                                        onDragEnd = { vm.updateStageSplitWeight(vm.stageSplitWeight, persist = true) },
+                                                        onDragCancel = { vm.updateStageSplitWeight(vm.stageSplitWeight, persist = true) },
+                                                        onVerticalDrag = { change, dragAmount ->
+                                                            change.consume()
+                                                            vm.updateStageSplitWeight(vm.stageSplitWeight + dragAmount / containerHeightPx)
+                                                        }
+                                                    )
+                                                }
+                                                .padding(horizontal = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text("S", color = if (topW <= 0.34f) KmColors.Accent else KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { vm.updateStageSplitWeight(0.30f, true) }.padding(horizontal = 4.dp))
+                                                Text("M", color = if (topW in 0.35f..0.52f) KmColors.Accent else KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { vm.updateStageSplitWeight(0.45f, true) }.padding(horizontal = 4.dp))
+                                                Text("L", color = if (topW >= 0.53f) KmColors.Accent else KmColors.Muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { vm.updateStageSplitWeight(0.62f, true) }.padding(horizontal = 4.dp))
+                                            }
+                                            Box(
+                                                Modifier
+                                                    .width(44.dp)
+                                                    .height(4.dp)
+                                                    .clip(RoundedCornerShape(99.dp))
+                                                    .background(Color(0xFF475569))
+                                            )
+                                            Text("${(topW * 100).toInt()}%", color = KmColors.Muted, fontSize = 8.5.sp, fontFamily = FontFamily.Monospace)
+                                        }
+                                        InspectorPane(
+                                            vm,
+                                            onPickJson,
+                                            onPickVoiceover,
+                                            onPickBgImage,
+                                            onPickWatermark,
+                                            onRequestMic,
+                                            Modifier.weight(1f - topW).fillMaxWidth()
+                                        )
+                                    }
                                 }
-                                InspectorPane(
-                                    vm,
-                                    onPickJson,
-                                    onPickVoiceover,
-                                    onPickBgImage,
-                                    onPickWatermark,
-                                    onRequestMic,
-                                    Modifier.weight(1f - topW).fillMaxWidth()
-                                )
+                            }
+
+                            // Bottom Timeline Bar with clean gesture/navigation bar inset padding!
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .background(KmColors.PanelDark)
+                                    .windowInsetsPadding(navInsets)
+                            ) {
+                                TimelineBar(vm)
                             }
                         }
-                    }
-
-                    // Bottom Timeline Bar with clean gesture/navigation bar inset padding!
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(KmColors.PanelDark)
-                            .windowInsetsPadding(navInsets)
-                    ) {
-                        TimelineBar(vm)
                     }
                 }
             }
@@ -215,7 +229,7 @@ fun StudioScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .windowInsetsPadding(topInsets)
-                .padding(top = 54.dp)
+                .padding(top = 40.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(99.dp),
@@ -698,7 +712,7 @@ private fun StagePane(vm: StudioViewModel, modifier: Modifier) {
 }
 
 @Composable
-private fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
+internal fun StageCanvasView(vm: StudioViewModel, modifier: Modifier) {
     @Suppress("UNUSED_VARIABLE") val rev = vm.revision
     val pt = vm.playTime
     val haptics = LocalHapticFeedback.current
@@ -1153,7 +1167,7 @@ private fun TimelineBar(vm: StudioViewModel) {
 }
 
 @Composable
-private fun TransitionBridgePill(
+internal fun TransitionBridgePill(
     shot: org.json.JSONObject,
     isIntro: Boolean,
     onClick: () -> Unit
@@ -1221,7 +1235,7 @@ private fun TransitionBridgePill(
 }
 
 @Composable
-private fun MultiTrackDrawer(vm: StudioViewModel, shotList: List<org.json.JSONObject>) {
+internal fun MultiTrackDrawer(vm: StudioViewModel, shotList: List<org.json.JSONObject>) {
     val total = vm.totalDuration().coerceAtLeast(0.5f)
     val headFrac = (vm.playTime / total).coerceIn(0f, 1f)
     val actorIds = remember(vm.revision) {
@@ -1448,7 +1462,7 @@ private fun TrackLaneRow(
     }
 }
 
-private fun fmtTime(sec: Float): String {
+internal fun fmtTime(sec: Float): String {
     val s = sec.coerceAtLeast(0f)
     val m = (s / 60f).toInt()
     val r = s % 60f

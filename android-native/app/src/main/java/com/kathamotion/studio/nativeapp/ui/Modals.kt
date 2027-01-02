@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -31,12 +32,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.kathamotion.studio.nativeapp.theme.KmColors
 import org.json.JSONArray
 import org.json.JSONObject
@@ -69,20 +72,30 @@ fun StudioModals(vm: StudioViewModel) {
 }
 
 @Composable
-private fun ModalFrame(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
-    Dialog(onDismissRequest = onClose) {
+private fun ModalFrame(
+    title: String,
+    onClose: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    val cfg = LocalConfiguration.current
+    val maxH = (cfg.screenHeightDp * 0.90f).dp.coerceIn(260.dp, 620.dp)
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 560.dp)
+                .fillMaxWidth(0.90f)
+                .widthIn(max = 700.dp)
+                .heightIn(max = maxH)
                 .clip(RoundedCornerShape(12.dp))
                 .background(KmColors.Panel)
                 .border(1.dp, KmColors.Border, RoundedCornerShape(12.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = KmColors.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(title, color = KmColors.Text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                 KmButton("Close", onClose)
             }
             content()
@@ -198,12 +211,14 @@ private fun VaultModal(vm: StudioViewModel) {
 private fun StoryboardModal(vm: StudioViewModel) {
     val shots = vm.proj.optJSONArray("shots")
     val count = shots?.length() ?: 0
+    val cfg = LocalConfiguration.current
+    val cols = if (cfg.screenWidthDp > cfg.screenHeightDp) 3 else 2
     ModalFrame("Visual Storyboard Grid ($count Shots)", { vm.activeModal = StudioModal.NONE }) {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+            columns = GridCells.Fixed(cols),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.heightIn(max = 440.dp)
+            modifier = Modifier.weight(1f, fill = false)
         ) {
             items(count) { idx ->
                 val sh = shots!!.getJSONObject(idx)
@@ -289,7 +304,8 @@ private fun PromptBuilderModal(vm: StudioViewModel) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(260.dp)
+                .weight(1f, fill = false)
+                .heightIn(min = 120.dp, max = 260.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(KmColors.InputBg)
                 .border(1.dp, KmColors.Border, RoundedCornerShape(8.dp))

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -44,12 +45,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.kathamotion.studio.nativeapp.data.ProjectEngine
 import com.kathamotion.studio.nativeapp.render.StudioRenderer
 import com.kathamotion.studio.nativeapp.theme.KmColors
@@ -313,11 +316,18 @@ fun VisualPickerModal(vm: StudioViewModel) {
         }
     }
 
-    Dialog(onDismissRequest = { vm.activeVisualPicker = null }) {
+    val cfg = LocalConfiguration.current
+    val isLand = cfg.screenWidthDp > cfg.screenHeightDp
+    val maxH = (cfg.screenHeightDp * 0.90f).dp.coerceIn(260.dp, 620.dp)
+    Dialog(
+        onDismissRequest = { vm.activeVisualPicker = null },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 590.dp)
+                .fillMaxWidth(0.90f)
+                .widthIn(max = 720.dp)
+                .heightIn(max = maxH)
                 .clip(RoundedCornerShape(12.dp))
                 .background(KmColors.Panel)
                 .border(1.dp, KmColors.Border, RoundedCornerShape(12.dp))
@@ -331,8 +341,13 @@ fun VisualPickerModal(vm: StudioViewModel) {
             if (items.size > 7) {
                 KmTextField("Search…", query, { query = it })
             }
+            val gridCols = when {
+                kind == "room" || kind == "look" -> if (isLand) 3 else 2
+                isLand -> 5
+                else -> 3
+            }
             LazyVerticalGrid(
-                columns = GridCells.Fixed(if (kind == "room" || kind == "look") 2 else 3),
+                columns = GridCells.Fixed(gridCols),
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -429,16 +444,22 @@ fun NewVideoWizardModal(vm: StudioViewModel) {
     var fitTts by remember { mutableStateOf(true) }
     var karaoke by remember { mutableStateOf(true) }
 
-    Dialog(onDismissRequest = { vm.activeModal = StudioModal.NONE }) {
+    val cfg = LocalConfiguration.current
+    val maxH = (cfg.screenHeightDp * 0.90f).dp.coerceIn(260.dp, 620.dp)
+    Dialog(
+        onDismissRequest = { vm.activeModal = StudioModal.NONE },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 590.dp)
+                .fillMaxWidth(0.90f)
+                .widthIn(max = 680.dp)
+                .heightIn(max = maxH)
                 .clip(RoundedCornerShape(12.dp))
                 .background(KmColors.Panel)
                 .border(1.dp, KmColors.Border, RoundedCornerShape(12.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("+ New Video Wizard · Step $step/3", color = KmColors.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -609,16 +630,23 @@ fun TransitionPickerModal(vm: StudioViewModel) {
     val curDur = shot.optDouble("transition_dur", 0.48).toFloat().coerceIn(0.15f, 1.50f)
     val title = if (shotIdx == 0) "Intro Effect → Shot 1" else "Effect: Shot $shotIdx → Shot ${shotIdx + 1}"
 
-    Dialog(onDismissRequest = { vm.editingTransitionShotIdx = -1 }) {
+    val cfg = LocalConfiguration.current
+    val isLand = cfg.screenWidthDp > cfg.screenHeightDp
+    val maxH = (cfg.screenHeightDp * 0.90f).dp.coerceIn(260.dp, 620.dp)
+    Dialog(
+        onDismissRequest = { vm.editingTransitionShotIdx = -1 },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 600.dp)
+                .fillMaxWidth(0.90f)
+                .widthIn(max = 700.dp)
+                .heightIn(max = maxH)
                 .clip(RoundedCornerShape(12.dp))
                 .background(KmColors.Panel)
                 .border(1.dp, KmColors.Border, RoundedCornerShape(12.dp))
-                .padding(13.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -636,7 +664,7 @@ fun TransitionPickerModal(vm: StudioViewModel) {
             }
 
             LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
+                columns = GridCells.Fixed(if (isLand) 4 else 3),
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -739,11 +767,17 @@ fun CastVoicesModal(vm: StudioViewModel) {
     }
     val fxPresets = com.kathamotion.studio.nativeapp.audio.VoiceEffectsProcessor.PRESETS
 
-    Dialog(onDismissRequest = { vm.activeModal = StudioModal.NONE }) {
+    val cfg = LocalConfiguration.current
+    val maxH = (cfg.screenHeightDp * 0.90f).dp.coerceIn(260.dp, 620.dp)
+    Dialog(
+        onDismissRequest = { vm.activeModal = StudioModal.NONE },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 560.dp)
+                .fillMaxWidth(0.90f)
+                .widthIn(max = 700.dp)
+                .heightIn(max = maxH)
                 .clip(RoundedCornerShape(14.dp))
                 .background(KmColors.Panel)
                 .border(1.dp, KmColors.TealBorder, RoundedCornerShape(14.dp))

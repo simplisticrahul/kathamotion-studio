@@ -84,7 +84,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var playTime by mutableFloatStateOf(0f)
     var isPlaying by mutableStateOf(false)
     var isSimpleMode by mutableStateOf(true)
-    var activeTab by mutableStateOf(InspectorTab.SCENE)
+    var showKmHub by mutableStateOf(true)
+    var kmHubSubmenu by mutableStateOf("hub") // hub | layers
+    var timelineCollapsed by mutableStateOf(false)
+    private var _activeTab by mutableStateOf(InspectorTab.SCENE)
+    var activeTab: InspectorTab
+        get() = _activeTab
+        set(value) {
+            _activeTab = value
+            showKmHub = false
+        }
     var activeModal by mutableStateOf(StudioModal.NONE)
 
     var stageTool by mutableStateOf("select") // select | pan
